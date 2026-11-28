@@ -3,9 +3,14 @@
 
 #qg-caveira-hud {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
-  width: 320px;
+  bottom: 20px;
+  right: 20px;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 36px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   background: rgba(10, 10, 14, 0.96);
   backdrop-filter: blur(14px);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -22,13 +27,24 @@
 
 #qg-caveira-hud.minimized {
   width: auto;
-  padding: 8px 14px;
-  border-radius: 30px;
+  max-width: min(260px, calc(100vw - 32px));
+  padding: 0;
+  border-radius: 999px;
   cursor: pointer;
 }
 
+#qg-caveira-hud.minimized .qg-hud-header {
+  padding: 7px 12px;
+  border-bottom: none;
+  gap: 10px;
+}
+
 #qg-caveira-hud.minimized .qg-hud-body,
-#qg-caveira-hud.minimized .qg-hud-prompt {
+#qg-caveira-hud.minimized .qg-hud-prompt,
+#qg-caveira-hud.minimized .qg-hud-footer,
+#qg-caveira-hud.minimized #qg-hud-user-bar,
+#qg-caveira-hud.minimized #qg-hud-filter-banner,
+#qg-caveira-hud.minimized #qg-hud-resolver-box {
   display: none !important;
 }
 
@@ -37,6 +53,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
   padding: 10px 14px;
   background: #14151a;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -92,6 +109,8 @@
 /* Body / Stats */
 .qg-hud-body {
   padding: 12px 14px;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .qg-hud-stats-grid {
@@ -274,6 +293,7 @@
 .qg-hud-footer {
   padding: 8px 14px 12px;
   display: flex;
+  flex-shrink: 0;
   gap: 6px;
 }
 

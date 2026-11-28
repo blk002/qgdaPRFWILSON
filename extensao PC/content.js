@@ -5,9 +5,14 @@
 \r
 #qg-caveira-hud {\r
   position: fixed;\r
-  bottom: 24px;\r
-  right: 24px;\r
-  width: 320px;\r
+  bottom: 20px;\r
+  right: 20px;\r
+  width: 300px;\r
+  max-width: calc(100vw - 32px);\r
+  max-height: calc(100vh - 36px);\r
+  box-sizing: border-box;\r
+  display: flex;\r
+  flex-direction: column;\r
   background: rgba(10, 10, 14, 0.96);\r
   backdrop-filter: blur(14px);\r
   border: 1px solid rgba(255, 255, 255, 0.12);\r
@@ -24,13 +29,24 @@
 \r
 #qg-caveira-hud.minimized {\r
   width: auto;\r
-  padding: 8px 14px;\r
-  border-radius: 30px;\r
+  max-width: min(260px, calc(100vw - 32px));\r
+  padding: 0;\r
+  border-radius: 999px;\r
   cursor: pointer;\r
 }\r
 \r
+#qg-caveira-hud.minimized .qg-hud-header {\r
+  padding: 7px 12px;\r
+  border-bottom: none;\r
+  gap: 10px;\r
+}\r
+\r
 #qg-caveira-hud.minimized .qg-hud-body,\r
-#qg-caveira-hud.minimized .qg-hud-prompt {\r
+#qg-caveira-hud.minimized .qg-hud-prompt,\r
+#qg-caveira-hud.minimized .qg-hud-footer,\r
+#qg-caveira-hud.minimized #qg-hud-user-bar,\r
+#qg-caveira-hud.minimized #qg-hud-filter-banner,\r
+#qg-caveira-hud.minimized #qg-hud-resolver-box {\r
   display: none !important;\r
 }\r
 \r
@@ -39,6 +55,7 @@
   display: flex;\r
   align-items: center;\r
   justify-content: space-between;\r
+  flex-shrink: 0;\r
   padding: 10px 14px;\r
   background: #14151a;\r
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);\r
@@ -94,6 +111,8 @@
 /* Body / Stats */\r
 .qg-hud-body {\r
   padding: 12px 14px;\r
+  overflow-y: auto;\r
+  min-height: 0;\r
 }\r
 \r
 .qg-hud-stats-grid {\r
@@ -276,6 +295,7 @@
 .qg-hud-footer {\r
   padding: 8px 14px 12px;\r
   display: flex;\r
+  flex-shrink: 0;\r
   gap: 6px;\r
 }\r
 \r
@@ -2870,7 +2890,7 @@ ${EXTRA_SHADOW_CSS}`;
   // extensao-src/entries/content.entry.js
   (function() {
     if (isExcludedCaveiraHost(window.location.hostname)) return;
-    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.6.5";
+    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.6.6";
     console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
     try {
       window.dispatchEvent(new CustomEvent("qg-caveira-teardown"));
@@ -5577,11 +5597,11 @@ ${EXTRA_SHADOW_CSS}`;
       </div>
 
       <div id="qg-hud-user-bar" style="display:flex;align-items:center;justify-content:space-between;padding:5px 14px;background:rgba(255,255,255,0.02);border-bottom:1px solid rgba(255,255,255,0.06);font-size:10px;font-weight:700;color:#94a3b8;">
-        <span id="qg-hud-user-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🟡 Conecte sua conta no QG</span>
+        <span id="qg-hud-user-text" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🟡 Conecte sua conta no QG</span>
       </div>
 
       <div id="qg-hud-filter-banner" style="display:none;align-items:center;justify-content:space-between;gap:6px;padding:6px 14px;background:rgba(37,99,235,0.14);border-bottom:1px solid rgba(59,130,246,0.3);font-size:10px;font-weight:700;color:#bfdbfe;">
-        <span id="qg-hud-filter-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">🎯 Filtro</span>
+        <span id="qg-hud-filter-text" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">🎯 Filtro</span>
         <button type="button" id="qg-btn-copy-filter-log" style="background:rgba(15,23,42,0.85);color:#cbd5e1;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:2px 6px;font-size:9px;font-weight:800;cursor:pointer;flex-shrink:0;" title="Copiar log diagnóstico do último filtro">📋 Log</button>
         <button type="button" id="qg-btn-refilter" style="background:#2563eb;color:#fff;border:none;border-radius:6px;padding:2px 6px;font-size:9px;font-weight:800;cursor:pointer;flex-shrink:0;" title="Aplicar filtro novamente">🔄</button>
         <button type="button" id="qg-btn-close-filter" style="background:none;color:#94a3b8;border:none;font-size:11px;cursor:pointer;padding:0 2px;flex-shrink:0;" title="Fechar aviso">✕</button>
@@ -5633,7 +5653,7 @@ ${EXTRA_SHADOW_CSS}`;
 
         <div id="qg-hud-mission-box" style="display:none;flex-direction:column;gap:5px;margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(14,165,233,0.12);border:1px solid rgba(56,189,248,0.35);">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <span id="qg-mission-title" style="font-size:10px;font-weight:900;color:#e0f2fe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🎯 Missão Ativa</span>
+            <span id="qg-mission-title" style="min-width:0;font-size:10px;font-weight:900;color:#e0f2fe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🎯 Missão Ativa</span>
             <span id="qg-mission-counter" style="font-size:10px;font-weight:900;color:#38bdf8;font-family:monospace;flex-shrink:0;">0/10</span>
           </div>
           <div id="qg-mission-subtitle" style="font-size:9px;font-weight:700;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
@@ -5674,7 +5694,7 @@ ${EXTRA_SHADOW_CSS}`;
 
         <div id="qg-hud-contextual-actions" style="display:none;flex-direction:column;gap:5px;margin-top:8px;">
           <div id="qg-ctx-today-mission" style="display:none;gap:4px;align-items:center;">
-            <button type="button" id="qg-btn-today-mission" style="flex:1;background:linear-gradient(90deg,#0ea5e9,#0284c7);color:#fff;border:none;border-radius:8px;padding:6px 9px;font-size:10px;font-weight:900;text-transform:uppercase;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">⚡ Missão de Hoje</button>
+            <button type="button" id="qg-btn-today-mission" style="min-width:0;flex:1;background:linear-gradient(90deg,#0ea5e9,#0284c7);color:#fff;border:none;border-radius:8px;padding:6px 9px;font-size:10px;font-weight:900;text-transform:uppercase;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">⚡ Missão de Hoje</button>
             <button type="button" id="qg-btn-today-next" style="background:rgba(14,165,233,0.18);color:#38bdf8;border:1px solid rgba(56,189,248,0.35);border-radius:8px;padding:6px 8px;font-size:10px;font-weight:900;cursor:pointer;" title="Próxima matéria de hoje">↻</button>
           </div>
           <div id="qg-ctx-course-catalog" style="display:none;">
@@ -6318,7 +6338,7 @@ ${EXTRA_SHADOW_CSS}`;
         const baseLabel = activePracticeFilter ? [activePracticeFilter.subject, activePracticeFilter.topic].filter(Boolean).join(" • ") : "";
         const displayLabel = filterStatusMessage || `🎯 ${baseLabel}`;
         textEl.textContent = displayLabel;
-        textEl.title = baseLabel || displayLabel;
+        textEl.title = displayLabel;
         banner.style.display = "flex";
       } else {
         filterStatusMessage = "";
