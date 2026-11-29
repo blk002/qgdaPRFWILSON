@@ -311,7 +311,8 @@ export default function FsrsAiSurgeryPanel({
                     <p className="font-semibold leading-snug">{activeResult.correctedSentence}</p>
                   </div>
 
-                  {activeResult.explanation && (
+                  {activeResult.explanation &&
+                    activeResult.explanation.trim() !== String(activeResult.correctedSentence || '').trim() && (
                     <p className="text-[11px] text-slate-300 leading-relaxed">
                       {activeResult.explanation}
                     </p>

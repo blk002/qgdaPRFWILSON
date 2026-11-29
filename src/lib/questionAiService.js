@@ -6,7 +6,7 @@ import { detectTrapTermsInText } from './cebraspeTraps.js';
 import { extractLegalSignatures, normalizePlainText } from './errorClusters.js';
 
 export const GEMINI_API_KEY_LS = 'qg_vision_api_key';
-export const AI_CACHE_LS = 'prf_caveira_ai_cache_v1';
+export const AI_CACHE_LS = 'prf_caveira_ai_cache_v2';
 const MAX_CACHE_ENTRIES = 150;
 
 const GEMINI_MODELS = [
@@ -231,8 +231,19 @@ function findQuotedSpanInContent(content, comment) {
 
 function extractFirstGoodSentence(text) {
   if (!text) return '';
-  const clean = String(text).replace(/\s+/g, ' ').trim();
-  const sentences = clean.split(/(?<=[.!])\s+/).filter((s) => s.length >= 20);
+  const clean = String(text)
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:(?:gabarito\s*:\s*)?(?:errado|certo)\s*[.!:-]\s*)/i, '')
+    .trim();
+  const ABBR_TOKEN = '__DOT_ABBR__';
+  const protectedText = clean.replace(
+    /\b(arts?|inc|par|al|n[º°o]?|dr|dra|prof|obs|ex|dec|res|rel|min|des|stf|stj|cf)\./gi,
+    `$1${ABBR_TOKEN}`
+  );
+  const sentences = protectedText
+    .split(/(?<=[.!])\s+/)
+    .map((s) => s.replaceAll(ABBR_TOKEN, '.').trim())
+    .filter((s) => s.length >= 20);
   if (sentences.length > 0) return sentences[0].slice(0, 220);
   return clean.slice(0, 220);
 }
@@ -527,6 +538,14 @@ Retorne APENAS JSON válido:
 // ============================================================================
 // #9 — "Advogado do Diabo" (Contra-argumentação rápida)
 // ============================================================================
+function truncateAtWordBoundary(str, maxLen) {
+  const clean = String(str || '').trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  return `${lastSpace > 20 ? slice.slice(0, lastSpace) : slice}...`;
+}
+
 export function buildLocalDevilsAdvocateFallback(question = {}) {
   const xray = buildLocalWrongSpanXray(question);
   const correct = String(question.correctChoice || 'C').toUpperCase();
@@ -538,7 +557,7 @@ export function buildLocalDevilsAdvocateFallback(question = {}) {
     options: [
       {
         id: 'manter',
-        label: `Não! O gabarito permanece ${correct === 'C' ? 'CERTO' : 'ERRADO'}: ${xray.correctedSentence.slice(0, 95)}`,
+        label: `Não! O gabarito permanece ${correct === 'C' ? 'CERTO' : 'ERRADO'}: ${truncateAtWordBoundary(xray.correctedSentence, 105)}`,
         isCorrect: true,
       },
       {
