@@ -210,6 +210,12 @@ export const getCleanInitialState = () => ({
   caveiraFilterMemory: {},
   caveiraCourseIndexMap: {},
   caveiraPerformanceSnapshot: null,
+  fsrsCalibration: {
+    enabled: true,
+    targetRetention: 0.88,
+    minReviewsPerSubject: 3,
+    subjectStats: {},
+  },
   lifeRoutine: {
     days: {
       seg: [],
@@ -247,5 +253,5 @@ export const PERSISTED_KEYS = [
   'unlockedAvatars', 'dailyMissions', 'lastDailyResetDate', 'pushEnabled', 'pushTime',
   'enableSounds', 'activeBoosts', 'dailyReviewStats', 'syntaxLevel',
   'activeTheme', 'unlockedThemes', 'dailyGoalMinutes', 'subjectGoals', 'subjectTimeGoal', 'pushSettings',
-  'cycleScheduleType', 'cycleWeekStart', 'cycleDayNames', 'cycleSlotCounts', 'cycleCarryoverOffset', 'lastCarryoverCheckDate', 'calendarOverrides', 'calendarOverrideCounts', 'futureScheduleRules', 'xpHistory', 'petData', 'caveiraQuestions', 'caveiraDailyGoal', 'caveiraQuestionPrefs', 'progressiveReviews', 'activePracticeMission', 'completedMissionIds', 'caveiraFilterMemory', 'caveiraCourseIndexMap', 'lifeRoutine', 'discursivaData'
+  'cycleScheduleType', 'cycleWeekStart', 'cycleDayNames', 'cycleSlotCounts', 'cycleCarryoverOffset', 'lastCarryoverCheckDate', 'calendarOverrides', 'calendarOverrideCounts', 'futureScheduleRules', 'xpHistory', 'petData', 'caveiraQuestions', 'caveiraDailyGoal', 'caveiraQuestionPrefs', 'progressiveReviews', 'activePracticeMission', 'completedMissionIds', 'caveiraFilterMemory', 'caveiraCourseIndexMap', 'fsrsCalibration', 'lifeRoutine', 'discursivaData'
 ];

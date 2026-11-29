@@ -10,6 +10,14 @@ import { applySubjectDaysToSchedule } from '../lib/calendarBulkOps';
 import { normalizeErrorReason, getErrorCauseMeta } from '../lib/errorAutopsy';
 import { decodeHtmlEntities, hasHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
 import {
+  DEFAULT_FSRS_CALIBRATION,
+  clampCalibrationMultiplier,
+  normalizeSubjectCalibrationKey,
+  resolveReviewSubjectLabel,
+  buildSubjectCalibrationSummary,
+  recordSubjectReviewOutcome,
+} from '../lib/fsrsCalibration';
+import {
   DEFAULT_CAVEIRA_QUESTION_PREFS,
   sanitizeCaveiraQuestionPrefs,
   resolveEffectiveDifficultyIds,
@@ -268,6 +276,17 @@ const normalizeHydratedState = (raw, currentCaveira = []) => {
   cleanData.reviewStats = {
     ...defaults.reviewStats,
     ...(cleanData.reviewStats && typeof cleanData.reviewStats === 'object' ? cleanData.reviewStats : {}),
+    luckyHits: Number(cleanData.reviewStats?.luckyHits) || 0,
+  };
+  cleanData.fsrsCalibration = {
+    ...DEFAULT_FSRS_CALIBRATION,
+    ...(cleanData.fsrsCalibration && typeof cleanData.fsrsCalibration === 'object' ? cleanData.fsrsCalibration : {}),
+    subjectStats: {
+      ...DEFAULT_FSRS_CALIBRATION.subjectStats,
+      ...(cleanData.fsrsCalibration?.subjectStats && typeof cleanData.fsrsCalibration.subjectStats === 'object'
+        ? cleanData.fsrsCalibration.subjectStats
+        : {}),
+    },
   };
   if (!cleanData.activeBoosts) {
     cleanData.activeBoosts = { xpBoostActions: 0, streakShieldActive: false };
@@ -1616,10 +1635,23 @@ export const useStore = create(
           }
         }
 
+        const baseInterval = get().calculateNextInterval(s);
+        const { fsrsCalibration, reviews, subjects } = get();
+        const subjectLabel = resolveReviewSubjectLabel(card, subjects);
+        const subjectKey = normalizeSubjectCalibrationKey(subjectLabel);
+        const summary = buildSubjectCalibrationSummary(fsrsCalibration, reviews, subjects);
+        const profile = summary.byKey?.[subjectKey] || { multiplier: 1.0, status: summary.enabled ? 'collecting' : 'paused' };
+        const multiplier = summary.enabled ? (Number(profile.multiplier) || 1.0) : 1.0;
+        const nextInterval = g > 1 ? Math.max(1, Math.round(baseInterval * multiplier)) : 1;
+
         return {
           stability: s,
           difficulty: d,
-          nextInterval: get().calculateNextInterval(s),
+          nextInterval,
+          baseInterval,
+          calibrationMultiplier: multiplier,
+          calibrationStatus: profile.status || 'collecting',
+          subjectLabel,
           lastReviewDate: today.toISOString()
         };
       },
@@ -2825,46 +2857,97 @@ export const useStore = create(
         return true; 
       },
 
-      handleReviewSubmit: (reviewId, performance) => {
-        const { reviews, getLocalDateStr, addXP, setCoins, updateMissionProgress, setReviews, setReviewStats, updateFsrsCard } = get();
+      toggleFsrsAutoCalibration: (enabled) => set((state) => ({
+        fsrsCalibration: {
+          ...DEFAULT_FSRS_CALIBRATION,
+          ...(state.fsrsCalibration || {}),
+          enabled: typeof enabled === 'boolean' ? enabled : !(state.fsrsCalibration?.enabled !== false),
+        },
+      })),
+
+      setFsrsSubjectManualMultiplier: (subjectKey, subjectLabel, multiplierOrNull) => set((state) => {
+        const key = normalizeSubjectCalibrationKey(subjectKey || subjectLabel);
+        const prevCal = {
+          ...DEFAULT_FSRS_CALIBRATION,
+          ...(state.fsrsCalibration || {}),
+          subjectStats: { ...(state.fsrsCalibration?.subjectStats || {}) },
+        };
+        const prevEntry = prevCal.subjectStats[key] || {
+          key,
+          label: subjectLabel || key,
+          total: 0,
+          hits: 0,
+          luckyHits: 0,
+          recentOutcomes: [],
+        };
+        if (multiplierOrNull === null || multiplierOrNull === undefined) {
+          const rest = { ...prevEntry };
+          delete rest.manualMultiplier;
+          prevCal.subjectStats[key] = { ...rest, updatedAt: new Date().toISOString() };
+        } else {
+          prevCal.subjectStats[key] = {
+            ...prevEntry,
+            label: prevEntry.label || subjectLabel || key,
+            manualMultiplier: clampCalibrationMultiplier(multiplierOrNull),
+            updatedAt: new Date().toISOString(),
+          };
+        }
+        return { fsrsCalibration: prevCal };
+      }),
+
+      resetFsrsCalibration: () => set(() => ({
+        fsrsCalibration: { ...DEFAULT_FSRS_CALIBRATION, subjectStats: {} },
+      })),
+
+      handleReviewSubmit: (reviewId, performance, meta = {}) => {
+        const { reviews, getLocalDateStr, addXP, setCoins, updateMissionProgress, setReviews, setReviewStats, updateFsrsCard, subjects } = get();
         const reviewIndex = reviews.findIndex(r => r.id === reviewId);
         if (reviewIndex === -1) return;
 
         const review = reviews[reviewIndex];
-        
-        // Mapear Performance para Notas FSRS (1-4)
+        const isLuckyHit = Boolean(meta?.luckyHit);
+
+        // Mapear Performance para Notas FSRS (1-4); Acerto por Sorte (#21) força revisão curta
         let rating = 3; // Default Good
-        if (performance >= 1.0) rating = 4; // Easy
+        if (isLuckyHit) rating = 1;
+        else if (performance >= 1.0) rating = 4; // Easy
         else if (performance >= 0.80) rating = 3; // Good
         else if (performance >= 0.60) rating = 2; // Hard
         else rating = 1; // Again
 
         const fsrsUpdate = updateFsrsCard(review, rating);
-        const nextDate = get().getTodayDate(); 
-        nextDate.setDate(nextDate.getDate() + fsrsUpdate.nextInterval);
+        const effectiveStability = isLuckyHit ? Math.min(fsrsUpdate.stability || 1, 1.2) : fsrsUpdate.stability;
+        const effectiveInterval = isLuckyHit ? 1 : fsrsUpdate.nextInterval;
+        const effectivePerf = isLuckyHit ? 0.25 : performance;
+        const nextDate = get().getTodayDate();
+        nextDate.setDate(nextDate.getDate() + effectiveInterval);
+        const todayStr = getLocalDateStr(get().getTodayDate());
 
         const newReviews = [...reviews];
         newReviews[reviewIndex] = {
           ...review,
-          stability: fsrsUpdate.stability,
+          stability: effectiveStability,
           difficulty: fsrsUpdate.difficulty,
-          interval: fsrsUpdate.nextInterval,
+          interval: effectiveInterval,
           nextDateStr: getLocalDateStr(nextDate),
           lastReviewDate: fsrsUpdate.lastReviewDate,
-          lastPerformance: performance,
-          trend: performance - (review.lastPerformance ?? 0.75)
+          lastPerformance: effectivePerf,
+          trend: effectivePerf - (review.lastPerformance ?? 0.75),
+          ...(isLuckyHit ? { luckyHitCount: (Number(review.luckyHitCount) || 0) + 1, lastLuckyHitDate: todayStr } : {}),
         };
 
         setReviews(newReviews);
         setReviewStats(prev => ({
+          ...prev,
           totalDone: prev.totalDone + 1,
           correct: rating > 1 ? prev.correct + 1 : prev.correct,
-          streak: rating > 1 ? prev.streak + 1 : 0
+          streak: rating > 1 ? prev.streak + 1 : 0,
+          luckyHits: (Number(prev?.luckyHits) || 0) + (isLuckyHit ? 1 : 0),
         }));
 
-        addXP(rating > 1 ? 30 : 10, "Auditoria FSRS v6");
-        
-        const todayStr = getLocalDateStr(get().getTodayDate());
+        addXP(rating > 1 ? 30 : 10, isLuckyHit ? 'Auditoria Anti-Sorte FSRS' : 'Auditoria FSRS v6');
+        const subjectLabel = fsrsUpdate.subjectLabel || resolveReviewSubjectLabel(review, subjects);
+
         set(state => {
           const dailyReviewStats = state.dailyReviewStats || {};
           const todayStats = dailyReviewStats[todayStr] || { total: 0, correct: 0 };
@@ -2889,7 +2972,11 @@ export const useStore = create(
               ...state.weeklySprint,
               currentMinutes: (state.weeklySprint?.currentMinutes || 0) + 2
             },
-            dailyReviewStats: newDailyReviewStats
+            dailyReviewStats: newDailyReviewStats,
+            fsrsCalibration: recordSubjectReviewOutcome(state.fsrsCalibration, subjectLabel, {
+              passed: rating > 1,
+              luckyHit: isLuckyHit,
+            }),
           };
 
           return newState;
@@ -3431,8 +3518,9 @@ export const useStore = create(
         if (fsrs) {
           changes.reviews = [];
           changes.progressiveReviews = [];
-          changes.reviewStats = { totalDone: 0, correct: 0, streak: 0 };
+          changes.reviewStats = { totalDone: 0, correct: 0, streak: 0, luckyHits: 0 };
           changes.dailyReviewStats = {};
+          changes.fsrsCalibration = { ...DEFAULT_FSRS_CALIBRATION, subjectStats: {} };
           if (!raioXCaveira) {
             const currentCaveira = changes.caveiraQuestions !== undefined ? changes.caveiraQuestions : (get().caveiraQuestions || []);
             changes.caveiraQuestions = currentCaveira.map(q => ({

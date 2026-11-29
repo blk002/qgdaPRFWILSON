@@ -4,6 +4,7 @@ import { findCourseVideoMatch } from '../utils/caveiraAnalytics';
 import { getSafeExternalUrl } from '../lib/safeUrl';
 import { decodeHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
 import { getErrorCauseMeta } from '../lib/errorAutopsy';
+import { analyzeQuestionErrorFocus, evaluateLuckyHitAudit } from '../lib/luckyHitDetector';
 import { BrainCircuit, CheckCircle2, XCircle, ArrowRight, ArrowUpRight, Calendar, Save, Video, FileText, ChevronDown, ChevronUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -122,6 +123,8 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
   const [isEditingSupport, setIsEditingSupport] = useState(false);
   const [supportTextDraft, setSupportTextDraft] = useState('');
   const [supportImageUrlDraft, setSupportImageUrlDraft] = useState('');
+  const [pickedErrorAxis, setPickedErrorAxis] = useState(null);
+  const [luckyAuditOverride, setLuckyAuditOverride] = useState(false);
 
   const safeSupportImages = useMemo(
     () => (Array.isArray(qData.supportingImages) ? qData.supportingImages.map((u) => getSafeImageUrl(u)).filter(Boolean) : []),
@@ -145,6 +148,18 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     isKnownMultipleChoiceBanca;
   const isCebraspeStyle = !isMultipleChoiceLetters;
   const isHit = selectedChoice === correctChoice;
+
+  const luckyAuditAnalysis = useMemo(() => {
+    if (!isCebraspeStyle || correctChoice !== 'E') return null;
+    return analyzeQuestionErrorFocus(qData);
+  }, [isCebraspeStyle, correctChoice, qData]);
+
+  const luckyAuditResult = useMemo(() => {
+    if (!luckyAuditAnalysis || !pickedErrorAxis) return null;
+    return evaluateLuckyHitAudit(luckyAuditAnalysis, pickedErrorAxis);
+  }, [luckyAuditAnalysis, pickedErrorAxis]);
+
+  const isLuckyHitFlagged = Boolean(isHit && luckyAuditResult?.isLuckyHit && !luckyAuditOverride);
 
   // Simulação do agendamento FSRS para todos os graus (1: Repetir, 2: Difícil, 3: Bom, 4: Fácil)
   const fsrsOptions = useMemo(() => {
@@ -176,12 +191,13 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     setHasSubmitted(true);
   };
 
-  const handleFinishReview = (customPerformance) => {
+  const handleFinishReview = (customPerformance, meta = {}) => {
     // 1.0 = Fácil (rating 4), 0.85 = Bom (rating 3), 0.65 = Difícil (rating 2), 0.0 = Repetir (rating 1)
     const performance = typeof customPerformance === 'number'
       ? customPerformance
-      : (isHit ? 0.85 : 0.0);
-    handleReviewSubmit(review.id, performance);
+      : (isHit && !isLuckyHitFlagged ? 0.85 : 0.0);
+    const submitMeta = isLuckyHitFlagged && meta?.luckyHit !== false ? { luckyHit: true, ...meta } : meta;
+    handleReviewSubmit(review.id, performance, submitMeta);
     if (onCompleted) onCompleted();
     if (onClose) onClose();
   };
@@ -212,25 +228,29 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
           setHasSubmitted(true);
         }
       } else {
-        if (isHit && key === '1') {
+        if (isHit && !isLuckyHitFlagged && key === '1') {
           e.preventDefault();
           handleReviewSubmit(review.id, 0.65);
           if (onCompleted) onCompleted();
           if (onClose) onClose();
-        } else if (isHit && key === '2') {
+        } else if (isHit && !isLuckyHitFlagged && key === '2') {
           e.preventDefault();
           handleReviewSubmit(review.id, 0.85);
           if (onCompleted) onCompleted();
           if (onClose) onClose();
-        } else if (isHit && key === '3') {
+        } else if (isHit && !isLuckyHitFlagged && key === '3') {
           e.preventDefault();
           handleReviewSubmit(review.id, 1.0);
           if (onCompleted) onCompleted();
           if (onClose) onClose();
         } else if (e.key === 'Enter') {
           e.preventDefault();
-          const performance = isHit ? 0.85 : 0.0;
-          handleReviewSubmit(review.id, performance);
+          if (isLuckyHitFlagged) {
+            handleReviewSubmit(review.id, 0.0, { luckyHit: true });
+          } else {
+            const performance = isHit ? 0.85 : 0.0;
+            handleReviewSubmit(review.id, performance);
+          }
           if (onCompleted) onCompleted();
           if (onClose) onClose();
         }
@@ -238,7 +258,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasSubmitted, isCebraspeStyle, selectedChoice, isHit, review.id, handleReviewSubmit, onCompleted, onClose, inline, zoomedImageUrl]);
+  }, [hasSubmitted, isCebraspeStyle, selectedChoice, isHit, isLuckyHitFlagged, review.id, handleReviewSubmit, onCompleted, onClose, inline, zoomedImageUrl]);
 
   const handleSaveSupport = () => {
     if (qData.id) {
@@ -692,10 +712,114 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                       <span className="font-black text-blue-400">+{fsrsPreview.nextInterval} {fsrsPreview.nextInterval === 1 ? 'dia' : 'dias'}</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 text-slate-200 font-bold bg-white/5 px-2.5 py-1.5 rounded-lg">
-                    <Calendar className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Próxima revisão: <strong>{fsrsPreview.formattedDate}</strong></span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {fsrsPreview.calibrationMultiplier && fsrsPreview.calibrationMultiplier !== 1 && (
+                      <span
+                        className={`text-[10px] font-mono font-bold px-2 py-1 rounded-lg border ${
+                          fsrsPreview.calibrationMultiplier < 1
+                            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        }`}
+                        title={`Auto-Calibração FSRS em ${fsrsPreview.subjectLabel}: multiplicador ${fsrsPreview.calibrationMultiplier.toFixed(2)}x`}
+                      >
+                        🎛️ {fsrsPreview.subjectLabel} · {fsrsPreview.calibrationMultiplier.toFixed(2)}x
+                      </span>
+                    )}
+                    <div className="flex items-center gap-1.5 text-slate-200 font-bold bg-white/5 px-2.5 py-1.5 rounded-lg">
+                      <Calendar className="w-3.5 h-3.5 text-purple-400" />
+                      <span>Próxima revisão: <strong>{fsrsPreview.formattedDate}</strong></span>
+                    </div>
                   </div>
+                </div>
+              )}
+
+              {/* #21 Detector de Acerto por Sorte (itens Cebraspe gabarito Errado) */}
+              {isCebraspeStyle && correctChoice === 'E' && isHit && luckyAuditAnalysis && (
+                <div
+                  data-testid="lucky-hit-detector-box"
+                  className="mt-3 p-3 rounded-xl bg-slate-900/60 border border-purple-500/30 text-xs space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-bold text-purple-200 flex items-center gap-1.5">
+                      🧨 Onde estava o erro da assertiva?
+                    </span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      1 clique · anti-acerto por sorte
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {luckyAuditAnalysis.chips.map((chip) => {
+                      const active = pickedErrorAxis === chip.id;
+                      return (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          data-testid={`lucky-chip-${chip.id}`}
+                          onClick={() => {
+                            setPickedErrorAxis(chip.id);
+                            setLuckyAuditOverride(false);
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1 ${
+                            active
+                              ? 'bg-purple-600 text-white border-purple-400 shadow-xs'
+                              : 'bg-black/30 text-slate-200 border-white/10 hover:border-purple-400/50'
+                          }`}
+                        >
+                          <span>{chip.icon}</span>
+                          <span>{chip.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      data-testid="lucky-chip-unsure"
+                      onClick={() => {
+                        setPickedErrorAxis('unsure');
+                        setLuckyAuditOverride(false);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1 ${
+                        pickedErrorAxis === 'unsure'
+                          ? 'bg-amber-600 text-white border-amber-400 shadow-xs'
+                          : 'bg-black/30 text-amber-200/80 border-amber-500/25 hover:border-amber-400/50'
+                      }`}
+                    >
+                      <span>🎲</span>
+                      <span>Não lembro o motivo</span>
+                    </button>
+                  </div>
+
+                  {luckyAuditResult && (
+                    <div
+                      data-testid="lucky-hit-audit-result"
+                      className={`p-2.5 rounded-lg border text-[11px] leading-relaxed ${
+                        isLuckyHitFlagged
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                          : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
+                      }`}
+                    >
+                      <div className="font-bold flex items-center justify-between gap-2 flex-wrap">
+                        <span>
+                          {isLuckyHitFlagged ? '⚠️ Acerto por sorte detectado!' : '✅ Motivo confirmado!'}
+                        </span>
+                        {isLuckyHitFlagged && (
+                          <button
+                            type="button"
+                            onClick={() => setLuckyAuditOverride(true)}
+                            className="text-[10px] underline text-amber-100 hover:text-white cursor-pointer"
+                          >
+                            Eu sabia o motivo real (usar FSRS normal)
+                          </button>
+                        )}
+                      </div>
+                      <p className="mt-0.5 opacity-95">{luckyAuditResult.reason}</p>
+                      {isLuckyHitFlagged && luckyAuditResult.evidenceSnippet && (
+                        <p className="mt-1 text-[10px] italic text-amber-100/85 border-l-2 border-amber-400/60 pl-2">
+                          Trecho do gabarito: &ldquo;{luckyAuditResult.evidenceSnippet}&rdquo;
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -810,6 +934,18 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
               className="w-full py-3.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:grayscale text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all cursor-pointer"
             >
               Confirmar Resposta (Enter)
+            </button>
+          ) : isHit && isLuckyHitFlagged ? (
+            <button
+              type="button"
+              data-testid="btn-submit-lucky-hit"
+              onClick={() => handleFinishReview(0.0, { luckyHit: true })}
+              className="w-full py-3.5 font-black text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 bg-amber-600 hover:bg-amber-500 text-white"
+            >
+              <span>
+                ⚠️ Reagendar Curto (+1d) · Acerto por Sorte (Enter)
+              </span>
+              <ArrowRight className="w-4 h-4" />
             </button>
           ) : isHit && fsrsOptions ? (
             <div className="space-y-2">
