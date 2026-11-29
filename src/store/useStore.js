@@ -8,6 +8,7 @@ import { normalizeCourseLookupKey } from '../lib/courseIndexParser';
 import { extractCourseIdFromUrl, scoreLessonTitleMatch } from '../lib/caveiraLessonLinks';
 import { applySubjectDaysToSchedule } from '../lib/calendarBulkOps';
 import { normalizeErrorReason, getErrorCauseMeta } from '../lib/errorAutopsy';
+import { decodeHtmlEntities, hasHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
 import {
   DEFAULT_CAVEIRA_QUESTION_PREFS,
   sanitizeCaveiraQuestionPrefs,
@@ -132,10 +133,12 @@ const mergeAttempts = (prev = null, incoming = {}) => {
 };
 
 const pickRicherText = (prevText, incText) => {
-  const p = String(prevText || '');
-  const i = String(incText || '');
+  const p = decodeHtmlEntities(String(prevText || ''));
+  const i = decodeHtmlEntities(String(incText || ''));
   if (!i) return p;
   if (!p) return i;
+  if (hasHtmlEntities(p) && !hasHtmlEntities(i)) return i;
+  if (!hasHtmlEntities(p) && hasHtmlEntities(i)) return p;
   return p.length > i.length + 25 ? p : i;
 };
 
@@ -143,11 +146,10 @@ const mergeImageUrlArrays = (a, b, max = 8) => {
   const out = [];
   const seen = new Set();
   [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])].forEach((u) => {
-    if (typeof u !== 'string') return;
-    const trimmed = u.trim();
-    if (!/^https?:\/\//i.test(trimmed) || seen.has(trimmed) || out.length >= max) return;
-    seen.add(trimmed);
-    out.push(trimmed);
+    const safe = getSafeImageUrl(u);
+    if (!safe || seen.has(safe) || out.length >= max) return;
+    seen.add(safe);
+    out.push(safe);
   });
   return out;
 };
@@ -171,9 +173,14 @@ const resolveQuestionAnsweredDateStr = (question, fallbackTs, getLocalDateStr, t
 const enrichCaveiraQuestionPayload = (prev = null, incoming = {}) => {
   const merged = prev ? { ...prev, ...incoming } : { ...incoming };
   const attempts = mergeAttempts(prev, incoming);
+  const content = decodeHtmlEntities(merged.content || '');
   const supportingContent = pickRicherText(prev?.supportingContent, incoming.supportingContent);
+  const teacherComment = decodeHtmlEntities(merged.teacherComment || '');
   const supportingImages = mergeImageUrlArrays(prev?.supportingImages, incoming.supportingImages);
   const contentImages = mergeImageUrlArrays(prev?.contentImages, incoming.contentImages);
+  const alternatives = Array.isArray(merged.alternatives)
+    ? merged.alternatives.map((a) => (a ? { ...a, text: decodeHtmlEntities(a.text || '') } : a))
+    : merged.alternatives;
   const communityCorrectPct = incoming.communityCorrectPct !== undefined && incoming.communityCorrectPct !== null
     ? Number(incoming.communityCorrectPct)
     : (prev?.communityCorrectPct !== undefined && prev?.communityCorrectPct !== null ? Number(prev.communityCorrectPct) : null);
@@ -183,7 +190,10 @@ const enrichCaveiraQuestionPayload = (prev = null, incoming = {}) => {
   const hitVal = Boolean(merged.hit);
   return {
     ...merged,
+    ...(content ? { content } : {}),
     ...(supportingContent ? { supportingContent } : {}),
+    ...(teacherComment ? { teacherComment } : {}),
+    ...(alternatives !== undefined ? { alternatives } : {}),
     ...(supportingImages.length > 0 ? { supportingImages } : {}),
     ...(contentImages.length > 0 ? { contentImages } : {}),
     attempts,
@@ -2325,14 +2335,14 @@ export const useStore = create(
         const sanitizedAlternatives = Array.isArray(question.alternatives)
           ? question.alternatives.map(a => ({
               ...a,
-              text: cleanAltText(a?.text || a?.label || '', a?.letter)
+              text: decodeHtmlEntities(cleanAltText(a?.text || a?.label || '', a?.letter))
             }))
           : null;
 
         const qDataPayload = {
           id: question.id,
-          content: question.content || '',
-          supportingContent: question.supportingContent || '',
+          content: decodeHtmlEntities(question.content || ''),
+          supportingContent: decodeHtmlEntities(question.supportingContent || ''),
           supportingImages: Array.isArray(question.supportingImages) ? question.supportingImages : [],
           contentImages: Array.isArray(question.contentImages) ? question.contentImages : [],
           alternatives: sanitizedAlternatives,
@@ -2347,7 +2357,7 @@ export const useStore = create(
           confidence: question.confidence || (question.hit ? 'sabia' : 'duvida'),
           errorReason: normalizeErrorReason(question.errorReason),
           userNote: question.userNote || '',
-          teacherComment: question.teacherComment || '',
+          teacherComment: decodeHtmlEntities(question.teacherComment || ''),
           timestamp: question.timestamp || null,
           mirrorProven: Boolean(question.mirrorProven),
           mirrorQuestionId: question.mirrorQuestionId || '',
@@ -2515,7 +2525,7 @@ export const useStore = create(
           const sanitizedAlts = Array.isArray(rawAlts)
             ? rawAlts.map(a => ({
                 ...a,
-                text: cleanAltText(a?.text || a?.label || '', a?.letter)
+                text: decodeHtmlEntities(cleanAltText(a?.text || a?.label || '', a?.letter))
               }))
             : null;
 
@@ -2523,8 +2533,10 @@ export const useStore = create(
           const resolvedTimestamp = matchedQ?.timestamp || rev.questionData?.timestamp || rev.createdAt || null;
           const mergedQuestionData = {
             id: qId,
-            content: matchedQ?.content || rev.questionData?.content || parsedContent || rawTitleClean,
-            supportingContent: matchedQ ? (matchedQ.supportingContent ?? '') : (rev.questionData?.supportingContent || ''),
+            content: decodeHtmlEntities(matchedQ?.content || rev.questionData?.content || parsedContent || rawTitleClean),
+            supportingContent: decodeHtmlEntities(
+              matchedQ ? (matchedQ.supportingContent ?? '') : (rev.questionData?.supportingContent || '')
+            ),
             supportingImages: matchedQ && Array.isArray(matchedQ.supportingImages)
               ? matchedQ.supportingImages
               : (Array.isArray(rev.questionData?.supportingImages) ? rev.questionData.supportingImages : []),
@@ -2543,7 +2555,7 @@ export const useStore = create(
             confidence: matchedQ?.confidence || rev.questionData?.confidence || 'sabia',
             errorReason: normalizeErrorReason(matchedQ?.errorReason || rev.questionData?.errorReason || 'base'),
             userNote: matchedQ?.userNote || rev.questionData?.userNote || '',
-            teacherComment: matchedQ?.teacherComment || rev.questionData?.teacherComment || '',
+            teacherComment: decodeHtmlEntities(matchedQ?.teacherComment || rev.questionData?.teacherComment || ''),
             timestamp: resolvedTimestamp,
             mirrorProven: Boolean(matchedQ?.mirrorProven || rev.questionData?.mirrorProven || rev.mirrorDowngraded),
             mirrorQuestionId: matchedQ?.mirrorQuestionId || rev.questionData?.mirrorQuestionId || '',
@@ -2624,19 +2636,36 @@ export const useStore = create(
         }
 
         // Agora garante que toda questão errada (!q.hit) em caveiraQuestions tenha seu card FSRS e alternativas limpas
-        const updatedCaveiraQuestions = caveiraQuestions.map(q => {
-          if (!q || !q.id) return q;
+        const updatedCaveiraQuestions = caveiraQuestions.map(rawQ => {
+          if (!rawQ || !rawQ.id) return rawQ;
+
+          const decodedContentQ = decodeHtmlEntities(rawQ.content || '');
+          const decodedSupportQ = decodeHtmlEntities(rawQ.supportingContent || '');
+          const decodedTeacherQ = decodeHtmlEntities(rawQ.teacherComment || '');
+          const textDecodedChanged =
+            (rawQ.content || '') !== decodedContentQ ||
+            (rawQ.supportingContent || '') !== decodedSupportQ ||
+            (rawQ.teacherComment || '') !== decodedTeacherQ;
+
+          const q = textDecodedChanged
+            ? {
+                ...rawQ,
+                ...(rawQ.content !== undefined ? { content: decodedContentQ } : {}),
+                ...(rawQ.supportingContent !== undefined ? { supportingContent: decodedSupportQ } : {}),
+                ...(rawQ.teacherComment !== undefined ? { teacherComment: decodedTeacherQ } : {}),
+              }
+            : rawQ;
 
           let qAltsChanged = false;
           let sanitizedQAlts = q.alternatives;
           if (Array.isArray(q.alternatives)) {
             sanitizedQAlts = q.alternatives.map(a => {
-              const clean = cleanAltText(a?.text || a?.label || '', a?.letter);
+              const clean = decodeHtmlEntities(cleanAltText(a?.text || a?.label || '', a?.letter));
               if (clean !== a?.text) qAltsChanged = true;
               return { ...a, text: clean };
             });
           }
-          if (qAltsChanged) {
+          if (qAltsChanged || textDecodedChanged) {
             questionsChanged = true;
           }
 

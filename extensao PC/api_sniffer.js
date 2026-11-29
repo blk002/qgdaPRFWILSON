@@ -215,53 +215,168 @@
         diagnosticMode = Boolean(ev.data.payload?.enabled);
       }
     });
+    const NAMED_HTML_ENTITIES = {
+      aacute: "á",
+      Aacute: "Á",
+      agrave: "à",
+      Agrave: "À",
+      acirc: "â",
+      Acirc: "Â",
+      atilde: "ã",
+      Atilde: "Ã",
+      auml: "ä",
+      Auml: "Ä",
+      eacute: "é",
+      Eacute: "É",
+      egrave: "è",
+      Egrave: "È",
+      ecirc: "ê",
+      Ecirc: "Ê",
+      euml: "ë",
+      Euml: "Ë",
+      iacute: "í",
+      Iacute: "Í",
+      igrave: "ì",
+      Igrave: "Ì",
+      icirc: "î",
+      Icirc: "Î",
+      iuml: "ï",
+      Iuml: "Ï",
+      oacute: "ó",
+      Oacute: "Ó",
+      ograve: "ò",
+      Ograve: "Ò",
+      ocirc: "ô",
+      Ocirc: "Ô",
+      otilde: "õ",
+      Otilde: "Õ",
+      ouml: "ö",
+      Ouml: "Ö",
+      uacute: "ú",
+      Uacute: "Ú",
+      ugrave: "ù",
+      Ugrave: "Ù",
+      ucirc: "û",
+      Ucirc: "Û",
+      uuml: "ü",
+      Uuml: "Ü",
+      ccedil: "ç",
+      Ccedil: "Ç",
+      ntilde: "ñ",
+      Ntilde: "Ñ",
+      nbsp: " ",
+      amp: "&",
+      lt: "<",
+      gt: ">",
+      quot: '"',
+      apos: "'",
+      "#39": "'",
+      ordm: "º",
+      ordf: "ª",
+      ldquo: "“",
+      rdquo: "”",
+      lsquo: "‘",
+      rsquo: "’",
+      laquo: "«",
+      raquo: "»",
+      ndash: "–",
+      mdash: "—",
+      hellip: "…",
+      bull: "•",
+      middot: "·",
+      sect: "§",
+      para: "¶",
+      copy: "©",
+      reg: "®",
+      trade: "™",
+      euro: "€",
+      cent: "¢",
+      pound: "£",
+      deg: "°",
+      sup1: "¹",
+      sup2: "²",
+      sup3: "³",
+      frac12: "½",
+      frac14: "¼",
+      frac34: "¾",
+      times: "×",
+      divide: "÷",
+      plusmn: "±",
+      minus: "−",
+      micro: "µ",
+      Delta: "Δ",
+      alpha: "α",
+      beta: "β",
+      gamma: "γ",
+      theta: "θ",
+      lambda: "λ",
+      mu: "μ",
+      pi: "π",
+      sigma: "σ",
+      omega: "ω",
+      Omega: "Ω",
+      le: "≤",
+      ge: "≥",
+      ne: "≠",
+      asymp: "≈",
+      infin: "∞",
+      radic: "√",
+      rarr: "→",
+      larr: "←",
+      harr: "↔"
+    };
+    let fallbackDecodeTextarea = null;
     function decodeHtmlEntities(raw) {
       if (!raw || typeof raw !== "string") return "";
-      const named = {
-        nbsp: " ",
-        amp: "&",
-        lt: "<",
-        gt: ">",
-        quot: '"',
-        apos: "'",
-        "#39": "'",
-        ndash: "–",
-        mdash: "—",
-        deg: "°",
-        sup2: "²",
-        sup3: "³",
-        times: "×",
-        divide: "÷",
-        plusmn: "±",
-        Delta: "Δ",
-        alpha: "α",
-        beta: "β",
-        mu: "μ",
-        pi: "π",
-        Omega: "Ω"
-      };
-      return raw.replace(/&([a-zA-Z0-9]+|#\d+|#x[0-9a-fA-F]+);/g, (full, ent) => {
-        if (Object.prototype.hasOwnProperty.call(named, ent)) return named[ent];
-        if (ent.startsWith("#x") || ent.startsWith("#X")) {
-          const cp = parseInt(ent.slice(2), 16);
-          return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : full;
-        }
-        if (ent.startsWith("#")) {
-          const cp = parseInt(ent.slice(1), 10);
-          return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : full;
-        }
-        return full;
-      });
+      if (!raw.includes("&")) return raw;
+      let current = raw;
+      const entityRx = /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g;
+      for (let pass = 0; pass < 2; pass += 1) {
+        if (!current.includes("&")) break;
+        const next = current.replace(entityRx, (full) => {
+          const inner = full.slice(1, -1);
+          if (Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, inner)) {
+            return NAMED_HTML_ENTITIES[inner];
+          }
+          if (inner.startsWith("#x") || inner.startsWith("#X")) {
+            const cp = parseInt(inner.slice(2), 16);
+            return Number.isFinite(cp) && cp > 0 && cp <= 1114111 ? String.fromCodePoint(cp) : full;
+          }
+          if (inner.startsWith("#")) {
+            const cp = parseInt(inner.slice(1), 10);
+            return Number.isFinite(cp) && cp > 0 && cp <= 1114111 ? String.fromCodePoint(cp) : full;
+          }
+          if (typeof document !== "undefined" && /^[a-zA-Z][a-zA-Z0-9]{1,31}$/.test(inner)) {
+            try {
+              if (!fallbackDecodeTextarea) fallbackDecodeTextarea = document.createElement("textarea");
+              fallbackDecodeTextarea.innerHTML = full;
+              const val = fallbackDecodeTextarea.value;
+              fallbackDecodeTextarea.value = "";
+              return val || full;
+            } catch (_) {
+            }
+          }
+          return full;
+        });
+        if (next === current) break;
+        current = next;
+      }
+      return current;
     }
     function stripHtml(raw) {
       if (!raw || typeof raw !== "string") return "";
       const withBreaks = raw.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(?:p|div|li|tr)>/gi, "\n").replace(/<[^>]+>/g, " ");
       return decodeHtmlEntities(withBreaks).replace(/[ \t]{2,}/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
     }
+    const SAFE_RASTER_DATA_IMAGE_RX = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
     function normalizeSafeImageUrl(rawUrl) {
       if (typeof rawUrl !== "string") return "";
       const trimmed = decodeHtmlEntities(rawUrl).trim();
-      if (!trimmed || /^data:/i.test(trimmed) || /^javascript:/i.test(trimmed)) return "";
+      if (!trimmed || /^javascript:/i.test(trimmed)) return "";
+      if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
+        return trimmed.length <= 16e4 ? trimmed.replace(/\s+/g, "") : "";
+      }
+      if (/^data:/i.test(trimmed)) return "";
       try {
         const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "https://app.projetocaveira.com.br";
         const parsed = new URL(trimmed, origin);
@@ -290,13 +405,14 @@
     }
     function extractImageUrlsFromHtml(rawHtml, max = 8) {
       if (!rawHtml || typeof rawHtml !== "string") return [];
+      const htmlSource = !/<img\b/i.test(rawHtml) && /&lt;img\b/i.test(rawHtml) ? decodeHtmlEntities(rawHtml) : rawHtml;
       const out = [];
       const seen = /* @__PURE__ */ new Set();
       const imgTagRx = /<img\b[^>]*>/gi;
       let m;
-      while ((m = imgTagRx.exec(rawHtml)) !== null) {
+      while ((m = imgTagRx.exec(htmlSource)) !== null) {
         const tag = m[0];
-        const srcMatch = tag.match(/\b(?:data-src|src)\s*=\s*"([^"]+)"/i) || tag.match(/\b(?:data-src|src)\s*=\s*'([^']+)'/i);
+        const srcMatch = tag.match(/\b(?:data-src|src)\s*=\s*"([^"]+)"/i) || tag.match(/\b(?:data-src|src)\s*=\s*'([^']+)'/i) || tag.match(/\b(?:data-src|src)\s*=\s*([^\s>]+)/i);
         if (!srcMatch) continue;
         const safe = normalizeSafeImageUrl(srcMatch[1]);
         if (safe && !seen.has(safe)) {

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getSafeExternalUrl } from '../../lib/safeUrl';
+import { decodeHtmlEntities, getSafeImageUrl } from '../../lib/htmlEntities';
 import { CAVEIRA_DIFFICULTY_LEVELS, classifyQuestionDifficulty } from '../../lib/caveiraDifficulty';
 import { matchTextTrapsAgainstFingerprint, splitTextByTrapMatches } from '../../lib/cebraspeTraps';
 
@@ -342,19 +343,22 @@ export default function RaioXNotebook({
               q.topic && q.topic !== q.subject && q.topic !== q.canonicalSubject ? q.topic : null;
             const videoMatch = findCourseVideoMatch(q, caveiraCourseIndexMap, subjects);
             const safeVideoUrl = videoMatch ? getSafeExternalUrl(videoMatch.url) : '';
-            const trapHits = matchTextTrapsAgainstFingerprint(q.content, trapFingerprint);
-            const contentSegments = splitTextByTrapMatches(q.content, trapHits);
+            const decodedContent = decodeHtmlEntities(q.content || '');
+            const decodedSupport = decodeHtmlEntities(q.supportingContent || '');
+            const decodedTeacherComment = decodeHtmlEntities(q.teacherComment || '');
+            const trapHits = matchTextTrapsAgainstFingerprint(decodedContent, trapFingerprint);
+            const contentSegments = splitTextByTrapMatches(decodedContent, trapHits);
             const isAvoidable =
               q.isAvoidableError || (!q.hit && Number(q.communityCorrectPct) >= 65);
             const isPegadinha = q.isPegadinha || Number(q.communityErrorPct) >= 65;
             const diffInfo = classifyQuestionDifficulty(q);
             const safeSupportImgs = Array.isArray(q.supportingImages)
-              ? q.supportingImages.map((u) => getSafeExternalUrl(u)).filter(Boolean)
+              ? q.supportingImages.map((u) => getSafeImageUrl(u)).filter(Boolean)
               : [];
             const safeContentImgs = Array.isArray(q.contentImages)
-              ? q.contentImages.map((u) => getSafeExternalUrl(u)).filter(Boolean)
+              ? q.contentImages.map((u) => getSafeImageUrl(u)).filter(Boolean)
               : [];
-            const hasSupport = Boolean(q.supportingContent || safeSupportImgs.length > 0);
+            const hasSupport = Boolean(decodedSupport || safeSupportImgs.length > 0);
             const isSupportExpanded = expandedSupports[q.id] !== undefined ? Boolean(expandedSupports[q.id]) : !compactMode;
 
             return (
@@ -612,9 +616,9 @@ export default function RaioXNotebook({
                     </button>
                     {isSupportExpanded && (
                       <div className="px-3.5 pb-3 pt-1 space-y-2.5 border-t border-slate-200/70 dark:border-slate-800/70">
-                        {q.supportingContent && (
+                        {decodedSupport && (
                           <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
-                            {q.supportingContent}
+                            {decodedSupport}
                           </p>
                         )}
                         {safeSupportImgs.length > 0 && (
@@ -794,7 +798,7 @@ export default function RaioXNotebook({
                     )}
                   </div>
 
-                  {q.teacherComment && (
+                  {decodedTeacherComment && (
                     <button
                       type="button"
                       onClick={() => toggleComment(q.id)}
@@ -827,7 +831,7 @@ export default function RaioXNotebook({
 
                 {/* Comentário Expansível */}
                 <AnimatePresence>
-                  {q.teacherComment && isCommentOpen && (
+                  {decodedTeacherComment && isCommentOpen && (
                     <motion.div
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
@@ -853,7 +857,7 @@ export default function RaioXNotebook({
                             </>
                           )}
                         </span>
-                        {q.teacherComment}
+                        {decodedTeacherComment}
                       </div>
                     </motion.div>
                   )}

@@ -8191,23 +8191,30 @@
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const base = prev ? { ...prev, ...incoming } : { ...incoming };
     const attempts = mergeAttempts(prev, incoming);
+    const hasRawEntities = (s) => /&(?:[a-zA-Z][a-zA-Z0-9]{1,20}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/.test(String(s || ""));
     const pickRicherText = (prevText, incText) => {
       const p = String(prevText || "");
       const i = String(incText || "");
       if (!i) return p;
       if (!p) return i;
+      if (hasRawEntities(p) && !hasRawEntities(i)) return i;
+      if (!hasRawEntities(p) && hasRawEntities(i)) return p;
       return p.length > i.length + 25 ? p : i;
     };
     const content = pickRicherText(prev?.content, incoming.content);
     const supportingContent = pickRicherText(prev?.supportingContent, incoming.supportingContent);
+    const safeRasterDataRx = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
     const mergeImgUrls = (a, b, max = 8) => {
       const out = [];
       const seen = /* @__PURE__ */ new Set();
       [...Array.isArray(a) ? a : [], ...Array.isArray(b) ? b : []].forEach((u) => {
-        if (typeof u === "string" && /^https?:\/\//i.test(u.trim()) && !seen.has(u.trim()) && out.length < max) {
-          seen.add(u.trim());
-          out.push(u.trim());
-        }
+        if (typeof u !== "string") return;
+        const trimmed = u.trim();
+        const isHttp = /^https?:\/\//i.test(trimmed);
+        const isSafeData = safeRasterDataRx.test(trimmed) && trimmed.length <= 16e4;
+        if (!isHttp && !isSafeData || seen.has(trimmed) || out.length >= max) return;
+        seen.add(trimmed);
+        out.push(isSafeData ? trimmed.replace(/\s+/g, "") : trimmed);
       });
       return out;
     };
@@ -8656,7 +8663,7 @@
     }
   }
   document.addEventListener("DOMContentLoaded", () => {
-    const manifestVer = chrome.runtime?.getManifest?.().version || "3.6.6";
+    const manifestVer = chrome.runtime?.getManifest?.().version || "3.6.7";
     const verEl = document.getElementById("ext-version");
     if (verEl) verEl.textContent = `v${manifestVer}`;
     let currentUserId = null;

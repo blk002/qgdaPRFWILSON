@@ -2890,7 +2890,7 @@ ${EXTRA_SHADOW_CSS}`;
   // extensao-src/entries/content.entry.js
   (function() {
     if (isExcludedCaveiraHost(window.location.hostname)) return;
-    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.6.6";
+    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.6.7";
     console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
     try {
       window.dispatchEvent(new CustomEvent("qg-caveira-teardown"));
@@ -3928,12 +3928,14 @@ ${EXTRA_SHADOW_CSS}`;
           }
           const existing = questionsCache.find((q) => q && (explicitCode && q.id === explicitCode || numericApiId && (Number(q.apiId) === numericApiId || q.id === `Q${numericApiId}` || q.id === `api_${numericApiId}`)));
           if (existing) {
-            const needsComment = !existing.teacherComment && mergedApi.teacherComment;
+            const hasRawEntities = (s) => /&(?:[a-zA-Z][a-zA-Z0-9]{1,20}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/.test(String(s || ""));
+            const needsCleanContent = Boolean(mergedApi.content && hasRawEntities(existing.content) && !hasRawEntities(mergedApi.content));
+            const needsComment = Boolean(mergedApi.teacherComment && (!existing.teacherComment || hasRawEntities(existing.teacherComment) && !hasRawEntities(mergedApi.teacherComment)));
             const needsStats = existing.communityCorrectPct === void 0 && mergedApi.communityCorrectPct !== void 0;
             const needsNote = !existing.userNote && mergedApi.userNote;
             const needsIds = !existing.apiId && numericApiId || !existing.subjectId && mappedIds.subjectId || !existing.subtopicId && mappedIds.subtopicId;
             const needsSupport = Boolean(
-              mergedApi.supportingContent && (!existing.supportingContent || mergedApi.supportingContent.length > existing.supportingContent.length + 20)
+              mergedApi.supportingContent && (!existing.supportingContent || hasRawEntities(existing.supportingContent) && !hasRawEntities(mergedApi.supportingContent) || mergedApi.supportingContent.length > existing.supportingContent.length + 20)
             );
             const needsSupportImgs = Boolean(
               Array.isArray(mergedApi.supportingImages) && mergedApi.supportingImages.length > (Array.isArray(existing.supportingImages) ? existing.supportingImages.length : 0)
@@ -3941,7 +3943,7 @@ ${EXTRA_SHADOW_CSS}`;
             const needsContentImgs = Boolean(
               Array.isArray(mergedApi.contentImages) && mergedApi.contentImages.length > (Array.isArray(existing.contentImages) ? existing.contentImages.length : 0)
             );
-            if (needsComment || needsStats || needsNote || needsIds || needsSupport || needsSupportImgs || needsContentImgs) {
+            if (needsCleanContent || needsComment || needsStats || needsNote || needsIds || needsSupport || needsSupportImgs || needsContentImgs) {
               saveQuestion({
                 ...existing,
                 ...numericApiId ? { apiId: numericApiId } : {},
@@ -3949,6 +3951,7 @@ ${EXTRA_SHADOW_CSS}`;
                 ...mappedIds.subtopicId ? { subtopicId: mappedIds.subtopicId } : {},
                 ...mergedApi.banca && !existing.banca ? { banca: mergedApi.banca } : {},
                 ...mergedApi.ano && !existing.ano ? { ano: mergedApi.ano } : {},
+                ...needsCleanContent ? { content: mergedApi.content } : {},
                 ...needsComment ? { teacherComment: mergedApi.teacherComment, commentSource: mergedApi.commentSource || "professor" } : {},
                 ...needsStats ? { communityCorrectPct: mergedApi.communityCorrectPct, communityErrorPct: mergedApi.communityErrorPct } : {},
                 ...needsNote ? { userNote: mergedApi.userNote } : {},
@@ -10176,10 +10179,15 @@ ${EXTRA_SHADOW_CSS}`;
       }
       return { bloco: "Bloco I", canonicalSubject: subject || "Geral" };
     }
+    const SAFE_RASTER_DATA_IMAGE_RX = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
     function normalizeSafeImageUrl(rawUrl) {
       if (typeof rawUrl !== "string") return "";
       const trimmed = rawUrl.trim();
-      if (!trimmed || /^data:/i.test(trimmed) || /^javascript:/i.test(trimmed)) return "";
+      if (!trimmed || /^javascript:/i.test(trimmed)) return "";
+      if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
+        return trimmed.length <= 16e4 ? trimmed.replace(/\s+/g, "") : "";
+      }
+      if (/^data:/i.test(trimmed)) return "";
       try {
         const parsed = new URL(trimmed, window.location.origin);
         if (parsed.protocol === "http:" || parsed.protocol === "https:") {
@@ -10240,7 +10248,7 @@ ${EXTRA_SHADOW_CSS}`;
       };
       const collectFromNode = (node) => {
         if (!node || isInsideExcluded(node)) return;
-        const rawTxt = (node.innerText || node.textContent || "").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+        const rawTxt = (node.innerText || node.textContent || "").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").replace(/^(?:conte[uú]do\s+de\s+apoio|texto\s+(?:de\s+apoio|associado|base))\s*[:\-–—]?\s*(?:\r?\n|$)/i, "").trim();
         if (rawTxt && !seenTexts.has(rawTxt)) {
           seenTexts.add(rawTxt);
           textParts.push(rawTxt);
@@ -10266,6 +10274,19 @@ ${EXTRA_SHADOW_CSS}`;
           collectFromNode(bodyEl);
         }
       });
+      if (textParts.length === 0 && imgs.length === 0) {
+        const supportHeaders = card.querySelectorAll('button, [role="button"], summary, h1, h2, h3, h4, h5, h6, div, span, p');
+        for (const hdr of supportHeaders) {
+          if (!hdr || isInsideExcluded(hdr) || hdr.children.length > 2) continue;
+          const hTxt = (hdr.innerText || hdr.textContent || "").trim();
+          if (/^(?:conte[uú]do\s+de\s+apoio|texto\s+(?:de\s+apoio|associado|base))$/i.test(hTxt)) {
+            const container = hdr.closest(".q-expansion-item, .q-card__section, details, section, div");
+            if (container && !isInsideExcluded(container)) {
+              collectFromNode(container);
+            }
+          }
+        }
+      }
       return {
         text: textParts.join("\n\n").slice(0, 5e3),
         images: imgs
@@ -10569,6 +10590,9 @@ ${EXTRA_SHADOW_CSS}`;
             const n = String(question.supportingContent || "");
             if (!n) return p;
             if (!p) return n;
+            const entityRx = /&(?:[a-zA-Z][a-zA-Z0-9]{1,20}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/;
+            if (entityRx.test(p) && !entityRx.test(n)) return n;
+            if (!entityRx.test(p) && entityRx.test(n)) return p;
             return p.length > n.length + 25 ? p : n;
           })(),
           supportingImages: mergeImageLists(prev.supportingImages, question.supportingImages, null, 8),

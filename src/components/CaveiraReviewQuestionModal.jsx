@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useStore, cleanAlternativeText } from '../store/useStore';
 import { findCourseVideoMatch } from '../utils/caveiraAnalytics';
 import { getSafeExternalUrl } from '../lib/safeUrl';
+import { decodeHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
 import { getErrorCauseMeta } from '../lib/errorAutopsy';
 import { BrainCircuit, CheckCircle2, XCircle, ArrowRight, ArrowUpRight, Calendar, Save, Video, FileText, ChevronDown, ChevronUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -60,16 +61,18 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     const validAlts = Array.isArray(rawAlts) && rawAlts.some(a => a && a.text && a.text.trim() !== '' && a.text.trim().toUpperCase() !== a.letter)
       ? rawAlts.map(alt => ({
           ...alt,
-          text: cleanAlternativeText(alt?.text || alt?.label || '', alt?.letter)
+          text: decodeHtmlEntities(cleanAlternativeText(alt?.text || alt?.label || '', alt?.letter))
         }))
       : (KNOWN_CAVEIRA_ALTERNATIVES[qId] || null);
 
     return {
       id: qId,
-      content: storeMatch?.content || review.questionData?.content || parsedContent || rawTitleClean,
-      supportingContent: storeMatch
-        ? (storeMatch.supportingContent ?? '')
-        : (review.questionData?.supportingContent || ''),
+      content: decodeHtmlEntities(storeMatch?.content || review.questionData?.content || parsedContent || rawTitleClean),
+      supportingContent: decodeHtmlEntities(
+        storeMatch
+          ? (storeMatch.supportingContent ?? '')
+          : (review.questionData?.supportingContent || '')
+      ),
       supportingImages: storeMatch && Array.isArray(storeMatch.supportingImages)
         ? storeMatch.supportingImages
         : (Array.isArray(review.questionData?.supportingImages) ? review.questionData.supportingImages : []),
@@ -88,7 +91,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
       confidence: storeMatch?.confidence || review.questionData?.confidence || 'sabia',
       errorReason: storeMatch?.errorReason || review.questionData?.errorReason || '',
       userNote: storeMatch?.userNote || review.questionData?.userNote || '',
-      teacherComment: storeMatch?.teacherComment || review.questionData?.teacherComment || '',
+      teacherComment: decodeHtmlEntities(storeMatch?.teacherComment || review.questionData?.teacherComment || ''),
       commentSource: storeMatch?.commentSource || review.questionData?.commentSource || '',
       communityCorrectPct: storeMatch?.communityCorrectPct ?? review.questionData?.communityCorrectPct ?? null,
       communityErrorPct: storeMatch?.communityErrorPct ?? review.questionData?.communityErrorPct ?? null,
@@ -121,11 +124,11 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
   const [supportImageUrlDraft, setSupportImageUrlDraft] = useState('');
 
   const safeSupportImages = useMemo(
-    () => (Array.isArray(qData.supportingImages) ? qData.supportingImages.map((u) => getSafeExternalUrl(u)).filter(Boolean) : []),
+    () => (Array.isArray(qData.supportingImages) ? qData.supportingImages.map((u) => getSafeImageUrl(u)).filter(Boolean) : []),
     [qData.supportingImages]
   );
   const safeContentImages = useMemo(
-    () => (Array.isArray(qData.contentImages) ? qData.contentImages.map((u) => getSafeExternalUrl(u)).filter(Boolean) : []),
+    () => (Array.isArray(qData.contentImages) ? qData.contentImages.map((u) => getSafeImageUrl(u)).filter(Boolean) : []),
     [qData.contentImages]
   );
   const hasSupport = Boolean(qData.supportingContent || safeSupportImages.length > 0);
@@ -241,7 +244,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     if (qData.id) {
       const parsedImgs = supportImageUrlDraft
         .split(/\r?\n/)
-        .map((line) => getSafeExternalUrl(line.trim()))
+        .map((line) => getSafeImageUrl(line.trim()))
         .filter(Boolean)
         .slice(0, 8);
       updateCaveiraQuestion(qData.id, {
