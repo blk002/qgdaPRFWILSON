@@ -6,7 +6,7 @@ import { detectTrapTermsInText } from './cebraspeTraps.js';
 import { extractLegalSignatures, normalizePlainText } from './errorClusters.js';
 
 export const GEMINI_API_KEY_LS = 'qg_vision_api_key';
-export const AI_CACHE_LS = 'prf_caveira_ai_cache_v2';
+export const AI_CACHE_LS = 'prf_caveira_ai_cache_v3';
 const MAX_CACHE_ENTRIES = 150;
 
 const GEMINI_MODELS = [
@@ -229,23 +229,88 @@ function findQuotedSpanInContent(content, comment) {
   return '';
 }
 
+function truncateAtWordBoundary(str, maxLen) {
+  const clean = String(str || '').trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  return `${lastSpace > 20 ? slice.slice(0, lastSpace) : slice}...`;
+}
+
+function isHeadingOrIntroLine(line) {
+  const clean = String(line || '').trim();
+  if (!clean) return true;
+  // Linha terminada em dois-pontos usada para abrir revisão ("Para respondermos a essa questão, vamos à revisão...:")
+  if (clean.endsWith(':') && clean.length <= 160) return true;
+  // Linha curta inteira em CAIXA ALTA (título de tópico do professor, ex: "CONCORDÂNCIA COM EXPRESSÕES PARTITIVAS")
+  const lettersOnly = clean.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, '');
+  if (lettersOnly.length >= 4 && lettersOnly === lettersOnly.toUpperCase() && clean.length <= 120 && !/[.!?]$/.test(clean)) {
+    return true;
+  }
+  return false;
+}
+
 function extractFirstGoodSentence(text) {
   if (!text) return '';
-  const clean = String(text)
-    .replace(/\s+/g, ' ')
-    .replace(/^(?:(?:gabarito\s*:\s*)?(?:errado|certo)\s*[.!:-]\s*)/i, '')
-    .trim();
   const ABBR_TOKEN = '__DOT_ABBR__';
-  const protectedText = clean.replace(
-    /\b(arts?|inc|par|al|n[º°o]?|dr|dra|prof|obs|ex|dec|res|rel|min|des|stf|stj|cf)\./gi,
-    `$1${ABBR_TOKEN}`
+  const rawLines = String(text)
+    .split(/\r?\n+/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  const substantiveLines = rawLines.filter((l) => !isHeadingOrIntroLine(l));
+  const targetLines = substantiveLines.length > 0 ? substantiveLines : rawLines;
+
+  const sentences = [];
+  for (const line of targetLines) {
+    const cleanLine = line
+      .replace(/^(?:(?:gabarito\s*:\s*)?(?:errado|certo)\s*[.!:-]\s*)/i, '')
+      .trim();
+    if (!cleanLine) continue;
+
+    const protectedText = cleanLine.replace(
+      /\b(arts?|inc|par|al|n[º°o]?|dr|dra|prof|obs|ex|dec|res|rel|min|des|stf|stj|cf|ctb)\./gi,
+      `$1${ABBR_TOKEN}`
+    );
+
+    const parts = protectedText
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.replaceAll(ABBR_TOKEN, '.').trim())
+      .filter((s) => s.length >= 20);
+
+    if (parts.length > 0) {
+      sentences.push(...parts);
+    } else if (cleanLine.length >= 20) {
+      sentences.push(cleanLine);
+    }
+  }
+
+  if (sentences.length === 0) {
+    const fallback = rawLines.join(' ').replace(/\s+/g, ' ').trim();
+    return truncateAtWordBoundary(fallback, 450);
+  }
+
+  const nonIntroSentences = sentences.filter(
+    (s) => !/^(?:para\s+respondermos|vamos\s+(?:analisar|revisar|ver)|ol[áa],?\s+pessoal|nessa\s+quest[ãa]o,?\s+vamos)\b/i.test(s)
   );
-  const sentences = protectedText
-    .split(/(?<=[.!])\s+/)
-    .map((s) => s.replaceAll(ABBR_TOKEN, '.').trim())
-    .filter((s) => s.length >= 20);
-  if (sentences.length > 0) return sentences[0].slice(0, 220);
-  return clean.slice(0, 220);
+  const pool = nonIntroSentences.length > 0 ? nonIntroSentences : sentences;
+
+  // Prioriza frase explicativa/conclusiva completa (sem cortar no meio!)
+  let best = pool[0];
+  let bestScore = -1;
+  pool.slice(0, 8).forEach((s, idx) => {
+    let score = idx === 0 ? 2 : 0;
+    if (/\b(?:erro|errad[oa]|incorret[oa]|corret[oa]|portanto|logo|assim|na\s+verdade|regra|segundo|conforme|facultativ|obrigat|vedad|exige|admite|pode\s+ficar|concord[âa]ncia|art\.)\b/i.test(s)) {
+      score += 4;
+    }
+    if (s.length >= 45 && s.length <= 360) score += 2;
+    if (score > bestScore) {
+      bestScore = score;
+      best = s;
+    }
+  });
+
+  return truncateAtWordBoundary(best, 450);
 }
 
 export function buildLocalWrongSpanXray(question = {}) {
@@ -298,9 +363,9 @@ export function buildLocalWrongSpanXray(question = {}) {
     }
     correctedSentence = fixed === content
       ? `Corrija o trecho "${highlightSpan}" conforme o texto legal vigente.`
-      : fixed.slice(0, 220);
+      : truncateAtWordBoundary(fixed, 450);
   } else {
-    correctedSentence = content.slice(0, 220);
+    correctedSentence = truncateAtWordBoundary(content, 450);
   }
 
   const sig = extractLegalSignatures(question);
@@ -310,7 +375,7 @@ export function buildLocalWrongSpanXray(question = {}) {
     highlightSpan,
     highlightKind: correctChoice === 'E' ? 'erro' : 'acerto',
     correctedSentence,
-    oneLineRule: `${legalTag}: ${correctedSentence}`.slice(0, 240),
+    oneLineRule: truncateAtWordBoundary(`${legalTag}: ${correctedSentence}`, 450),
     explanation: comment
       ? extractFirstGoodSentence(comment)
       : correctChoice === 'E'
@@ -538,14 +603,6 @@ Retorne APENAS JSON válido:
 // ============================================================================
 // #9 — "Advogado do Diabo" (Contra-argumentação rápida)
 // ============================================================================
-function truncateAtWordBoundary(str, maxLen) {
-  const clean = String(str || '').trim();
-  if (clean.length <= maxLen) return clean;
-  const slice = clean.slice(0, maxLen);
-  const lastSpace = slice.lastIndexOf(' ');
-  return `${lastSpace > 20 ? slice.slice(0, lastSpace) : slice}...`;
-}
-
 export function buildLocalDevilsAdvocateFallback(question = {}) {
   const xray = buildLocalWrongSpanXray(question);
   const correct = String(question.correctChoice || 'C').toUpperCase();
