@@ -5,7 +5,13 @@ import { getSafeExternalUrl } from '../lib/safeUrl';
 import { decodeHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
 import { getErrorCauseMeta } from '../lib/errorAutopsy';
 import { analyzeQuestionErrorFocus, evaluateLuckyHitAudit } from '../lib/luckyHitDetector';
-import { BrainCircuit, CheckCircle2, XCircle, ArrowRight, ArrowUpRight, Calendar, Save, Video, FileText, ChevronDown, ChevronUp } from 'lucide-react';
+import { detectOutdatedLawRisk } from '../lib/outdatedLawRadar';
+import { findHitPrecedentsForQuestion } from '../lib/precedentDetective';
+import { splitStatementIntoClauses, evaluateErrorHuntSelection } from '../lib/questionAiService';
+import FsrsErrorHuntMode from './fsrs/FsrsErrorHuntMode';
+import FsrsPrecedentCard from './fsrs/FsrsPrecedentCard';
+import FsrsAiSurgeryPanel from './fsrs/FsrsAiSurgeryPanel';
+import { BrainCircuit, CheckCircle2, XCircle, ArrowRight, ArrowUpRight, Calendar, Save, Video, FileText, ChevronDown, ChevronUp, AlertTriangle, Crosshair } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const KNOWN_CAVEIRA_ALTERNATIVES = {
@@ -125,6 +131,23 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
   const [supportImageUrlDraft, setSupportImageUrlDraft] = useState('');
   const [pickedErrorAxis, setPickedErrorAxis] = useState(null);
   const [luckyAuditOverride, setLuckyAuditOverride] = useState(false);
+  const [errorHuntEnabled, setErrorHuntEnabled] = useState(false);
+  const [errorHuntPickedIndex, setErrorHuntPickedIndex] = useState(null);
+  const [activeAiTool, setActiveAiTool] = useState(null);
+  const [xrayData, setXrayData] = useState(null);
+  const [trackedReviewId, setTrackedReviewId] = useState(review?.id);
+
+  if (trackedReviewId !== review?.id) {
+    setTrackedReviewId(review?.id);
+    setSelectedChoice(null);
+    setHasSubmitted(false);
+    setPickedErrorAxis(null);
+    setLuckyAuditOverride(false);
+    setErrorHuntEnabled(false);
+    setErrorHuntPickedIndex(null);
+    setActiveAiTool(null);
+    setXrayData(null);
+  }
 
   const safeSupportImages = useMemo(
     () => (Array.isArray(qData.supportingImages) ? qData.supportingImages.map((u) => getSafeImageUrl(u)).filter(Boolean) : []),
@@ -160,6 +183,26 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
   }, [luckyAuditAnalysis, pickedErrorAxis]);
 
   const isLuckyHitFlagged = Boolean(isHit && luckyAuditResult?.isLuckyHit && !luckyAuditOverride);
+
+  // #11 Radar de Questão Desatualizada
+  const outdatedRisk = useMemo(() => detectOutdatedLawRisk(qData), [qData]);
+
+  // #17 Detetive de Precedentes (100% Local)
+  const hitPrecedents = useMemo(
+    () => findHitPrecedentsForQuestion(qData, caveiraQuestions),
+    [qData, caveiraQuestions]
+  );
+
+  // #8 Modo "Caça ao Erro" (segmentos clicáveis)
+  const statementClauses = useMemo(
+    () => splitStatementIntoClauses(qData.content),
+    [qData.content]
+  );
+
+  const errorHuntEvaluation = useMemo(() => {
+    if (!hasSubmitted || errorHuntPickedIndex === null) return null;
+    return evaluateErrorHuntSelection(qData, statementClauses, errorHuntPickedIndex, xrayData);
+  }, [hasSubmitted, errorHuntPickedIndex, qData, statementClauses, xrayData]);
 
   // Simulação do agendamento FSRS para todos os graus (1: Repetir, 2: Difícil, 3: Bom, 4: Fácil)
   const fsrsOptions = useMemo(() => {
@@ -228,6 +271,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
           setHasSubmitted(true);
         }
       } else {
+        if (activeAiTool !== null) return;
         if (isHit && !isLuckyHitFlagged && key === '1') {
           e.preventDefault();
           handleReviewSubmit(review.id, 0.65);
@@ -258,7 +302,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasSubmitted, isCebraspeStyle, selectedChoice, isHit, isLuckyHitFlagged, review.id, handleReviewSubmit, onCompleted, onClose, inline, zoomedImageUrl]);
+  }, [hasSubmitted, isCebraspeStyle, selectedChoice, isHit, isLuckyHitFlagged, activeAiTool, review.id, handleReviewSubmit, onCompleted, onClose, inline, zoomedImageUrl]);
 
   const handleSaveSupport = () => {
     if (qData.id) {
@@ -431,6 +475,39 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
           )}
         </div>
 
+        {/* #11 Radar de Questão Desatualizada */}
+        {outdatedRisk && (
+          <div
+            data-testid="outdated-law-banner"
+            className={`mb-4 p-3 rounded-2xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+              outdatedRisk.riskLevel === 'alto'
+                ? 'bg-amber-500/12 border-amber-500/40 text-amber-200'
+                : 'bg-yellow-500/10 border-yellow-500/30 text-yellow-200'
+            }`}
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-bold text-amber-100">
+                  ⚠️ Atenção: possível questão desatualizada ({outdatedRisk.lawLabel}
+                  {outdatedRisk.year ? ` · Questão ${outdatedRisk.year}` : ''})
+                </p>
+                <p className="text-[11px] opacity-90 leading-snug">{outdatedRisk.summary}</p>
+              </div>
+            </div>
+            {qData.id && (
+              <button
+                type="button"
+                data-testid="btn-confirm-law-status"
+                onClick={() => updateCaveiraQuestion(qData.id, { lawStatusConfirmed: true })}
+                className="px-2.5 py-1.5 rounded-lg bg-black/30 hover:bg-black/50 border border-amber-400/40 text-[10px] font-black uppercase tracking-wider text-amber-100 shrink-0 cursor-pointer"
+              >
+                ✓ Marcar como conferida
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Texto / Conteúdo de Apoio */}
         {isEditingSupport ? (
           <div className="mb-4 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-850 border border-sky-500/40 space-y-2.5">
@@ -532,11 +609,46 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
           </div>
         ) : null}
 
-        {/* Enunciado da Questão */}
+        {/* Enunciado da Questão (ou #8 Modo Caça ao Erro) */}
         <div className="text-[15px] sm:text-[16px] font-medium text-slate-800 dark:text-slate-100 leading-[1.6] bg-slate-50 dark:bg-slate-850 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 mb-5 space-y-3">
-          <div className="whitespace-pre-line">
-            {qData.content || 'Sem texto de enunciado cadastrado.'}
-          </div>
+          {errorHuntEnabled && statementClauses.length >= 2 ? (
+            <FsrsErrorHuntMode
+              clauses={statementClauses}
+              selectedClauseIndex={errorHuntPickedIndex}
+              onSelectClause={(idx) => setErrorHuntPickedIndex(idx)}
+              hasSubmitted={hasSubmitted}
+              evaluation={errorHuntEvaluation}
+            />
+          ) : (
+            <div className="whitespace-pre-line">
+              {qData.content || 'Sem texto de enunciado cadastrado.'}
+            </div>
+          )}
+
+          {isCebraspeStyle && !hasSubmitted && selectedChoice === 'E' && statementClauses.length >= 2 && (
+            <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+              <button
+                type="button"
+                data-testid="btn-toggle-error-hunt"
+                onClick={() => {
+                  setErrorHuntEnabled((v) => !v);
+                  setErrorHuntPickedIndex(null);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                  errorHuntEnabled
+                    ? 'bg-amber-500 text-slate-950 border-amber-400'
+                    : 'bg-amber-500/12 text-amber-300 border-amber-500/35 hover:border-amber-400'
+                }`}
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>
+                  {errorHuntEnabled
+                    ? 'Modo Caça ao Erro ativo (clique no trecho falso acima)'
+                    : '🎯 Caça ao Erro: apontar o trecho falso antes de confirmar'}
+                </span>
+              </button>
+            </div>
+          )}
           {safeContentImages.length > 0 && (
             <div className="flex flex-wrap gap-3 pt-1">
               {safeContentImages.map((imgUrl, idx) => (
@@ -822,6 +934,23 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                   )}
                 </div>
               )}
+
+              {/* #17 Detetive de Precedentes (100% Local) */}
+              <FsrsPrecedentCard precedents={hitPrecedents} currentHit={isHit} />
+
+              {/* #1 Mutador · #7 Raio-X do Erro · #9 Advogado do Diabo · #14 Ocorrência na BR */}
+              <FsrsAiSurgeryPanel
+                qData={qData}
+                isHit={isHit}
+                activeTool={activeAiTool}
+                onActiveToolChange={setActiveAiTool}
+                onXrayReady={setXrayData}
+                onSaveBizuText={(text) => {
+                  if (qData.id && text) {
+                    updateCaveiraQuestion(qData.id, { userNote: text.trim() });
+                  }
+                }}
+              />
 
               {/* Comentário do Professor / Gabarito Comentado */}
               {!isEditingTeacherComment ? (

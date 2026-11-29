@@ -30,6 +30,7 @@ import { getSafeExternalUrl } from '../../lib/safeUrl';
 import { decodeHtmlEntities, getSafeImageUrl } from '../../lib/htmlEntities';
 import { CAVEIRA_DIFFICULTY_LEVELS, classifyQuestionDifficulty } from '../../lib/caveiraDifficulty';
 import { matchTextTrapsAgainstFingerprint, splitTextByTrapMatches } from '../../lib/cebraspeTraps';
+import { detectOutdatedLawRisk } from '../../lib/outdatedLawRadar';
 
 const NOTEBOOK_DIFF_BADGE = {
   emerald: 'text-emerald-600 dark:text-emerald-400',
@@ -46,6 +47,7 @@ export default function RaioXNotebook({
   stats,
   avoidableCount,
   pegadinhaCount,
+  outdatedCount = 0,
   blocoMetadata,
   caveiraCourseIndexMap,
   subjects = {},
@@ -64,6 +66,8 @@ export default function RaioXNotebook({
   setSelectedLegalDevice,
   selectedTrapTerm,
   setSelectedTrapTerm,
+  selectedErrorCluster,
+  setSelectedErrorCluster,
   trapFingerprint,
   onTriggerPractice,
   editingNoteId,
@@ -92,6 +96,7 @@ export default function RaioXNotebook({
     { id: 'hits', label: 'Acertos', count: stats.hits },
     { id: 'avoidable', label: 'Evitáveis', count: avoidableCount },
     { id: 'pegadinha', label: 'Pegadinhas', count: pegadinhaCount },
+    ...(outdatedCount > 0 ? [{ id: 'outdated', label: '⚠️ Desatualizadas', count: outdatedCount }] : []),
     { id: 'guesses', label: 'Chute/Dúvida', count: stats.guessesOrDoubtsTotal },
     ...ERROR_CAUSES.map((c) => ({
       id: c.filterId,
@@ -245,7 +250,7 @@ export default function RaioXNotebook({
         </div>
 
         {/* Recorte específico ativo */}
-        {(selectedSubject !== 'all' || selectedTopic !== 'all' || selectedDifficulty !== 'all' || selectedLegalDevice || selectedTrapTerm) && (
+        {(selectedSubject !== 'all' || selectedTopic !== 'all' || selectedDifficulty !== 'all' || selectedLegalDevice || selectedTrapTerm || selectedErrorCluster) && (
           <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-950/60 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-slate-500 dark:text-slate-400">Filtro ativo:</span>
@@ -306,6 +311,16 @@ export default function RaioXNotebook({
                   <X className="w-3 h-3" />
                 </button>
               )}
+              {selectedErrorCluster && typeof setSelectedErrorCluster === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedErrorCluster(null)}
+                  className="inline-flex items-center gap-1 font-semibold text-purple-700 dark:text-purple-400 hover:underline cursor-pointer"
+                >
+                  <span>· Cluster &ldquo;{selectedErrorCluster.title}&rdquo; ({selectedErrorCluster.errorCount}q)</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
             <button
               type="button"
@@ -351,6 +366,7 @@ export default function RaioXNotebook({
             const isAvoidable =
               q.isAvoidableError || (!q.hit && Number(q.communityCorrectPct) >= 65);
             const isPegadinha = q.isPegadinha || Number(q.communityErrorPct) >= 65;
+            const outdatedRisk = detectOutdatedLawRisk(q);
             const diffInfo = classifyQuestionDifficulty(q);
             const safeSupportImgs = Array.isArray(q.supportingImages)
               ? q.supportingImages.map((u) => getSafeImageUrl(u)).filter(Boolean)
@@ -420,6 +436,15 @@ export default function RaioXNotebook({
                     {isPegadinha && (
                       <span className="text-[11px] font-semibold text-red-600 dark:text-red-400">
                         · Pegadinha ({q.communityErrorPct}% erram)
+                      </span>
+                    )}
+
+                    {outdatedRisk && (
+                      <span
+                        className="text-[11px] font-semibold text-amber-600 dark:text-amber-400"
+                        title={`${outdatedRisk.lawLabel}: ${outdatedRisk.summary}`}
+                      >
+                        · ⚠️ Possível desatualizada ({outdatedRisk.lawLabel})
                       </span>
                     )}
 

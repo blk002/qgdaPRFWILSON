@@ -2,6 +2,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../store/useStore';
 import { ERROR_CAUSES, normalizeErrorReason } from '../lib/errorAutopsy';
 import { buildTrapFingerprint } from '../lib/cebraspeTraps';
+import { analyzeChoiceBias } from '../lib/choiceBiasAnalyzer';
+import { buildDisguisedErrorClusters } from '../lib/errorClusters';
+import { detectOutdatedLawRisk, countOutdatedRiskQuestions } from '../lib/outdatedLawRadar';
 import {
   Target, RefreshCw, Download, Upload, Trash2,
   BookOpen, Copy, Check, Skull, Scale, X,
@@ -205,6 +208,7 @@ export default function RaioXCaveira() {
   const [copiedExtensionPath, setCopiedExtensionPath] = useState(false);
   const [selectedLegalDevice, setSelectedLegalDevice] = useState(null);
   const [selectedTrapTerm, setSelectedTrapTerm] = useState(null);
+  const [selectedErrorCluster, setSelectedErrorCluster] = useState(null);
   const [topicReportScope, setTopicReportScope] = useState('all'); // 'all' | 'bloco2' | 'fps'
   const [decorebaCategory, setDecorebaCategory] = useState('Todos');
   const [decorebaSearch, setDecorebaSearch] = useState('');
@@ -615,12 +619,28 @@ export default function RaioXCaveira() {
     [blockScopedQuestions]
   );
 
+  const choiceBiasReport = useMemo(
+    () => analyzeChoiceBias(blockScopedQuestions),
+    [blockScopedQuestions]
+  );
+
+  const disguisedErrorClusters = useMemo(
+    () => buildDisguisedErrorClusters(blockScopedQuestions),
+    [blockScopedQuestions]
+  );
+
+  const outdatedCount = useMemo(
+    () => countOutdatedRiskQuestions(blockScopedQuestions),
+    [blockScopedQuestions]
+  );
+
   // Lista de Questões Filtrada para o Caderno Tático
   const filteredQuestions = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return blockScopedQuestions.filter(q => {
       if (selectedLegalDevice && !selectedLegalDevice.questionIds.includes(q.id)) return false;
       if (selectedTrapTerm && !selectedTrapTerm.questionIds.includes(q.id)) return false;
+      if (selectedErrorCluster && !selectedErrorCluster.questionIds.includes(q.id)) return false;
       if (selectedSubject !== 'all' && q.canonicalSubject !== selectedSubject) return false;
       if (selectedTopic !== 'all') {
         const topicLabel = getQuestionTopicLabel(q);
@@ -639,6 +659,7 @@ export default function RaioXCaveira() {
       if (filterType === 'attention' && (q.hit || normalizeErrorReason(q.errorReason) !== 'leitura')) return false;
       if (filterType === 'interpretation' && (q.hit || normalizeErrorReason(q.errorReason) !== 'pegadinha')) return false;
       if (filterType === 'theory' && (q.hit || normalizeErrorReason(q.errorReason) !== 'base')) return false;
+      if (filterType === 'outdated' && !detectOutdatedLawRisk(q)) return false;
       if (ERROR_CAUSES.some(c => c.filterId === filterType)) {
         const expectedId = filterType.replace(/^cause_/, '');
         if (q.hit || normalizeErrorReason(q.errorReason) !== expectedId) return false;
@@ -651,7 +672,7 @@ export default function RaioXCaveira() {
 
       return true;
     });
-    }, [blockScopedQuestions, selectedLegalDevice, selectedTrapTerm, selectedSubject, selectedTopic, selectedDifficulty, filterType, searchQuery]);
+    }, [blockScopedQuestions, selectedLegalDevice, selectedTrapTerm, selectedErrorCluster, selectedSubject, selectedTopic, selectedDifficulty, filterType, searchQuery]);
 
   const handleRequestSync = () => {
     const activeUserId = useStore.getState().user?.id;
@@ -706,7 +727,7 @@ export default function RaioXCaveira() {
     setExpandedComments(prev => ({ ...prev, [qId]: !prev[qId] }));
   };
 
-  const hasActiveFilters = selectedBloco !== 'all' || selectedSubject !== 'all' || selectedTopic !== 'all' || selectedDifficulty !== 'all' || filterType !== 'all' || Boolean(searchQuery) || Boolean(selectedLegalDevice) || Boolean(selectedTrapTerm);
+  const hasActiveFilters = selectedBloco !== 'all' || selectedSubject !== 'all' || selectedTopic !== 'all' || selectedDifficulty !== 'all' || filterType !== 'all' || Boolean(searchQuery) || Boolean(selectedLegalDevice) || Boolean(selectedTrapTerm) || Boolean(selectedErrorCluster);
 
   const resetAllFilters = () => {
     setSelectedBloco('all');
@@ -717,6 +738,7 @@ export default function RaioXCaveira() {
     setSearchQuery('');
     setSelectedLegalDevice(null);
     setSelectedTrapTerm(null);
+    setSelectedErrorCluster(null);
   };
 
   const triggerCriticalTopicPractice = (subjectName = '', topicsList = [], questionStatus = 'not_resolved', difficultyIds = null) => {
@@ -788,16 +810,33 @@ export default function RaioXCaveira() {
     filterType: nextFilterType,
     searchQuery: nextSearch,
     legalDevice,
-    trapTerm
+    trapTerm,
+    errorCluster
   } = {}) => {
     setSelectedSubject(subject !== undefined ? subject : 'all');
     setSelectedTopic(topic !== undefined ? topic : 'all');
     setSelectedLegalDevice(legalDevice !== undefined ? legalDevice : null);
     setSelectedTrapTerm(trapTerm !== undefined ? trapTerm : null);
+    setSelectedErrorCluster(errorCluster !== undefined ? errorCluster : null);
     if (nextFilterType !== undefined) setFilterType(nextFilterType);
     if (nextSearch !== undefined) setSearchQuery(nextSearch);
-    else if (legalDevice || trapTerm || topic || subject) setSearchQuery('');
+    else if (legalDevice || trapTerm || errorCluster || topic || subject) setSearchQuery('');
     setActiveTab('notebook');
+  };
+
+  const handleSendClusterToFsrs = (cluster) => {
+    if (!cluster || !Array.isArray(cluster.questionIds)) return;
+    let sentCount = 0;
+    cluster.questionIds.forEach((qId) => {
+      const targetQ = enrichedQuestions.find((q) => q.id === qId);
+      if (targetQ) {
+        createFsrsCardFromCaveira(targetQ);
+        sentCount += 1;
+      }
+    });
+    if (sentCount > 0) {
+      toast.success(`${sentCount} questões do cluster "${cluster.title}" enviadas ao FSRS!`);
+    }
   };
 
   const workspaceTabs = [
@@ -1156,6 +1195,9 @@ export default function RaioXCaveira() {
                 decorebaSearch={decorebaSearch}
                 setDecorebaSearch={setDecorebaSearch}
                 trapFingerprint={trapFingerprint}
+                choiceBiasReport={choiceBiasReport}
+                disguisedErrorClusters={disguisedErrorClusters}
+                onSendClusterToFsrs={handleSendClusterToFsrs}
                 onOpenNotebookWithFilter={handleOpenNotebookWithFilter}
               />
             )}
@@ -1168,6 +1210,7 @@ export default function RaioXCaveira() {
                 stats={stats}
                 avoidableCount={avoidableCount}
                 pegadinhaCount={pegadinhaCount}
+                outdatedCount={outdatedCount}
                 blocoMetadata={BLOCO_METADATA}
                 caveiraCourseIndexMap={caveiraCourseIndexMap}
                 subjects={subjects}
@@ -1186,6 +1229,8 @@ export default function RaioXCaveira() {
                 setSelectedLegalDevice={setSelectedLegalDevice}
                 selectedTrapTerm={selectedTrapTerm}
                 setSelectedTrapTerm={setSelectedTrapTerm}
+                selectedErrorCluster={selectedErrorCluster}
+                setSelectedErrorCluster={setSelectedErrorCluster}
                 trapFingerprint={trapFingerprint}
                 onTriggerPractice={triggerCriticalTopicPractice}
                 editingNoteId={editingNoteId}
