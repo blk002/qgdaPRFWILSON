@@ -23,7 +23,7 @@ import {
   saveStoredGeminiApiKey,
 } from '../../lib/questionAiService';
 
-// Painel Cirúrgico pós-resposta do FSRS:
+// Painel Cirúrgico pós-resposta do FSRS (design plano, sem caixas aninhadas):
 // #7 Raio-X da Palavra Errada + Frase Corrigida em 1 Linha
 // #1 Mutador de Questão (2 variações inéditas interativas)
 // #9 Advogado do Diabo (contra-argumento rápido)
@@ -47,7 +47,6 @@ export default function FsrsAiSurgeryPanel({
   const [bizuSavedToast, setBizuSavedToast] = useState(false);
   const [trackedQuestionId, setTrackedQuestionId] = useState(qData?.id);
 
-  // Reseta estado interativo quando muda a questão
   if (trackedQuestionId !== qData?.id) {
     setTrackedQuestionId(qData?.id);
     setLoadingTool(null);
@@ -115,10 +114,10 @@ export default function FsrsAiSurgeryPanel({
       <span>
         {before}
         <mark
-          className={`px-1 py-0.5 rounded font-bold ${
+          className={`px-1 py-0.5 rounded font-semibold ${
             kind === 'erro'
-              ? 'bg-red-500/30 text-red-100 border-b-2 border-red-400'
-              : 'bg-emerald-500/30 text-emerald-100 border-b-2 border-emerald-400'
+              ? 'bg-red-500/20 text-red-700 dark:text-red-200 underline decoration-red-400/80 underline-offset-2'
+              : 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-200 underline decoration-emerald-400/80 underline-offset-2'
           }`}
         >
           {match}
@@ -128,96 +127,70 @@ export default function FsrsAiSurgeryPanel({
     );
   };
 
+  const tabs = [
+    { id: 'xray', label: 'Raio-X do Erro', testId: 'btn-fsrs-xray', icon: Microscope },
+    { id: 'mutator', label: 'Mutar', testId: 'btn-fsrs-mutator', icon: Dna },
+    { id: 'devil', label: 'Advogado do Diabo', testId: 'btn-fsrs-devil', icon: Flame, badge: devilRecommended ? 'Dúvida' : null },
+    { id: 'occurrence', label: 'Ocorrência BR', testId: 'btn-fsrs-occurrence', icon: Siren, dot: occurrenceHighlight },
+  ];
+
   return (
-    <div data-testid="fsrs-ai-surgery-panel" className="mt-3 space-y-2.5">
-      {/* Barra de Ações Cirúrgicas */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="btn-fsrs-xray"
-            onClick={() => runTool('xray')}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-              activeTool === 'xray'
-                ? 'bg-rose-600 text-white border-rose-400 shadow-xs'
-                : 'bg-black/30 text-rose-200 border-rose-500/30 hover:border-rose-400/70'
-            }`}
-          >
-            <Microscope className="w-3.5 h-3.5" />
-            <span>Raio-X do Erro</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="btn-fsrs-mutator"
-            onClick={() => runTool('mutator')}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-              activeTool === 'mutator'
-                ? 'bg-purple-600 text-white border-purple-400 shadow-xs'
-                : 'bg-black/30 text-purple-200 border-purple-500/30 hover:border-purple-400/70'
-            }`}
-          >
-            <Dna className="w-3.5 h-3.5" />
-            <span>Mutar Questão</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="btn-fsrs-devil"
-            onClick={() => runTool('devil')}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-              activeTool === 'devil'
-                ? 'bg-orange-600 text-white border-orange-400 shadow-xs'
-                : 'bg-black/30 text-orange-200 border-orange-500/30 hover:border-orange-400/70'
-            }`}
-          >
-            <Flame className="w-3.5 h-3.5" />
-            <span>Advogado do Diabo</span>
-            {devilRecommended && (
-              <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-orange-400/25 text-orange-100">
-                Dúvida
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            data-testid="btn-fsrs-occurrence"
-            onClick={() => runTool('occurrence')}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-              activeTool === 'occurrence'
-                ? 'bg-sky-600 text-white border-sky-400 shadow-xs'
-                : occurrenceHighlight
-                  ? 'bg-sky-500/15 text-sky-200 border-sky-500/35 hover:border-sky-400/70'
-                  : 'bg-black/30 text-slate-200 border-white/15 hover:border-sky-400/60'
-            }`}
-          >
-            <Siren className="w-3.5 h-3.5" />
-            <span>Aplicar na BR</span>
-          </button>
+    <div data-testid="fsrs-ai-surgery-panel" className="py-3.5">
+      {/* Barra de abas silenciosa em linha única */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex flex-wrap items-center gap-1">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTool === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={tab.testId}
+                onClick={() => runTool(tab.id)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                  isActive
+                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span className={`text-[9px] uppercase font-bold px-1 rounded ${
+                    isActive
+                      ? 'bg-amber-400/25 text-amber-950 dark:text-amber-900'
+                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                  }`}>
+                    {tab.badge}
+                  </span>
+                )}
+                {!tab.badge && tab.dot && !isActive && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <button
           type="button"
           data-testid="btn-toggle-gemini-key"
           onClick={() => setShowKeyBox((v) => !v)}
-          className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
-            hasKey
-              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-              : 'bg-black/25 text-slate-300 border-white/15 hover:border-white/30'
-          }`}
+          className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer inline-flex items-center gap-1.5"
           title="Configurar chave Gemini IA (Google AI Studio)"
         >
+          <span className={`w-1.5 h-1.5 rounded-full ${hasKey ? 'bg-emerald-400' : 'bg-slate-400'}`} />
           <KeyRound className="w-3 h-3" />
-          <span>{hasKey ? 'Gemini IA Ativo' : 'Chave Gemini'}</span>
+          <span>{hasKey ? 'Gemini IA' : 'Chave Gemini'}</span>
         </button>
       </div>
 
       {/* Micro-painel de Chave Gemini */}
       {showKeyBox && (
-        <div className="p-2.5 rounded-xl bg-black/40 border border-white/15 text-xs space-y-2">
-          <p className="text-[11px] text-slate-300">
-            Cole sua chave gratuita do <strong>Google AI Studio</strong> (mesma usada no Scanner OCR). Sem chave, os modos funcionam offline via motor local.
+        <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80 text-xs space-y-2">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Cole sua chave gratuita do <strong>Google AI Studio</strong> (mesma do Scanner OCR). Sem chave, roda no motor local offline.
           </p>
           <div className="flex items-center gap-2">
             <input
@@ -225,12 +198,12 @@ export default function FsrsAiSurgeryPanel({
               value={apiKeyDraft}
               onChange={(e) => setApiKeyDraft(e.target.value)}
               placeholder="AIza..."
-              className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+              className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500"
             />
             <button
               type="button"
               onClick={handleSaveKey}
-              className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-[11px] cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 font-bold text-[11px] cursor-pointer"
             >
               Salvar
             </button>
@@ -238,31 +211,30 @@ export default function FsrsAiSurgeryPanel({
         </div>
       )}
 
-      {/* Área de Conteúdo da Ferramenta Ativa */}
+      {/* Conteúdo plano da ferramenta ativa (sem caixa externa pesada) */}
       {activeTool && (
         <div
           data-testid={`fsrs-ai-body-${activeTool}`}
-          className="p-3.5 rounded-xl bg-slate-950/70 border border-white/15 text-xs space-y-3"
+          className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/80 text-xs space-y-3"
         >
           {loadingTool === activeTool ? (
-            <div className="py-5 flex items-center justify-center gap-2 text-slate-300">
+            <div className="py-4 flex items-center gap-2 text-slate-500 dark:text-slate-400">
               <Loader2 className="w-4 h-4 animate-spin text-purple-400" />
               <span>Analisando questão...</span>
             </div>
           ) : activeResult ? (
             <>
-              {/* Cabeçalho de Origem + Regenerar */}
-              <div className="flex items-center justify-between gap-2 flex-wrap border-b border-white/10 pb-2">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-300">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
                   {activeResult.source === 'gemini' ? (
                     <>
-                      <Sparkles className="w-3 h-3 text-amber-300" />
-                      <span>Gerado por Gemini IA</span>
+                      <Sparkles className="w-3 h-3 text-amber-400" />
+                      <span>Gemini IA</span>
                     </>
                   ) : (
                     <>
-                      <Cpu className="w-3 h-3 text-sky-300" />
-                      <span>Motor Local (Offline)</span>
+                      <Cpu className="w-3 h-3 text-sky-400" />
+                      <span>Motor Local</span>
                     </>
                   )}
                 </span>
@@ -270,28 +242,28 @@ export default function FsrsAiSurgeryPanel({
                 <button
                   type="button"
                   onClick={() => runTool(activeTool, true)}
-                  className="text-[10px] font-bold text-slate-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  className="hover:text-slate-700 dark:hover:text-white inline-flex items-center gap-1 cursor-pointer normal-case font-medium"
                 >
                   <RefreshCw className="w-3 h-3" />
                   <span>Regenerar</span>
                 </button>
               </div>
 
-              {/* #7 — RAIO-X DA PALAVRA ERRADA + FRASE CORRIGIDA EM 1 LINHA */}
+              {/* #7 — RAIO-X DA PALAVRA ERRADA + FRASE CORRIGIDA */}
               {activeTool === 'xray' && (
                 <div className="space-y-2.5">
-                  <div className="p-2.5 rounded-lg bg-black/35 border border-white/10 leading-relaxed text-slate-100">
+                  <p className="leading-relaxed text-slate-700 dark:text-slate-200">
                     {renderHighlightedStatement(
                       qData?.content,
                       activeResult.highlightSpan,
                       activeResult.highlightKind
                     )}
-                  </div>
+                  </p>
 
-                  <div className="p-2.5 rounded-lg bg-emerald-500/12 border border-emerald-500/30 text-emerald-100 space-y-1">
+                  <div className="border-l-2 border-emerald-500/70 pl-3 py-0.5 space-y-1">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                        Frase Corrigida em 1 Linha
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                        Frase corrigida em 1 linha
                       </span>
                       {onSaveBizuText && activeResult.correctedSentence && (
                         <button
@@ -301,19 +273,21 @@ export default function FsrsAiSurgeryPanel({
                             onSaveBizuText(activeResult.correctedSentence);
                             setBizuSavedToast(true);
                           }}
-                          className="text-[10px] font-bold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 cursor-pointer"
+                          className="text-[11px] font-semibold text-amber-600 dark:text-amber-300 hover:underline inline-flex items-center gap-1 cursor-pointer"
                         >
                           <BookmarkPlus className="w-3 h-3" />
                           <span>{bizuSavedToast ? 'Salvo como Bizu!' : 'Salvar como Bizu'}</span>
                         </button>
                       )}
                     </div>
-                    <p className="font-semibold leading-snug">{activeResult.correctedSentence}</p>
+                    <p className="font-medium text-slate-800 dark:text-slate-100 leading-snug">
+                      {activeResult.correctedSentence}
+                    </p>
                   </div>
 
                   {activeResult.explanation &&
                     activeResult.explanation.trim() !== String(activeResult.correctedSentence || '').trim() && (
-                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                       {activeResult.explanation}
                     </p>
                   )}
@@ -322,36 +296,29 @@ export default function FsrsAiSurgeryPanel({
 
               {/* #1 — MUTADOR DE QUESTÃO */}
               {activeTool === 'mutator' && Array.isArray(activeResult.variations) && (
-                <div className="space-y-3">
+                <div className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
                   {activeResult.variations.map((v, idx) => {
                     const picked = mutationAnswers[idx];
                     const isCorrectVar = picked && picked === v.correctChoice;
                     return (
-                      <div
-                        key={v.id || idx}
-                        className="p-3 rounded-xl bg-black/35 border border-purple-500/25 space-y-2"
-                      >
+                      <div key={v.id || idx} className={`${idx > 0 ? 'pt-3 mt-3' : ''} space-y-2`}>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-purple-300">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-300">
                             {v.badge}
                           </span>
                           {picked && (
                             <span
-                              className={`text-[10px] font-black uppercase inline-flex items-center gap-1 ${
-                                isCorrectVar ? 'text-emerald-300' : 'text-red-300'
+                              className={`text-[11px] font-bold inline-flex items-center gap-1 ${
+                                isCorrectVar ? 'text-emerald-500 dark:text-emerald-300' : 'text-red-500 dark:text-red-300'
                               }`}
                             >
-                              {isCorrectVar ? (
-                                <CheckCircle2 className="w-3 h-3" />
-                              ) : (
-                                <XCircle className="w-3 h-3" />
-                              )}
+                              {isCorrectVar ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
                               Gab: {v.correctChoice}
                             </span>
                           )}
                         </div>
 
-                        <p className="text-slate-100 leading-relaxed">{v.statement}</p>
+                        <p className="text-slate-800 dark:text-slate-100 leading-relaxed">{v.statement}</p>
 
                         <div className="flex items-center gap-2">
                           {['C', 'E'].map((letter) => (
@@ -362,14 +329,14 @@ export default function FsrsAiSurgeryPanel({
                               onClick={() =>
                                 setMutationAnswers((prev) => ({ ...prev, [idx]: letter }))
                               }
-                              className={`px-3 py-1 rounded-lg font-bold text-[11px] border transition-colors cursor-pointer ${
+                              className={`px-3 py-1 rounded-lg font-semibold text-[11px] border transition-colors cursor-pointer ${
                                 picked === letter
                                   ? letter === v.correctChoice
-                                    ? 'bg-emerald-600 text-white border-emerald-400'
-                                    : 'bg-red-600 text-white border-red-400'
+                                    ? 'bg-emerald-600 text-white border-emerald-500'
+                                    : 'bg-red-600 text-white border-red-500'
                                   : picked && letter === v.correctChoice
-                                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40'
-                                    : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-purple-400'
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-200 border-emerald-500/40'
+                                    : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-transparent hover:border-purple-400/60'
                               }`}
                             >
                               {letter === 'C' ? 'Certo' : 'Errado'}
@@ -378,7 +345,7 @@ export default function FsrsAiSurgeryPanel({
                         </div>
 
                         {picked && v.explanation && (
-                          <p className="text-[11px] text-slate-300 leading-relaxed pt-1 border-t border-white/10">
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed border-l-2 border-purple-400/50 pl-2.5">
                             {v.explanation}
                           </p>
                         )}
@@ -391,7 +358,7 @@ export default function FsrsAiSurgeryPanel({
               {/* #9 — ADVOGADO DO DIABO */}
               {activeTool === 'devil' && (
                 <div className="space-y-2.5">
-                  <p className="text-orange-200 font-semibold leading-relaxed">
+                  <p className="text-orange-700 dark:text-orange-200 font-medium leading-relaxed">
                     {activeResult.challenge}
                   </p>
 
@@ -404,14 +371,14 @@ export default function FsrsAiSurgeryPanel({
                           type="button"
                           data-testid={`devil-opt-${idx}`}
                           onClick={() => setDevilPicked(opt.id)}
-                          className={`w-full text-left p-2.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                          className={`w-full text-left px-3 py-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
                             devilPicked
                               ? opt.isCorrect
-                                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100'
+                                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-700 dark:text-emerald-100'
                                 : isSelected
-                                  ? 'bg-red-500/20 border-red-400 text-red-100'
-                                  : 'bg-black/25 border-white/10 text-slate-400'
-                              : 'bg-black/30 border-white/15 text-slate-200 hover:border-orange-400/60'
+                                  ? 'bg-red-500/15 border-red-500/50 text-red-700 dark:text-red-100'
+                                  : 'bg-transparent border-slate-200 dark:border-slate-800 text-slate-400'
+                              : 'bg-slate-100/70 dark:bg-slate-800/60 border-transparent text-slate-700 dark:text-slate-200 hover:border-orange-400/50'
                           }`}
                         >
                           {opt.label}
@@ -423,9 +390,9 @@ export default function FsrsAiSurgeryPanel({
                   {devilPicked && (
                     <div
                       data-testid="devil-verdict"
-                      className="p-2.5 rounded-lg bg-black/35 border border-white/10 text-[11px] text-slate-200 space-y-1"
+                      className="border-l-2 border-orange-400/70 pl-3 py-0.5 text-[11px] text-slate-700 dark:text-slate-200 space-y-0.5"
                     >
-                      <p className="font-bold text-orange-300">{activeResult.verdict}</p>
+                      <p className="font-semibold text-orange-600 dark:text-orange-300">{activeResult.verdict}</p>
                       {activeResult.takeaway && (
                         <p className="opacity-90">
                           <strong>Regra de ouro:</strong> {activeResult.takeaway}
@@ -439,20 +406,18 @@ export default function FsrsAiSurgeryPanel({
               {/* #14 — APLICAR EM OCORRÊNCIA NA BR */}
               {activeTool === 'occurrence' && (
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-200 border border-sky-500/35 font-mono text-[10px] font-bold">
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                    <span className="font-mono font-bold text-sky-600 dark:text-sky-300">
                       🚔 {activeResult.highway}
                     </span>
-                    <span className="text-[10px] font-semibold text-slate-400">
-                      {activeResult.legalBasis}
-                    </span>
+                    <span className="text-slate-400">{activeResult.legalBasis}</span>
                   </div>
 
-                  <p className="text-slate-200 leading-relaxed">{activeResult.scenario}</p>
+                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{activeResult.scenario}</p>
 
-                  <div className="p-2.5 rounded-lg bg-black/35 border border-sky-500/25 text-slate-100 font-medium leading-relaxed">
+                  <p className="border-l-2 border-sky-500/60 pl-3 py-0.5 text-slate-800 dark:text-slate-100 font-medium leading-relaxed">
                     {activeResult.assertion}
-                  </div>
+                  </p>
 
                   <div className="flex items-center gap-2">
                     {['C', 'E'].map((letter) => (
@@ -461,14 +426,14 @@ export default function FsrsAiSurgeryPanel({
                         type="button"
                         data-testid={`occurrence-choice-${letter}`}
                         onClick={() => setOccurrencePicked(letter)}
-                        className={`px-3 py-1.5 rounded-lg font-bold text-[11px] border transition-colors cursor-pointer ${
+                        className={`px-3 py-1 rounded-lg font-semibold text-[11px] border transition-colors cursor-pointer ${
                           occurrencePicked === letter
                             ? letter === activeResult.correctChoice
-                              ? 'bg-emerald-600 text-white border-emerald-400'
-                              : 'bg-red-600 text-white border-red-400'
+                              ? 'bg-emerald-600 text-white border-emerald-500'
+                              : 'bg-red-600 text-white border-red-500'
                             : occurrencePicked && letter === activeResult.correctChoice
-                              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40'
-                              : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-sky-400'
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-200 border-emerald-500/40'
+                              : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-transparent hover:border-sky-400/60'
                         }`}
                       >
                         {letter === 'C' ? 'Certo' : 'Errado'}
@@ -479,10 +444,10 @@ export default function FsrsAiSurgeryPanel({
                   {occurrencePicked && (
                     <div
                       data-testid="occurrence-feedback"
-                      className={`p-2.5 rounded-lg border text-[11px] leading-relaxed ${
+                      className={`border-l-2 pl-3 py-0.5 text-[11px] leading-relaxed ${
                         occurrencePicked === activeResult.correctChoice
-                          ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-100'
-                          : 'bg-amber-500/15 border-amber-500/35 text-amber-100'
+                          ? 'border-emerald-500 text-emerald-700 dark:text-emerald-200'
+                          : 'border-amber-500 text-amber-700 dark:text-amber-200'
                       }`}
                     >
                       <p className="font-bold">
@@ -490,7 +455,7 @@ export default function FsrsAiSurgeryPanel({
                           ? '✅ Conduta policial correta!'
                           : `❌ Gabarito da ocorrência: ${activeResult.correctChoice === 'C' ? 'Certo' : 'Errado'}`}
                       </p>
-                      <p className="mt-0.5">{activeResult.explanation}</p>
+                      <p className="mt-0.5 text-slate-600 dark:text-slate-300">{activeResult.explanation}</p>
                     </div>
                   )}
                 </div>
