@@ -1595,12 +1595,12 @@ export default function RotinaVida() {
                                 }`}
                               >
                                 {isCompact ? (
-                                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] leading-none">
-                                    <span className="font-semibold truncate">{block.label}</span>
+                                  <div className="flex items-center justify-between gap-1 text-[10px] leading-none">
+                                    <span className="font-semibold truncate min-w-0">{block.label}</span>
                                     <span
-                                      className={`ml-auto text-right font-mono text-[9.5px] shrink-0 tabular-nums transition-opacity group-hover/blk:opacity-0 ${meta.subTextClass}`}
+                                      className={`ml-auto text-right font-mono text-[9px] tracking-tight whitespace-nowrap shrink-0 tabular-nums transition-opacity group-hover/blk:opacity-0 ${meta.subTextClass}`}
                                     >
-                                      {minutesToTimeStr(block.startMin)}
+                                      {minutesToTimeStr(block.startMin)}–{minutesToTimeStr(effectiveEnd)}
                                     </span>
                                   </div>
                                 ) : (
