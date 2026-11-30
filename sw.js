@@ -1,4 +1,4 @@
-const CACHE_NAME = 'qg-prf-cache-v147-0';
+const CACHE_NAME = 'qg-prf-cache-v150-0';
 // Base derivada da localização do próprio SW (ex.: '/qgdaPRFWILSON/')
 const BASE = self.location.pathname.replace(/sw\.js$/, '');
 
