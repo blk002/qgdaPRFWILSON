@@ -8,6 +8,7 @@ import {
 import { useStore } from '../../store/useStore';
 import ClassCompletionModal from '../ClassCompletionModal';
 import CaveiraReviewQuestionModal from '../CaveiraReviewQuestionModal';
+import InQgPracticeModal from '../InQgPracticeModal';
 import RankBadge from '../RankBadge';
 import {
   parseCourseIndexSubtopics,
@@ -740,38 +741,68 @@ export default function GlobalAppModals({
                     }}
                     className="w-full h-10 px-4 bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <Skull className="w-4 h-4" />
-                    <span>Iniciar Fixação Obrigatória ({INITIAL_FIXATION_TARGET}q · Muito fácil)</span>
+                    <Crosshair className="w-4 h-4" />
+                    <span>Iniciar Fixação no QG ({INITIAL_FIXATION_TARGET}q · &gt;85%)</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const subjectName = subjects?.[classConfirmModal.subjectId]?.name || '';
-                      const lessonNames = classConfirmModal.lessonNames || [];
-                      const topicName = classConfirmModal.topicName || '';
-                      triggerCaveiraPractice(
-                        subjectName,
-                        lessonNames,
-                        topicName,
-                        prePromptSubtopics,
-                        prePromptIndexText,
-                        prePromptQuestionStatus,
-                        prePromptDifficultyIds
-                      );
-                      setClassConfirmModal(null);
-                    }}
-                    className="w-full h-10 px-4 bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Skull className="w-4 h-4" />
-                    <span>
-                      {prePromptSubtopics.length > 0
-                        ? `Filtrar ${prePromptSubtopics.length} subassuntos no Caveira`
-                        : 'Abrir questões no Caveira'}
-                    </span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const subjectName = subjects?.[classConfirmModal.subjectId]?.name || '';
+                        const lessonNames = classConfirmModal.lessonNames || [];
+                        const topicName = classConfirmModal.topicName || '';
+                        const diffIds = prePromptDifficultyIds?.length > 0 ? prePromptDifficultyIds : [INITIAL_FIXATION_DIFFICULTY_ID];
+                        startPracticeMission?.({
+                          type: 'free_practice',
+                          mode: 'in_qg',
+                          subjectId: classConfirmModal.subjectId,
+                          subjectName,
+                          topicName,
+                          title: lessonNames[0] || topicName || subjectName,
+                          lessonNames,
+                          subtopics: prePromptSubtopics,
+                          rawIndexText: prePromptIndexText,
+                          baseDifficultyId: diffIds[0] || INITIAL_FIXATION_DIFFICULTY_ID,
+                          difficultyIds: diffIds,
+                          targetCount: INITIAL_FIXATION_TARGET,
+                        });
+                        setClassConfirmModal(null);
+                      }}
+                      className="w-full h-10 px-4 bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Crosshair className="w-4 h-4" />
+                      <span>Praticar no QG (&gt;85% · Cebraspe)</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const subjectName = subjects?.[classConfirmModal.subjectId]?.name || '';
+                        const lessonNames = classConfirmModal.lessonNames || [];
+                        const topicName = classConfirmModal.topicName || '';
+                        triggerCaveiraPractice(
+                          subjectName,
+                          lessonNames,
+                          topicName,
+                          prePromptSubtopics,
+                          prePromptIndexText,
+                          prePromptQuestionStatus,
+                          prePromptDifficultyIds
+                        );
+                        setClassConfirmModal(null);
+                      }}
+                      className="w-full h-8 px-3 text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Skull className="w-3.5 h-3.5" />
+                      <span>
+                        {prePromptSubtopics.length > 0
+                          ? `Ou abrir ${prePromptSubtopics.length} subassuntos no Caveira`
+                          : 'Ou abrir diretamente no Caveira'}
+                      </span>
+                    </button>
+                  </div>
                 )}
 
                 <button
@@ -883,15 +914,22 @@ export default function GlobalAppModals({
           const count = Math.max(1, Number(selectedCount) || 1);
           const chosenLessons = allRem.length > 0 ? allRem.slice(0, count) : classConfirmModal?.lessonNames || [];
           const topicName = classConfirmModal?.topicName || '';
-          triggerCaveiraPractice(
+          const diffIds = prePromptDifficultyIds?.length > 0 ? prePromptDifficultyIds : [INITIAL_FIXATION_DIFFICULTY_ID];
+          startPracticeMission?.({
+            type: 'free_practice',
+            mode: 'in_qg',
+            subjectId: classConfirmModal?.subjectId || '',
             subjectName,
-            chosenLessons,
             topicName,
+            title: chosenLessons[0] || topicName || subjectName,
+            lessonNames: chosenLessons,
             subtopics,
             rawIndexText,
-            prePromptQuestionStatus,
-            prePromptDifficultyIds
-          );
+            baseDifficultyId: diffIds[0] || INITIAL_FIXATION_DIFFICULTY_ID,
+            difficultyIds: diffIds,
+            targetCount: INITIAL_FIXATION_TARGET,
+          });
+          setClassConfirmModal(null);
         }}
         onClose={() => setClassConfirmModal(null)}
         onConfirm={(amount, speed, studyDate) => {
@@ -1113,6 +1151,8 @@ export default function GlobalAppModals({
             document.body
           )}
       </AnimatePresence>
+      {/* 6. Player Nativo de Questões Curadas dentro do QG */}
+      {createPortal(<InQgPracticeModal />, document.body)}
     </>
   );
 }

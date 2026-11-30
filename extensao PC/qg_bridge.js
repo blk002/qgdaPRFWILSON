@@ -261,6 +261,11 @@
       };
     }
     document.documentElement.setAttribute("data-qg-caveira-extension-installed", "true");
+    try {
+      const extVer = chrome.runtime?.getManifest?.()?.version || "3.8.0";
+      document.documentElement.setAttribute("data-qg-caveira-extension-version", extVer);
+    } catch (_) {
+    }
     window.postMessage({ source: "QG_CAVEIRA_EXTENSION", type: "EXTENSION_DETECTED" }, getTargetOrigin());
     let hasWebAppReadySignal = false;
     function deliverCourseIndexCache(explicitCache = null) {
@@ -1105,6 +1110,66 @@
             });
           } catch (_) {
           }
+        }
+        if (event.data.type === "FETCH_CURATED_FIXATION_BATCH") {
+          const requestId = event.data.payload?.requestId || `batch_${Date.now()}`;
+          const reply = (resp) => {
+            if (isBridgeDestroyed) return;
+            window.postMessage({
+              source: "QG_CAVEIRA_EXTENSION",
+              type: "CURATED_FIXATION_BATCH_RESULT",
+              payload: { requestId, ...resp || { ok: false, error: "Sem resposta da extensão." } }
+            }, getTargetOrigin());
+          };
+          try {
+            if (chrome.runtime?.sendMessage) {
+              chrome.runtime.sendMessage({
+                type: "FETCH_CURATED_FIXATION_BATCH",
+                payload: event.data.payload || {}
+              }, (resp) => {
+                if (chrome.runtime.lastError) {
+                  reply({ ok: false, error: chrome.runtime.lastError.message || "Erro de comunicação com a extensão." });
+                  return;
+                }
+                reply(resp);
+              });
+            } else {
+              reply({ ok: false, error: "Extensão indisponível nesta aba." });
+            }
+          } catch (err) {
+            reply({ ok: false, error: err?.message || "Erro ao buscar questões." });
+          }
+          return;
+        }
+        if (event.data.type === "FETCH_QUESTION_COMMENT") {
+          const requestId = event.data.payload?.requestId || `comment_${Date.now()}`;
+          const reply = (resp) => {
+            if (isBridgeDestroyed) return;
+            window.postMessage({
+              source: "QG_CAVEIRA_EXTENSION",
+              type: "QUESTION_COMMENT_RESULT",
+              payload: { requestId, ...resp || { ok: false } }
+            }, getTargetOrigin());
+          };
+          try {
+            if (chrome.runtime?.sendMessage) {
+              chrome.runtime.sendMessage({
+                type: "FETCH_QUESTION_COMMENT",
+                payload: event.data.payload || {}
+              }, (resp) => {
+                if (chrome.runtime.lastError) {
+                  reply({ ok: false });
+                  return;
+                }
+                reply(resp);
+              });
+            } else {
+              reply({ ok: false });
+            }
+          } catch (_) {
+            reply({ ok: false });
+          }
+          return;
         }
         if (event.data.type === "OPEN_CAVEIRA_PRACTICE") {
           const subject = event.data.payload?.subject || "";

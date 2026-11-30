@@ -201,6 +201,10 @@
       }
       if (isFreshInit) {
         replayBuffer.forEach((item) => postVerifiedMessage(item.type, item.payload));
+        const initialAuth = readFallbackAuthHeader();
+        if (initialAuth) {
+          postVerifiedMessage("CAVEIRA_AUTH_SYNC", { authHeader: initialAuth });
+        }
       }
     });
     window.addEventListener("message", (ev) => {
@@ -209,6 +213,15 @@
       }
       if (ev.data.type === "REQUEST_SNIFFER_REPLAY") {
         replayBuffer.forEach((item) => postVerifiedMessage(item.type, item.payload));
+        const curAuth = readFallbackAuthHeader();
+        if (curAuth) postVerifiedMessage("CAVEIRA_AUTH_SYNC", { authHeader: curAuth });
+        return;
+      }
+      if (ev.data.type === "REQUEST_CAVEIRA_AUTH") {
+        postVerifiedMessage("CAVEIRA_AUTH_SYNC", {
+          authHeader: readFallbackAuthHeader() || "",
+          requestId: ev.data.payload?.requestId || null
+        });
         return;
       }
       if (ev.data.type === "SET_DIAGNOSTIC_MODE") {
@@ -1231,7 +1244,11 @@
           const hdrs = args[1]?.headers || args[0]?.headers;
           const authVal = hdrs instanceof Headers ? hdrs.get("Authorization") : hdrs?.Authorization || hdrs?.authorization;
           if (authVal && /Bearer\s+/i.test(String(authVal))) {
-            cachedApiAuthHeader = String(authVal);
+            const nextAuth = String(authVal);
+            if (nextAuth !== cachedApiAuthHeader) {
+              cachedApiAuthHeader = nextAuth;
+              postVerifiedMessage("CAVEIRA_AUTH_SYNC", { authHeader: nextAuth });
+            }
           }
         } catch (_) {
         }

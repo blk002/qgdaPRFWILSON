@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
+import {
+  sanitizeCaveiraHtml,
+  normalizeApiQuestion,
+  selectCuratedBatch,
+} from '../content/curatedQuestionSelector.js';
+
+const require = createRequire(import.meta.url);
+const { loadExtensionResolver } = require('./loadResolver.js');
+const { R, treeJson } = loadExtensionResolver();
+const tree = R.loadTree(treeJson);
+
+const PORTUGUES_DO_ZERO_38_LESSONS = [
+  'Gramática para iniciantes',
+  'Fonética e Fonologia',
+  'Artigo e Adjetivo - Parte 01',
+  'Artigo e Adjetivo - Parte 02',
+  'Artigo e Adjetivo - Parte 03',
+  'Advérbio e Conjunção - Parte 01',
+  'Advérbio e Conjunção- Parte 02',
+  'Interjeição, Numeral e Preposição',
+  'Pronomes - Parte 01',
+  'Pronomes - Parte 02',
+  'Pronomes - Parte 03',
+  'Substantivo',
+  'Verbos - Parte 01',
+  'Verbos - Parte 02',
+  'Verbos - Parte 03',
+  'Sintaxe',
+  'Sujeito',
+  'Predicado e Complementos',
+  'Complemento Nominal',
+  'Termos Acessórios da Oração',
+  'Sintaxe do Período Composto',
+  'Período Composto - Parte 01',
+  'Período Composto - Parte 02',
+  'Sintaxe - Orações Adjetivas',
+  'Sintaxe - Orações Adverbiais',
+  'Concordância Verbal',
+  'Concordância Nominal',
+  'Regência Verbal e Nominal',
+  'Crase',
+  'Colocação Pronominal',
+  'Acentuação Gráfica',
+  'Pontuação - Parte 01',
+  'Pontuação - Parte 02',
+  'Níveis de Leitura',
+  'Tipologia Textual',
+  'Gêneros Textuais',
+  'Funções da Linguagem',
+  'Figuras De Linguagem',
+];
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed += 1;
+  console.log(`✔ ${name}`);
+}
+
+test('Todas as 38 aulas de Português do Zero resolvem sem vazamento de pastas genéricas (5074 / 5358)', () => {
+  for (const lesson of PORTUGUES_DO_ZERO_38_LESSONS) {
+    const scope = resolveCuratedLessonScope({
+      subjectName: 'Língua Portuguesa',
+      topicName: 'Português do Zero',
+      lessonNames: [lesson],
+      tree,
+      resolver: R,
+    });
+    assert.equal(scope.subjectId, 4899, `${lesson}: subjectId deve ser 4899`);
+    assert.ok(scope.subtopicIds.length >= 1, `${lesson}: deve ter pelo menos 1 subtópico`);
+    assert.ok(!scope.subtopicIds.includes(5074), `${lesson}: não pode vazar pasta genérica 5074 (Morfologia)`);
+    assert.ok(!scope.subtopicIds.includes(5358), `${lesson}: não pode vazar pasta genérica 5358 (Sintaxe)`);
+  }
+});
+
+test('Aulas compostas e exclusões cirúrgicas em Português', () => {
+  const artAdj = resolveCuratedLessonScope({
+    subjectName: 'Português',
+    lessonNames: ['Artigo e Adjetivo - Parte 01'],
+    tree,
+    resolver: R,
+  });
+  assert.deepEqual(artAdj.subtopicIds.sort((a, b) => a - b), [20729, 21010]);
+
+  const advConj = resolveCuratedLessonScope({
+    subjectName: 'Português',
+    lessonNames: ['Advérbio e Conjunção- Parte 02'],
+    tree,
+    resolver: R,
+  });
+  assert.deepEqual(advConj.subtopicIds.sort((a, b) => a - b), [21255, 21348]);
+  assert.ok(advConj.subtopicWeights[21348] > advConj.subtopicWeights[21255], 'Conjunções devem pesar mais que Advérbio');
+
+  const pron = resolveCuratedLessonScope({
+    subjectName: 'Português',
+    lessonNames: ['Pronomes - Parte 01'],
+    tree,
+    resolver: R,
+  });
+  assert.ok(pron.excludeSubtopicIds.includes(20261), 'Pronomes exclui Colocação Pronominal');
+
+  const verb = resolveCuratedLessonScope({
+    subjectName: 'Português',
+    lessonNames: ['Verbos - Parte 01'],
+    tree,
+    resolver: R,
+  });
+  assert.ok(verb.excludeSubtopicIds.includes(20359), 'Verbos exclui Concordância Verbal');
+
+  const pred = resolveCuratedLessonScope({
+    subjectName: 'Português',
+    lessonNames: ['Predicado e Complementos'],
+    tree,
+    resolver: R,
+  });
+  assert.ok(pred.excludeSubtopicIds.includes(5408) && pred.excludeSubtopicIds.includes(5409), 'Predicado exclui Complemento Nominal');
+});
+
+test('Caminho universal funciona para todas as outras disciplinas (CTB, Física, Informática, Adm)', () => {
+  const cases = [
+    { subjectName: 'CTB', lessonNames: ['Sinalização de trânsito'], expectedSubId: 8199 },
+    { subjectName: 'Física', topicName: 'Dinâmica', lessonNames: ['DINÂMICA - AULA 04 - FORÇA DE ATRITO'], expectedSubId: 15926 },
+    { subjectName: 'Informática', lessonNames: ['Computação em nuvem'], subtopics: ['Tipos de nuvem'], expectedSubId: 3989 },
+    { subjectName: 'Direito Administrativo', lessonNames: ['Responsabilidade civil do Estado'], expectedSubId: 1 },
+  ];
+  for (const c of cases) {
+    const scope = resolveCuratedLessonScope({
+      subjectName: c.subjectName,
+      topicName: c.topicName || '',
+      lessonNames: c.lessonNames,
+      subtopics: c.subtopics || [],
+      tree,
+      resolver: R,
+    });
+    assert.equal(scope.subjectId, c.expectedSubId);
+    assert.ok(scope.subtopicIds.length >= 1, `${c.subjectName} deve resolver subtópicos`);
+  }
+});
+
+test('sanitizeCaveiraHtml remove lixo do MS Word e base64 gigante', () => {
+  const dirty = `
+    <style>/* Font Definitions */ @font-face {font-family:Calibri;}</style>
+    <!--[if gte mso 9]><xml><w:WordDocument></w:WordDocument></xml><![endif]-->
+    <p>ERRADO.&nbsp;A conjun&ccedil;&atilde;o <b>mas</b> indica oposi&ccedil;&atilde;o.</p>
+    <img src="https://cdn.caveira.com/img1.png" />
+    <img src="data:image/png;base64,${'A'.repeat(90000)}" />
+  `;
+  const clean = sanitizeCaveiraHtml(dirty);
+  assert.ok(!clean.text.includes('Font Definitions'));
+  assert.ok(!clean.text.includes('WordDocument'));
+  assert.equal(clean.text, 'ERRADO. A conjunção mas indica oposição.');
+  assert.deepEqual(clean.images, ['https://cdn.caveira.com/img1.png']);
+});
+
+test('selectCuratedBatch prioriza CEBRASPE >85%, aceita Caveira >85% e múltipla escolha, e exclui <85% quando há pool', () => {
+  const makeQ = (id, bancaId, bancaName, pct, votes, numAlts = 2, subId = 21348, outdated = false) => {
+    const alts = numAlts === 2
+      ? [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }]
+      : Array.from({ length: numAlts }, (_, idx) => ({
+          answer: String.fromCharCode(65 + idx),
+          content: `Alternativa ${idx + 1}`,
+        }));
+    return normalizeApiQuestion(
+      {
+        id,
+        content: `<p>Enunciado da questão ${id}</p>`,
+        supporting_content: '<p>Texto curto.</p>',
+        alternatives: alts,
+        subject: { id: 4899, name: 'Língua Portuguesa' },
+        subtopic: { id: subId, name: 'Conjunções' },
+        examining_board: { id: bancaId, name: bancaName },
+        year: 2024,
+        has_comment: 1,
+        outdated,
+      },
+      {
+        stats: { correct: Math.round((pct / 100) * votes), incorrect: votes - Math.round((pct / 100) * votes) },
+        correct_answer: alts[0].answer,
+      }
+    );
+  };
+
+  const pool = [
+    makeQ(1, 5, 'CEBRASPE', 80.6, 1000, 2), // deve ficar de fora (<=85%)
+    makeQ(2, 5, 'CEBRASPE', 94.9, 1700, 2), // gold cebraspe
+    makeQ(3, 12, 'Caveira Adaptadas', 91.2, 400, 4), // silver caveira múltipla escolha
+    makeQ(4, 2, 'Caveira Inéditas', 88.5, 300, 5), // silver caveira 5 alts
+    makeQ(5, 5, 'CEBRASPE', 96.0, 500, 2, 21348, true), // outdated -> descartada
+    makeQ(6, 5, 'CEBRASPE', 92.0, 200, 2, 20261), // subtopic excluído -> descartada
+  ];
+
+  const res = selectCuratedBatch(pool, {
+    targetCount: 3,
+    minAccuracyPct: 85,
+    beginnerMode: true,
+    subtopicWeights: { 21348: 1.65 },
+    excludeSubtopicIds: [20261],
+    excludeQuestionIds: [],
+  });
+
+  assert.equal(res.questions.length, 3);
+  assert.deepEqual(res.questions.map((q) => q.apiId), [2, 3, 4]);
+  assert.equal(res.meta.over85Count, 3);
+  assert.equal(res.meta.fallbackBelow85Count, 0);
+  assert.equal(res.meta.multipleChoiceCount, 2);
+  assert.equal(res.meta.trueFalseCount, 1);
+});
+
+console.log(`\n🎉 ${passed} suítes de curadoria passaram 100%!`);

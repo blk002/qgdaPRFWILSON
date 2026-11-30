@@ -66,7 +66,7 @@
       .replace(/\s*[-–—|:]\s*(?:parte|pt|aula|bloco|m[oó]dulo)\s*0*\d+(?=\s*[-–—|:]|$)/gi, '')
       .replace(/\s*[-–—|:]\s*(?:parte|pt|aula|bloco)\s*0*\d+(?:\s*[-–—|:]\s*(?:exercicios?|teoria|revisao|resolucao|questoes?))?\s*$/i, '')
       .replace(/\s*[-–—|:]\s*(?:exercicios?|teoria|revisao|resolucao)\s*$/i, '')
-      .replace(/\s+(?:parte|pt)\s*0*\d+\s*$/i, '')
+      .replace(/(?:\s*[-–—:|]\s*|\s+)(?:parte|pt)\s*0*\d+\b.*$/i, '')
       .replace(/\be\s+suas\s+altera[cç][oõ]es\b/gi, '')
       .replace(/\bpara\s+iniciantes\b/gi, '')
       .replace(/\bde\s+nivelamento\b/gi, '')
@@ -508,7 +508,10 @@
         );
         if (lessonDesc) chosen = lessonDesc;
       }
-      if (anchorAmbiguous && top[0] && top[1] && top[0].node.parentId && top[0].node.parentId === top[1].node.parentId && top[0].node.parentId !== subject.id) {
+      const hasEnumeratedTitle = [...lessons, topic].some(
+        (t) => expandEnumeratedTitle(cleanAnchorQuery(t)).length >= 2
+      );
+      if (anchorAmbiguous && !hasEnumeratedTitle && top[0] && top[1] && top[0].node.parentId && top[0].node.parentId === top[1].node.parentId && top[0].node.parentId !== subject.id) {
         const parentNode = subject.byId.get(top[0].node.parentId);
         if (parentNode && !parentNode.isLeaf) {
           chosen = { node: parentNode, rel: top[0].rel, cov: top[0].cov, final: top[0].final, fromLesson: top[0].fromLesson, fromTopic: top[0].fromTopic, exactName: 0 };

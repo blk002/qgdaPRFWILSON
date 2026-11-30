@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Target, RotateCcw, ArrowUpRight, Plus, CheckCircle2, X } from 'lucide-react';
+import { Target, RotateCcw, ArrowUpRight, Plus, CheckCircle2, X, Crosshair } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { formatDifficultyIdsLabel } from '../lib/caveiraDifficulty';
-import { serializeMissionForBridge } from '../lib/lessonMastery';
 
 export default function ActiveMissionBanner() {
   const activePracticeMission = useStore((s) => s.activePracticeMission);
-  const caveiraQuestionPrefs = useStore((s) => s.caveiraQuestionPrefs);
+  const setInQgPracticeModalOpen = useStore((s) => s.setInQgPracticeModalOpen);
+  const openActiveMissionInCaveira = useStore((s) => s.openActiveMissionInCaveira);
   const expandActiveMissionDifficulty = useStore((s) => s.expandActiveMissionDifficulty);
   const completeActivePracticeMission = useStore((s) => s.completeActivePracticeMission);
   const cancelActivePracticeMission = useStore((s) => s.cancelActivePracticeMission);
@@ -24,62 +24,7 @@ export default function ActiveMissionBanner() {
   const isReview = m.type === 'progressive_review';
 
   const handleOpenInCaveira = () => {
-    const hasCustomQgPrefs = Boolean(caveiraQuestionPrefs && Number(caveiraQuestionPrefs.updatedAt) > 0);
-    const hasExt =
-      typeof document !== 'undefined' &&
-      document.documentElement.getAttribute('data-qg-caveira-extension-installed') === 'true';
-    if (hasExt) {
-      try {
-        window.postMessage(
-          {
-            source: 'QG_WEB_APP',
-            type: 'QG_PRF_SYNC_ACTIVE_MISSION',
-            payload: { mission: serializeMissionForBridge(m) },
-          },
-          window.location.origin
-        );
-      } catch (err) {
-        console.warn('[QG_WEB_APP] Falha ao sincronizar missão ativa antes de abrir Caveira:', err);
-      }
-
-      try {
-        window.postMessage(
-          {
-            source: 'QG_WEB_APP',
-            type: 'OPEN_CAVEIRA_PRACTICE',
-            payload: {
-              missionId: m.id,
-              subject: m.subjectName || '',
-              lessons: m.lessonNames || [],
-              topic:
-                Array.isArray(m.subtopics) && m.subtopics.length > 0
-                  ? m.subtopics.slice(0, 3).join(' • ')
-                  : (m.lessonNames || []).join(' • ') || m.topicName || '',
-              fallbackTopic: m.topicName || '',
-              subtopics: m.subtopics || [],
-              rawIndexText: m.rawIndexText || '',
-              status: 'not_resolved',
-              difficultyIds: m.activeDifficultyIds || [m.baseDifficultyId || 2],
-              ...(hasCustomQgPrefs
-                ? {
-                    examBoards: Array.isArray(caveiraQuestionPrefs.examBoards)
-                      ? caveiraQuestionPrefs.examBoards
-                      : [],
-                    numberAlternatives: Array.isArray(caveiraQuestionPrefs.numberAlternatives)
-                      ? caveiraQuestionPrefs.numberAlternatives
-                      : [],
-                  }
-                : {}),
-            },
-          },
-          window.location.origin
-        );
-      } catch (err) {
-        console.warn('[QG_WEB_APP] Falha ao abrir Caveira para a missão ativa:', err);
-      }
-    } else {
-      window.open('https://app.caveira.com/questions', '_blank', 'noopener');
-    }
+    openActiveMissionInCaveira?.();
   };
 
   return (
@@ -134,10 +79,19 @@ export default function ActiveMissionBanner() {
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={handleOpenInCaveira}
+            onClick={() => setInQgPracticeModalOpen?.(true)}
             className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <span>Ir ao Caveira</span>
+            <Crosshair className="w-3.5 h-3.5" />
+            <span>Continuar no QG</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenInCaveira}
+            className="h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+          >
+            <span>Abrir no Caveira</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
 

@@ -28681,7 +28681,734 @@ ${suffix}`;
     }
   }
 
+  // extensao-src/content/curatedLessonProfiles.js
+  var PORTUGUES_SUBJECT_ID = 4899;
+  function normalizeCuratedLessonText(raw = "") {
+    return String(raw || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+  function stripLessonPartSuffix(raw = "") {
+    return normalizeCuratedLessonText(raw).replace(/^(?:aula|parte|pt|bloco|modulo)\s*0*\d+\s*[-–—|:]\s*/i, "").replace(/(?:\s*[-–—:|]\s*|\s+)(?:parte|pt|bloco|modulo)\s*0*\d+\b.*$/i, "").replace(/\s*[-–—|:]\s*(?:exercicios?|teoria|revisao|resolucao)\s*$/i, "").replace(/\s+/g, " ").trim();
+  }
+  var PORTUGUES_PROFILES = [
+    {
+      key: "gramatica para iniciantes",
+      match: (t) => t === "gramatica para iniciantes" || /^gramatica\s+para\s+iniciantes\b/.test(t),
+      subtopicIds: [20735, 20665, 20731, 20729, 21010],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 20665: 1.4, 20731: 1.3, 20729: 1.3, 21010: 1.15, 20735: 1 },
+      focusLabel: "Base gramatical e formação de palavras"
+    },
+    {
+      key: "fonetica e fonologia",
+      match: (t) => /\bfonetica\b/.test(t) || /\bfonologia\b/.test(t),
+      subtopicIds: [21009],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 21009: 1 },
+      focusLabel: "Fonética e Fonologia"
+    },
+    {
+      key: "artigo e adjetivo",
+      match: (t) => /\bartigo\b/.test(t) && /\badjetivo\b/.test(t),
+      subtopicIds: [20729, 21010],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 20729: 1.35, 21010: 1.1 },
+      focusLabel: "Valor semântico de adjetivos e artigos"
+    },
+    {
+      key: "adverbio e conjuncao",
+      match: (t) => /\badverbio\b/.test(t) && /\bconjuncao\b/.test(t),
+      subtopicIds: [21348, 21255],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 21348: 1.65, 21255: 1.05 },
+      focusLabel: "Foco Cebraspe: Conjunções e valor semântico"
+    },
+    {
+      key: "interjeicao, numeral e preposicao",
+      match: (t) => (/\binterjeicao\b/.test(t) || /\bnumeral\b/.test(t)) && /\bpreposicao\b/.test(t),
+      subtopicIds: [21254, 20730],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 21254: 1.6, 20730: 0.9 },
+      focusLabel: "Foco Cebraspe: Valor semântico das preposições"
+    },
+    {
+      key: "pronomes",
+      match: (t) => /^pronomes\b/.test(t) && !/colocacao/.test(t),
+      subtopicIds: [20254, 20260, 20351],
+      excludeSubtopicIds: [20261],
+      subtopicWeights: { 20351: 1.55, 20260: 1.4, 20254: 1.2 },
+      focusLabel: "Foco Cebraspe: Pronomes relativos e coesão"
+    },
+    {
+      key: "substantivo",
+      match: (t) => /^substantivo\b/.test(t),
+      subtopicIds: [20731, 20734, 20253],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 20731: 1.4, 20734: 0.95, 20253: 0.85 },
+      focusLabel: "Substantivo e flexões"
+    },
+    {
+      key: "verbos",
+      match: (t) => /^verbos\b/.test(t),
+      subtopicIds: [20247, 20252, 20248, 20264],
+      excludeSubtopicIds: [20359],
+      subtopicWeights: { 20264: 1.5, 20252: 1.45, 20248: 1.4, 20247: 1.15 },
+      focusLabel: "Foco Cebraspe: Tempos, modos, vozes e transitividade"
+    },
+    {
+      key: "sintaxe - oracoes adjetivas",
+      match: (t) => /oracoes\s+adjetivas/.test(t),
+      subtopicIds: [5456, 5457, 5458, 20351],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5458: 1.65, 5457: 1.65, 5456: 1.5, 20351: 1.25 },
+      focusLabel: "Foco Cebraspe: Restritivas x Explicativas e sentido"
+    },
+    {
+      key: "sintaxe - oracoes adverbiais",
+      match: (t) => /oracoes\s+adverbiais/.test(t),
+      subtopicIds: [5459, 5461, 5462, 5468, 5460, 5465, 5464, 5466, 5467],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5468: 1.7, 5461: 1.6, 5460: 1.55, 5465: 1.45, 5464: 1.35, 5467: 1.25 },
+      focusLabel: "Foco Cebraspe: Concessivas, causais e condicionais"
+    },
+    {
+      key: "sintaxe do periodo composto",
+      match: (t) => /\bperiodo\s+composto\b/.test(t),
+      subtopicIds: [5439, 5441, 5442, 5449, 5450, 5451, 5453, 5454, 5483, 5431],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5483: 1.5, 5442: 1.5, 5449: 1.45, 5450: 1.4, 5451: 1.35 },
+      focusLabel: "Coordenação e orações subordinadas substantivas"
+    },
+    {
+      key: "sintaxe",
+      match: (t) => t === "sintaxe" || t === "sintaxe - introducao",
+      subtopicIds: [5548, 5359, 5361, 5365, 5367, 5368],
+      excludeSubtopicIds: [5430, 5485, 5511, 5541, 5501],
+      subtopicWeights: { 5359: 1.4, 5368: 1.35, 5548: 1.3, 5365: 1.2, 5361: 1.1, 5367: 1.1 },
+      focusLabel: "Fundamentos de análise sintática e ordem dos termos"
+    },
+    {
+      key: "sujeito",
+      match: (t) => /^sujeito\b/.test(t),
+      subtopicIds: [5372, 5373, 5374, 5375, 5376, 5377, 5378, 5379, 5381],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5378: 1.6, 5377: 1.55, 5379: 1.5, 5381: 1.5, 5372: 1.3 },
+      focusLabel: "Foco Cebraspe: Sujeito indeterminado, inexistente e oracional"
+    },
+    {
+      key: "predicado e complementos",
+      match: (t) => /\bpredicado\b/.test(t) && /\bcomplementos\b/.test(t),
+      subtopicIds: [5382, 5387, 5395, 5399, 5400, 5401, 5404, 5406],
+      excludeSubtopicIds: [5408, 5409],
+      subtopicWeights: { 5387: 1.5, 5401: 1.45, 5404: 1.45, 5395: 1.35, 5406: 1.35, 5382: 1.25 },
+      focusLabel: "Transitividade verbal e objetos"
+    },
+    {
+      key: "complemento nominal",
+      match: (t) => /\bcomplemento\s+nominal\b/.test(t),
+      subtopicIds: [5408, 5409, 5407],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5409: 1.6, 5408: 1.5, 5407: 1.1 },
+      focusLabel: "Foco Cebraspe: Complemento nominal x Objeto indireto"
+    },
+    {
+      key: "termos acessorios da oracao",
+      match: (t) => /\btermos\s+acessorios\b/.test(t),
+      subtopicIds: [5410, 5411, 5412, 5414, 5416, 5422, 5428, 5429],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5414: 1.6, 5416: 1.5, 5422: 1.45, 5412: 1.35, 5429: 1.2 },
+      focusLabel: "Foco Cebraspe: Aposto, adjunto adnominal e adverbial"
+    },
+    {
+      key: "concordancia verbal",
+      match: (t) => /\bconcordancia\s+verbal\b/.test(t),
+      subtopicIds: [5520, 20359, 5521, 5524, 5529, 5530, 5531, 5532, 5536, 5538, 5539, 5540],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5536: 1.65, 5538: 1.65, 5531: 1.6, 5539: 1.5, 5540: 1.45, 5520: 1.35 },
+      focusLabel: "Foco Cebraspe: Partícula SE, verbo haver e concordância"
+    },
+    {
+      key: "concordancia nominal",
+      match: (t) => /\bconcordancia\s+nominal\b/.test(t),
+      subtopicIds: [5512, 5513, 5514, 5516],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5514: 1.45, 5512: 1.35, 5513: 1.25 },
+      focusLabel: "Concordância nominal"
+    },
+    {
+      key: "regencia verbal e nominal",
+      match: (t) => /\bregencia\b/.test(t),
+      subtopicIds: [5541, 5542, 5543, 5544, 5545, 5546, 20248],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5545: 1.6, 5542: 1.5, 5543: 1.45, 5546: 1.3, 20248: 1.3 },
+      focusLabel: "Foco Cebraspe: Regência verbal e mudança de sentido"
+    },
+    {
+      key: "crase",
+      match: (t) => /\bcrase\b/.test(t),
+      subtopicIds: [21251],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 21251: 1.6 },
+      focusLabel: "Foco Cebraspe: Emprego do sinal indicativo de crase"
+    },
+    {
+      key: "colocacao pronominal",
+      match: (t) => /\bcolocacao\s+pronominal\b/.test(t),
+      subtopicIds: [20261],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 20261: 1.55 },
+      focusLabel: "Foco Cebraspe: Próclise, ênclise e fatores de atração"
+    },
+    {
+      key: "acentuacao grafica",
+      match: (t) => /\bacentuacao\b/.test(t),
+      subtopicIds: [21253],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 21253: 1.4 },
+      focusLabel: "Regras de acentuação gráfica"
+    },
+    {
+      key: "pontuacao",
+      match: (t) => /\bpontuacao\b/.test(t),
+      subtopicIds: [5485, 5486, 5488, 5489, 5490, 5491, 5492, 5497, 5499],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5489: 1.65, 5490: 1.65, 5488: 1.6, 5499: 1.35, 5492: 1.3, 5491: 1.25 },
+      focusLabel: "Foco Cebraspe: Vírgula, travessão e deslocamentos"
+    },
+    {
+      key: "niveis de leitura",
+      match: (t) => /\bniveis\s+de\s+leitura\b/.test(t),
+      subtopicIds: [5607, 20662, 20666, 20728, 20663],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5607: 1.55, 20666: 1.5, 20728: 1.45, 20662: 1.3, 20663: 1.2 },
+      focusLabel: "Foco Cebraspe: Compreensão, inferência e coesão"
+    },
+    {
+      key: "tipologia textual",
+      match: (t) => /\btipologia\s+textual\b/.test(t),
+      subtopicIds: [5609, 20241],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 5609: 1.6, 20241: 1.1 },
+      focusLabel: "Tipologia textual"
+    },
+    {
+      key: "generos textuais",
+      match: (t) => /\bgeneros?\s+textua(?:l|is)\b/.test(t),
+      subtopicIds: [20727],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 20727: 1.3 },
+      focusLabel: "Gêneros textuais"
+    },
+    {
+      key: "funcoes da linguagem",
+      match: (t) => /\bfuncoes?\s+d[ae]\s+linguagem\b/.test(t),
+      subtopicIds: [20245],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 20245: 1.25 },
+      focusLabel: "Funções da linguagem"
+    },
+    {
+      key: "figuras de linguagem",
+      match: (t) => /\bfiguras?\s+de\s+linguagem\b/.test(t),
+      subtopicIds: [20263, 20732],
+      excludeSubtopicIds: [],
+      subtopicWeights: { 20263: 1.5, 20732: 1.2 },
+      focusLabel: "Figuras de linguagem"
+    }
+  ];
+  function isPortuguesSubject({ subjectName = "", resolvedSubjectId = null } = {}) {
+    if (Number(resolvedSubjectId) === PORTUGUES_SUBJECT_ID) return true;
+    const normSub = normalizeCuratedLessonText(subjectName);
+    return /\b(?:portugues|lingua portuguesa|gramatica)\b/.test(normSub);
+  }
+  function findMatchingPortuguesProfile(lessonNames = [], topicName = "") {
+    const candidates = [
+      ...Array.isArray(lessonNames) ? lessonNames : [],
+      topicName
+    ].map(stripLessonPartSuffix).filter(Boolean);
+    for (const cand of candidates) {
+      for (const profile of PORTUGUES_PROFILES) {
+        if (profile.match(cand)) return profile;
+      }
+    }
+    return null;
+  }
+  function buildLabelsFromTree(treeSubject, ids = []) {
+    if (!treeSubject || !treeSubject.byId) return [];
+    return ids.map((id) => treeSubject.byId.get(Number(id))?.name || null).filter(Boolean);
+  }
+  function resolveCuratedLessonScope({
+    subjectName = "",
+    topicName = "",
+    lessonNames = [],
+    subtopics = [],
+    rawIndexText = "",
+    tree = null,
+    resolver = null
+  } = {}) {
+    const cleanLessons = Array.isArray(lessonNames) ? lessonNames.filter(Boolean) : [];
+    const cleanSubtopics = Array.isArray(subtopics) ? subtopics.filter(Boolean) : [];
+    let resolved = null;
+    if (resolver && typeof resolver.resolveLesson === "function" && tree) {
+      try {
+        resolved = resolver.resolveLesson(tree, {
+          subjectName,
+          topic: topicName,
+          lessons: cleanLessons,
+          subtopics: cleanSubtopics,
+          rawIndexText
+        });
+      } catch (_) {
+        resolved = null;
+      }
+    }
+    const resolvedSubjectId = resolved?.subject?.id ? Number(resolved.subject.id) : null;
+    const resolvedSubjectName = resolved?.subject?.name || subjectName || "";
+    const ptSubjectTree = tree?.subjects?.get?.(PORTUGUES_SUBJECT_ID) || null;
+    if (isPortuguesSubject({ subjectName, resolvedSubjectId })) {
+      const profile = findMatchingPortuguesProfile(cleanLessons, topicName);
+      if (profile) {
+        const validIds = ptSubjectTree?.byId ? profile.subtopicIds.filter((id) => ptSubjectTree.byId.has(Number(id))) : [...profile.subtopicIds];
+        const finalIds = validIds.length > 0 ? validIds : [...profile.subtopicIds];
+        const labels = buildLabelsFromTree(ptSubjectTree, finalIds);
+        return {
+          subjectId: PORTUGUES_SUBJECT_ID,
+          subjectName: ptSubjectTree?.name || resolvedSubjectName || "Língua Portuguesa (Português)",
+          subtopicIds: finalIds,
+          subtopicLabels: labels,
+          excludeSubtopicIds: [...profile.excludeSubtopicIds || []],
+          subtopicWeights: { ...profile.subtopicWeights || {} },
+          focusLabel: profile.focusLabel,
+          confidence: "alta",
+          source: "curated_profile",
+          profileKey: profile.key
+        };
+      }
+    }
+    const genericIds = Array.isArray(resolved?.ids) ? Array.from(new Set(resolved.ids.map(Number).filter(Number.isFinite))) : [];
+    const subjTree = resolvedSubjectId && tree?.subjects?.get ? tree.subjects.get(resolvedSubjectId) : null;
+    const subtopicWeights = {};
+    genericIds.forEach((id) => {
+      const node = subjTree?.byId?.get?.(id);
+      if (node) {
+        subtopicWeights[id] = node.depth >= 2 || node.isLeaf ? 1.25 : 1.05;
+      } else {
+        subtopicWeights[id] = 1.1;
+      }
+    });
+    const subtopicLabels = Array.isArray(resolved?.picks) && resolved.picks.length > 0 ? resolved.picks.map((p) => p?.name).filter(Boolean) : buildLabelsFromTree(subjTree, genericIds);
+    return {
+      subjectId: resolvedSubjectId,
+      subjectName: resolvedSubjectName || subjectName || "",
+      subtopicIds: genericIds,
+      subtopicLabels,
+      excludeSubtopicIds: [],
+      subtopicWeights,
+      focusLabel: subtopicLabels.length > 0 ? `Foco Cebraspe: ${subtopicLabels.slice(0, 2).join(" · ")}` : cleanLessons[0] || topicName || resolvedSubjectName || "Foco Cebraspe",
+      confidence: resolved?.confidence || (genericIds.length > 0 ? "media" : "nenhuma"),
+      source: "resolver",
+      profileKey: null
+    };
+  }
+
+  // extensao-src/content/curatedQuestionSelector.js
+  var NAMED_HTML_ENTITIES = {
+    aacute: "á",
+    Aacute: "Á",
+    agrave: "à",
+    Agrave: "À",
+    acirc: "â",
+    Acirc: "Â",
+    atilde: "ã",
+    Atilde: "Ã",
+    auml: "ä",
+    Auml: "Ä",
+    eacute: "é",
+    Eacute: "É",
+    egrave: "è",
+    Egrave: "È",
+    ecirc: "ê",
+    Ecirc: "Ê",
+    euml: "ë",
+    Euml: "Ë",
+    iacute: "í",
+    Iacute: "Í",
+    igrave: "ì",
+    Igrave: "Ì",
+    icirc: "î",
+    Icirc: "Î",
+    iuml: "ï",
+    Iuml: "Ï",
+    oacute: "ó",
+    Oacute: "Ó",
+    ograve: "ò",
+    Ograve: "Ò",
+    ocirc: "ô",
+    Ocirc: "Ô",
+    otilde: "õ",
+    Otilde: "Õ",
+    ouml: "ö",
+    Ouml: "Ö",
+    uacute: "ú",
+    Uacute: "Ú",
+    ugrave: "ù",
+    Ugrave: "Ù",
+    ucirc: "û",
+    Ucirc: "Û",
+    uuml: "ü",
+    Uuml: "Ü",
+    ccedil: "ç",
+    Ccedil: "Ç",
+    ntilde: "ñ",
+    Ntilde: "Ñ",
+    nbsp: " ",
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    "#39": "'",
+    ordm: "º",
+    ordf: "ª",
+    ldquo: "“",
+    rdquo: "”",
+    lsquo: "‘",
+    rsquo: "’",
+    laquo: "«",
+    raquo: "»",
+    ndash: "–",
+    mdash: "—",
+    hellip: "…",
+    bull: "•",
+    middot: "·",
+    sect: "§",
+    para: "¶",
+    copy: "©",
+    reg: "®",
+    trade: "™",
+    euro: "€",
+    cent: "¢",
+    pound: "£",
+    deg: "°",
+    sup1: "¹",
+    sup2: "²",
+    sup3: "³",
+    frac12: "½",
+    frac14: "¼",
+    frac34: "¾",
+    times: "×",
+    divide: "÷",
+    plusmn: "±",
+    minus: "−",
+    micro: "µ",
+    rarr: "→",
+    larr: "←",
+    harr: "↔"
+  };
+  var SAFE_RASTER_DATA_IMAGE_RX = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+  function decodeBasicHtmlEntities(raw = "") {
+    if (!raw || typeof raw !== "string") return "";
+    if (!raw.includes("&")) return raw;
+    let current = raw;
+    const entityRx = /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g;
+    for (let pass = 0; pass < 2; pass += 1) {
+      if (!current.includes("&")) break;
+      const next = current.replace(entityRx, (full) => {
+        const inner = full.slice(1, -1);
+        if (Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, inner)) {
+          return NAMED_HTML_ENTITIES[inner];
+        }
+        if (inner.startsWith("#x") || inner.startsWith("#X")) {
+          const cp = parseInt(inner.slice(2), 16);
+          return Number.isFinite(cp) && cp > 0 && cp <= 1114111 ? String.fromCodePoint(cp) : full;
+        }
+        if (inner.startsWith("#")) {
+          const cp = parseInt(inner.slice(1), 10);
+          return Number.isFinite(cp) && cp > 0 && cp <= 1114111 ? String.fromCodePoint(cp) : full;
+        }
+        return full;
+      });
+      if (next === current) break;
+      current = next;
+    }
+    return current;
+  }
+  function isSafeExtractedImageUrl(rawUrl = "") {
+    const trimmed = decodeBasicHtmlEntities(String(rawUrl || "")).trim();
+    if (!trimmed || /^javascript:/i.test(trimmed)) return "";
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
+      const compact = trimmed.replace(/\s+/g, "");
+      return compact.length <= 8e4 ? compact : "";
+    }
+    return "";
+  }
+  function sanitizeCaveiraHtml(rawHtml = "", { maxChars = 3500, maxImages = 4 } = {}) {
+    if (!rawHtml || typeof rawHtml !== "string") {
+      return { text: "", images: [] };
+    }
+    let cleaned = rawHtml.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<xml[\s\S]*?<\/xml>/gi, " ").replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, " ").replace(/<!--[\s\S]*?-->/g, " ");
+    const images = [];
+    const imgRx = /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi;
+    let m;
+    while ((m = imgRx.exec(cleaned)) !== null && images.length < maxImages) {
+      const rawSrc = m[1] || m[2] || m[3] || "";
+      const safeSrc = isSafeExtractedImageUrl(rawSrc);
+      if (safeSrc && !images.includes(safeSrc)) {
+        images.push(safeSrc);
+      }
+    }
+    const withBreaks = cleaned.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, "\n").replace(/<li\b[^>]*>/gi, "• ").replace(/<[^>]+>/g, " ");
+    let text = decodeBasicHtmlEntities(withBreaks).replace(/\u00a0/g, " ").replace(/[ \t]{2,}/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    if (maxChars > 0 && text.length > maxChars) {
+      text = `${text.slice(0, Math.max(20, maxChars - 1)).trim()}…`;
+    }
+    return { text, images };
+  }
+  function cleanAlternativeOptionText(rawText = "", letter = "") {
+    const { text } = sanitizeCaveiraHtml(String(rawText || ""), { maxChars: 1200, maxImages: 0 });
+    if (!text) return "";
+    const safeLetter = letter && /^[A-E]$/i.test(String(letter).trim()) ? String(letter).trim() : "[A-E]";
+    const stripped = text.replace(new RegExp(`^\\(?\\s*${safeLetter}\\s*[\\).\\-–—:]\\s+`, "i"), "").trim();
+    return stripped || text;
+  }
+  function normalizeApiQuestion(raw = {}, stats = null) {
+    if (!raw || typeof raw !== "object" || !raw.id) return null;
+    const apiId = Number(raw.id);
+    if (!Number.isFinite(apiId)) return null;
+    const contentClean = sanitizeCaveiraHtml(raw.content || raw.enunciado || "", { maxChars: 3500, maxImages: 4 });
+    const supportingClean = sanitizeCaveiraHtml(raw.supporting_content || raw.supportingContent || "", { maxChars: 3500, maxImages: 4 });
+    const rawAlts = Array.isArray(raw.alternatives) ? raw.alternatives : [];
+    const alternatives = rawAlts.map((alt, idx) => {
+      const letter = String(alt?.answer || alt?.letter || String.fromCharCode(65 + idx)).trim().toUpperCase();
+      const text = cleanAlternativeOptionText(alt?.content || alt?.text || alt?.label || "", letter);
+      return letter && text ? { letter, text } : null;
+    }).filter(Boolean);
+    const subtopicPath = Array.isArray(raw.subtopic_path) ? raw.subtopic_path.map((n) => ({ id: Number(n?.id), name: String(n?.name || "").trim() })).filter((n) => Number.isFinite(n.id)) : [];
+    const subtopicId = Number(raw.subtopic?.id ?? raw.subtopic_id ?? subtopicPath[subtopicPath.length - 1]?.id);
+    const subtopicName = String(raw.subtopic?.name || subtopicPath[subtopicPath.length - 1]?.name || "").trim();
+    const bancaId = Number(raw.examining_board?.id ?? raw.examining_board_id);
+    const bancaName = String(raw.examining_board?.name || raw.examining_board || "").trim();
+    const difficultyId = Number(raw.difficulty?.id ?? (Array.isArray(raw.difficulty_ids) ? raw.difficulty_ids[0] : raw.difficulty_id)) || null;
+    const statsObj = stats?.stats || stats || null;
+    const correctCount = Number(statsObj?.correct);
+    const incorrectCount = Number(statsObj?.incorrect);
+    const hasCounts = Number.isFinite(correctCount) && Number.isFinite(incorrectCount) && correctCount + incorrectCount > 0;
+    const totalVotes = hasCounts ? correctCount + incorrectCount : 0;
+    const communityCorrectPct = hasCounts ? Number((correctCount / totalVotes * 100).toFixed(1)) : null;
+    const correctChoice = String(stats?.correct_answer || raw.correct_answer || "").trim().toUpperCase();
+    return {
+      apiId,
+      id: `Q${apiId}`,
+      content: contentClean.text,
+      contentImages: contentClean.images,
+      supportingContent: supportingClean.text,
+      supportingImages: supportingClean.images,
+      alternatives,
+      numAlternatives: alternatives.length || Number(raw.number_alternatives) || 0,
+      subjectId: Number(raw.subject?.id ?? raw.subject_id) || null,
+      subject: String(raw.subject?.name || raw.subject || "").trim(),
+      subtopicId: Number.isFinite(subtopicId) ? subtopicId : null,
+      subtopic: subtopicName,
+      subtopicPath,
+      bancaId: Number.isFinite(bancaId) ? bancaId : null,
+      banca: bancaName,
+      ano: raw.year ? String(raw.year) : "",
+      institution: String(raw.institution?.name || raw.institution || "").trim(),
+      occupation: String(raw.occupation?.name || raw.occupation || "").trim(),
+      difficultyId,
+      hasComment: Boolean(raw.has_comment),
+      outdated: Boolean(raw.outdated),
+      situation: String(raw.situation || "").trim(),
+      importance: Number(raw.importance) || 0,
+      correctCount: hasCounts ? correctCount : 0,
+      incorrectCount: hasCounts ? incorrectCount : 0,
+      totalVotes,
+      communityCorrectPct,
+      correctChoice
+    };
+  }
+  function getSubtopicWeightForQuestion(q, subtopicWeights = {}) {
+    if (!subtopicWeights || typeof subtopicWeights !== "object") return 1;
+    if (q.subtopicId && Number.isFinite(Number(subtopicWeights[q.subtopicId]))) {
+      return Number(subtopicWeights[q.subtopicId]);
+    }
+    if (Array.isArray(q.subtopicPath)) {
+      for (let i = q.subtopicPath.length - 1; i >= 0; i -= 1) {
+        const pid = q.subtopicPath[i]?.id;
+        if (pid && Number.isFinite(Number(subtopicWeights[pid]))) {
+          return Number(subtopicWeights[pid]);
+        }
+      }
+    }
+    return 1;
+  }
+  function isCebraspeQuestion(q) {
+    return Number(q?.bancaId) === 5 || /\b(?:cebraspe|cespe)\b/i.test(String(q?.banca || ""));
+  }
+  function isCaveiraCustomQuestion(q) {
+    const bid = Number(q?.bancaId);
+    return bid === 2 || bid === 12 || /\bcaveira\b/i.test(String(q?.banca || ""));
+  }
+  function scoreCuratedCandidate(q, { subtopicWeights = {}, beginnerMode = true } = {}) {
+    if (!q) return -9999;
+    let score = 0;
+    const weight = getSubtopicWeightForQuestion(q, subtopicWeights);
+    score += weight * 35;
+    if (isCebraspeQuestion(q)) {
+      score += 28;
+    } else if (Number(q.bancaId) === 12 || /adaptada/i.test(String(q.banca || ""))) {
+      score += 18;
+    } else if (Number(q.bancaId) === 2 || /inedita/i.test(String(q.banca || ""))) {
+      score += 14;
+    } else {
+      score += 4;
+    }
+    if (q.numAlternatives === 2) {
+      score += 8;
+    } else if (q.numAlternatives === 4 || q.numAlternatives === 5) {
+      score += 5;
+    }
+    if (q.hasComment) score += 10;
+    const yr = Number(q.ano) || 0;
+    if (yr >= 2022) score += 8;
+    else if (yr >= 2019) score += 5;
+    else if (yr >= 2015) score += 2;
+    if (beginnerMode) {
+      const totalChars = (q.content?.length || 0) + (q.supportingContent?.length || 0);
+      if (totalChars <= 550) score += 10;
+      else if (totalChars <= 1300) score += 5;
+      else if (totalChars > 3200) score -= 20;
+      else if (totalChars > 2200) score -= 12;
+    }
+    score += Math.min(8, Math.log10((q.totalVotes || 0) + 1) * 3);
+    if (typeof q.communityCorrectPct === "number" && q.communityCorrectPct > 85) {
+      score += Math.min(8, (q.communityCorrectPct - 85) * 0.5);
+    }
+    return Number(score.toFixed(2));
+  }
+  function isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet) {
+    if (!q || !q.id) return false;
+    if (q.outdated) return false;
+    if (/\b(?:anulad[ao]|desatualizad[ao])\b/i.test(String(q.situation || ""))) return false;
+    if (!q.content || !Array.isArray(q.alternatives) || q.alternatives.length < 2) return false;
+    if (!q.correctChoice) return false;
+    if (excludeQuestionSet.has(String(q.id).toUpperCase()) || excludeQuestionSet.has(String(q.apiId))) return false;
+    if (q.subtopicId && excludeSubtopicSet.has(Number(q.subtopicId))) return false;
+    if (Array.isArray(q.subtopicPath) && q.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) {
+      return false;
+    }
+    return true;
+  }
+  function pickBalancedFromPool(sortedPool, needed, maxPerSubtopic) {
+    const picked = [];
+    const usedIds = /* @__PURE__ */ new Set();
+    const subCount = /* @__PURE__ */ new Map();
+    for (const item of sortedPool) {
+      if (picked.length >= needed) break;
+      const sid = item.subtopicId || "other";
+      const cur = subCount.get(sid) || 0;
+      if (cur >= maxPerSubtopic) continue;
+      picked.push(item);
+      usedIds.add(item.id);
+      subCount.set(sid, cur + 1);
+    }
+    if (picked.length < needed) {
+      for (const item of sortedPool) {
+        if (picked.length >= needed) break;
+        if (usedIds.has(item.id)) continue;
+        picked.push(item);
+        usedIds.add(item.id);
+      }
+    }
+    return picked;
+  }
+  function selectCuratedBatch(candidates = [], {
+    targetCount = 10,
+    minAccuracyPct = 85,
+    beginnerMode = true,
+    subtopicWeights = {},
+    excludeSubtopicIds = [],
+    excludeQuestionIds = []
+  } = {}) {
+    const safeTarget = Math.max(1, Number(targetCount) || 10);
+    const excludeSubtopicSet = new Set((excludeSubtopicIds || []).map(Number).filter(Number.isFinite));
+    const excludeQuestionSet = new Set((excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
+    const valid = (Array.isArray(candidates) ? candidates : []).filter((q) => isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet)).map((q) => ({
+      ...q,
+      curatedScore: scoreCuratedCandidate(q, { subtopicWeights, beginnerMode })
+    }));
+    const uniqueSubtopicsCount = new Set(valid.map((q) => q.subtopicId).filter(Boolean)).size;
+    const maxPerSubtopic = uniqueSubtopicsCount >= 2 ? Math.max(2, Math.ceil(safeTarget * 0.65)) : safeTarget;
+    let selected = [];
+    let relaxedFallbackUsed = false;
+    if (beginnerMode) {
+      const tier1GoldCebraspe = valid.filter((q) => typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct && q.totalVotes >= 15 && isCebraspeQuestion(q)).sort((a, b) => b.curatedScore - a.curatedScore);
+      const tier2SilverCaveira = valid.filter((q) => typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct && q.totalVotes >= 10 && isCaveiraCustomQuestion(q)).sort((a, b) => b.curatedScore - a.curatedScore);
+      const tier3BronzeSample = valid.filter(
+        (q) => typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct && q.totalVotes >= 3 && !(q.totalVotes >= 15 && isCebraspeQuestion(q)) && !(q.totalVotes >= 10 && isCaveiraCustomQuestion(q))
+      ).sort((a, b) => b.curatedScore - a.curatedScore);
+      const over85Pool = [...tier1GoldCebraspe, ...tier2SilverCaveira, ...tier3BronzeSample];
+      selected = pickBalancedFromPool(over85Pool, safeTarget, maxPerSubtopic).map((q) => ({
+        ...q,
+        selectionTier: isCebraspeQuestion(q) ? "gold_cebraspe_85" : isCaveiraCustomQuestion(q) ? "silver_caveira_85" : "bronze_85",
+        belowTargetAccuracy: false
+      }));
+      if (selected.length < safeTarget) {
+        const selectedIds = new Set(selected.map((q) => q.id));
+        const fallbackPool = valid.filter((q) => !selectedIds.has(q.id)).sort((a, b) => {
+          const pctA = typeof a.communityCorrectPct === "number" ? a.communityCorrectPct : -1;
+          const pctB = typeof b.communityCorrectPct === "number" ? b.communityCorrectPct : -1;
+          if (Math.abs(pctB - pctA) >= 2) return pctB - pctA;
+          return b.curatedScore - a.curatedScore;
+        });
+        const extra = fallbackPool.slice(0, safeTarget - selected.length).map((q) => ({
+          ...q,
+          selectionTier: "fallback_below_85",
+          belowTargetAccuracy: !(typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct)
+        }));
+        if (extra.some((q) => q.belowTargetAccuracy)) relaxedFallbackUsed = true;
+        selected = [...selected, ...extra];
+      }
+    } else {
+      const sorted = [...valid].sort((a, b) => b.curatedScore - a.curatedScore);
+      selected = pickBalancedFromPool(sorted, safeTarget, maxPerSubtopic).map((q) => ({
+        ...q,
+        selectionTier: isCebraspeQuestion(q) ? "cebraspe_priority" : "curated_standard",
+        belowTargetAccuracy: false
+      }));
+    }
+    const over85Count = selected.filter((q) => typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct).length;
+    const cebraspeCount = selected.filter((q) => isCebraspeQuestion(q)).length;
+    const caveiraCount = selected.filter((q) => isCaveiraCustomQuestion(q)).length;
+    const fallbackBelow85Count = selected.filter((q) => q.belowTargetAccuracy).length;
+    const multipleChoiceCount = selected.filter((q) => q.numAlternatives >= 4).length;
+    const trueFalseCount = selected.filter((q) => q.numAlternatives === 2).length;
+    return {
+      questions: selected,
+      meta: {
+        totalCandidates: Array.isArray(candidates) ? candidates.length : 0,
+        validCandidates: valid.length,
+        selectedCount: selected.length,
+        over85Count,
+        cebraspeCount,
+        caveiraCount,
+        fallbackBelow85Count,
+        multipleChoiceCount,
+        trueFalseCount,
+        minAccuracyPct,
+        relaxedFallbackUsed
+      }
+    };
+  }
+
   // extensao-src/entries/background.entry.js
+  try {
+    if (typeof globalThis.importScripts === "function" && !globalThis.QGCaveiraResolver) {
+      globalThis.importScripts("treeMatcher.js", "caveiraResolver.js");
+    }
+  } catch (err) {
+    console.warn("[QG BG] Falha ao carregar caveiraResolver via importScripts:", err);
+  }
   var STORAGE_KEY2 = "qg_caveira_questions";
   var SESSION_KEY = "qg_caveira_session";
   var ACTIVE_USER_KEY = "qg_active_user_id";
@@ -28694,6 +29421,8 @@ ${suffix}`;
   var NOTIF_ENABLED_KEY = "qg_notifications_enabled";
   var LAST_NOTIF_META_KEY = "qg_last_notification_meta";
   var PENDING_FILTER_KEY = "qg_pending_caveira_filter";
+  var CAVEIRA_API_AUTH_SESSION_KEY = "qg_caveira_api_auth_header";
+  var CAVEIRA_API_BASE = "https://api.caveira.com/api/v1/skull";
   var PERIODIC_ALARM_NAME = "qg_periodic_check";
   var OUTBOX_FLUSH_ALARM_NAME = "qg_outbox_flush";
   var EXCLUDED_CAVEIRA_HOST_RX = /^(?:loja|checkout|blog|pay|pagamentos?|www)\./i;
@@ -29440,6 +30169,42 @@ ${suffix}`;
       })();
       return true;
     }
+    if (message.type === "SAVE_CAVEIRA_AUTH_SESSION") {
+      (async () => {
+        try {
+          const raw = String(message.payload?.authHeader || "").trim();
+          if (raw && /^Bearer\s+\S+/i.test(raw) && chrome.storage?.session) {
+            await chrome.storage.session.set({ [CAVEIRA_API_AUTH_SESSION_KEY]: raw });
+          }
+          sendResponse({ ok: true });
+        } catch (_) {
+          sendResponse({ ok: false });
+        }
+      })();
+      return true;
+    }
+    if (message.type === "FETCH_CURATED_FIXATION_BATCH") {
+      (async () => {
+        try {
+          const resp = await handleFetchCuratedFixationBatch(message.payload || {});
+          sendResponse(resp);
+        } catch (err) {
+          sendResponse({ ok: false, error: err?.message || "Erro interno ao buscar questões." });
+        }
+      })();
+      return true;
+    }
+    if (message.type === "FETCH_QUESTION_COMMENT") {
+      (async () => {
+        try {
+          const resp = await handleFetchQuestionComment(message.payload || {});
+          sendResponse(resp);
+        } catch (err) {
+          sendResponse({ ok: false, error: err?.message || "Erro ao carregar comentário." });
+        }
+      })();
+      return true;
+    }
     if (message.type === "OPEN_QG_LESSON_COMPLETE") {
       (async () => {
         try {
@@ -29469,4 +30234,402 @@ ${suffix}`;
     }
     return false;
   });
+  var cachedLoadedTree = null;
+  async function getLoadedCaveiraTree() {
+    if (cachedLoadedTree) return cachedLoadedTree;
+    try {
+      const resolver = globalThis.QGCaveiraResolver;
+      if (!resolver || typeof resolver.loadTree !== "function") return null;
+      const url = chrome.runtime.getURL("caveira_arvore.json");
+      const resp = await fetch(url);
+      if (!resp || !resp.ok) return null;
+      const json = await resp.json();
+      cachedLoadedTree = resolver.loadTree(json);
+      return cachedLoadedTree;
+    } catch (_) {
+      return null;
+    }
+  }
+  function normalizeBearerToken(raw = "") {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    return /^Bearer\s+/i.test(s) ? s : `Bearer ${s}`;
+  }
+  async function resolveCaveiraAuthHeader({ forceRefresh = false } = {}) {
+    if (!forceRefresh && chrome.storage?.session) {
+      try {
+        const res = await chrome.storage.session.get([CAVEIRA_API_AUTH_SESSION_KEY]);
+        const cached = normalizeBearerToken(res?.[CAVEIRA_API_AUTH_SESSION_KEY] || "");
+        if (cached) return cached;
+      } catch (_) {
+      }
+    }
+    try {
+      const rawTabs = chrome.tabs ? await chrome.tabs.query({ url: CAVEIRA_URL_PATTERNS }) : [];
+      const tabs = (rawTabs || []).filter((t) => t && t.id && !t.discarded && !isExcludedCaveiraUrl(t.url)).sort((a, b) => (Number(b.lastAccessed) || 0) - (Number(a.lastAccessed) || 0));
+      for (const tab of tabs) {
+        let authHeader = "";
+        try {
+          const msgResp = await chrome.tabs.sendMessage(tab.id, { type: "GET_CAVEIRA_AUTH_FROM_TAB" });
+          if (msgResp?.authHeader) authHeader = normalizeBearerToken(msgResp.authHeader);
+        } catch (_) {
+        }
+        if (!authHeader && chrome.scripting?.executeScript) {
+          try {
+            const execRes = await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              func: () => {
+                try {
+                  return localStorage.getItem("token") || localStorage.getItem("auth_token") || "";
+                } catch (_) {
+                  return "";
+                }
+              }
+            });
+            const rawTok = execRes?.[0]?.result || "";
+            if (rawTok) authHeader = normalizeBearerToken(rawTok);
+          } catch (_) {
+          }
+        }
+        if (authHeader) {
+          if (chrome.storage?.session) {
+            chrome.storage.session.set({ [CAVEIRA_API_AUTH_SESSION_KEY]: authHeader }).catch(() => {
+            });
+          }
+          return authHeader;
+        }
+      }
+    } catch (_) {
+    }
+    return "";
+  }
+  async function caveiraApiGetJson(url, authHeader) {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json, text/plain, */*",
+        environment: "web",
+        Authorization: authHeader
+      },
+      credentials: "omit"
+    });
+    if (res.status === 401 || res.status === 403) {
+      const err = new Error("CAVEIRA_AUTH_REQUIRED");
+      err.status = res.status;
+      throw err;
+    }
+    if (!res.ok) {
+      const err = new Error(`HTTP_${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return res.json();
+  }
+  function buildQuestionDbUrl({
+    subjectId = null,
+    subtopicIds = [],
+    examBoardIds = [],
+    difficultyIds = [2],
+    numberAlternatives = [2, 4, 5],
+    status = "not_resolved",
+    page = 1,
+    rowsPerPage = 35
+  } = {}) {
+    const filters = {
+      ids: [],
+      raw_text: "",
+      career_id: "all",
+      number_alternatives: Array.isArray(numberAlternatives) && numberAlternatives.length > 0 ? numberAlternatives : [2, 4, 5],
+      subtopic_id: "",
+      status: typeof status === "string" ? status : "not_resolved",
+      question_id: "",
+      book_ids: [],
+      examining_board_ids: Array.isArray(examBoardIds) ? examBoardIds : [],
+      years: [],
+      education_level_ids: [],
+      subject_ids: subjectId ? [Number(subjectId)] : [],
+      subtopic_ids: Array.isArray(subtopicIds) ? subtopicIds.map(Number).filter(Number.isFinite) : [],
+      situation: [],
+      difficulty_ids: Array.isArray(difficultyIds) ? difficultyIds.map(Number).filter(Number.isFinite) : [],
+      institution_ids: [],
+      occupation_ids: [],
+      has_comment: "",
+      has_video: "",
+      category_ids: []
+    };
+    return `${CAVEIRA_API_BASE}/question-database?filters=${encodeURIComponent(JSON.stringify(filters))}&descending=false&page=${page}&rowsPerPage=${rowsPerPage}&rowsNumber=0`;
+  }
+  async function runWithConcurrency(items, concurrency, worker) {
+    const results = new Array(items.length);
+    let cursor = 0;
+    async function runner() {
+      while (cursor < items.length) {
+        const idx = cursor;
+        cursor += 1;
+        try {
+          results[idx] = await worker(items[idx], idx);
+        } catch (_) {
+          results[idx] = null;
+        }
+      }
+    }
+    const count = Math.min(Math.max(1, concurrency), items.length);
+    await Promise.all(Array.from({ length: count }, () => runner()));
+    return results;
+  }
+  async function handleFetchCuratedFixationBatch(payload = {}) {
+    let authHeader = await resolveCaveiraAuthHeader();
+    if (!authHeader) {
+      return {
+        ok: false,
+        code: "CAVEIRA_AUTH_REQUIRED",
+        error: "Conecte sua sessão do Projeto Caveira (abra app.caveira.com) para buscar questões."
+      };
+    }
+    const tree = await getLoadedCaveiraTree();
+    const resolver = globalThis.QGCaveiraResolver || null;
+    const scope = resolveCuratedLessonScope({
+      subjectName: payload.subjectName || "",
+      topicName: payload.topicName || "",
+      lessonNames: payload.lessonNames || [],
+      subtopics: payload.subtopics || [],
+      rawIndexText: payload.rawIndexText || "",
+      tree,
+      resolver
+    });
+    if (!scope.subjectId) {
+      return {
+        ok: false,
+        code: "SCOPE_UNRESOLVED",
+        error: "Não foi possível identificar a disciplina correspondente no banco do Caveira.",
+        scope
+      };
+    }
+    const targetCount = Math.max(1, Math.min(20, Number(payload.targetCount) || 10));
+    const desiredWithReserve = targetCount + 4;
+    const beginnerMode = payload.beginnerMode !== false;
+    const minAccuracyPct = Number(payload.minAccuracyPct) || 85;
+    const relaxAccuracy = Boolean(payload.relaxAccuracy);
+    const excludeSubtopicSet = new Set((scope.excludeSubtopicIds || []).map(Number));
+    const excludeQuestionSet = new Set((payload.excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
+    const baseDifficultyIds = Array.isArray(payload.difficultyIds) && payload.difficultyIds.length > 0 ? payload.difficultyIds.map(Number).filter(Number.isFinite) : beginnerMode ? [2] : [3];
+    const queryDifficultyIds = relaxAccuracy && !baseDifficultyIds.includes(3) ? [...baseDifficultyIds, 3] : baseDifficultyIds;
+    const fetchCandidatesSafe = async (queryOpts) => {
+      const url = buildQuestionDbUrl(queryOpts);
+      try {
+        const json = await caveiraApiGetJson(url, authHeader);
+        return Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+      } catch (err) {
+        if (err?.message === "CAVEIRA_AUTH_REQUIRED") throw err;
+        return [];
+      }
+    };
+    let rawCebraspe = [];
+    let rawCaveira = [];
+    try {
+      [rawCebraspe, rawCaveira] = await Promise.all([
+        fetchCandidatesSafe({
+          subjectId: scope.subjectId,
+          subtopicIds: scope.subtopicIds,
+          examBoardIds: [5],
+          difficultyIds: queryDifficultyIds,
+          numberAlternatives: [2, 4, 5],
+          status: "not_resolved",
+          page: 1,
+          rowsPerPage: 35
+        }),
+        fetchCandidatesSafe({
+          subjectId: scope.subjectId,
+          subtopicIds: scope.subtopicIds,
+          examBoardIds: [2, 12],
+          difficultyIds: queryDifficultyIds,
+          numberAlternatives: [2, 4, 5],
+          status: "not_resolved",
+          page: 1,
+          rowsPerPage: 35
+        })
+      ]);
+    } catch (err) {
+      if (err?.message === "CAVEIRA_AUTH_REQUIRED") {
+        authHeader = await resolveCaveiraAuthHeader({ forceRefresh: true });
+        if (!authHeader) {
+          return {
+            ok: false,
+            code: "CAVEIRA_AUTH_REQUIRED",
+            error: "Sessão do Caveira expirada. Abra app.caveira.com e tente novamente."
+          };
+        }
+        try {
+          [rawCebraspe, rawCaveira] = await Promise.all([
+            fetchCandidatesSafe({
+              subjectId: scope.subjectId,
+              subtopicIds: scope.subtopicIds,
+              examBoardIds: [5],
+              difficultyIds: queryDifficultyIds,
+              numberAlternatives: [2, 4, 5],
+              status: "not_resolved",
+              page: 1,
+              rowsPerPage: 35
+            }),
+            fetchCandidatesSafe({
+              subjectId: scope.subjectId,
+              subtopicIds: scope.subtopicIds,
+              examBoardIds: [2, 12],
+              difficultyIds: queryDifficultyIds,
+              numberAlternatives: [2, 4, 5],
+              status: "not_resolved",
+              page: 1,
+              rowsPerPage: 35
+            })
+          ]);
+        } catch (_) {
+          return {
+            ok: false,
+            code: "CAVEIRA_AUTH_REQUIRED",
+            error: "Sessão do Caveira expirada. Abra app.caveira.com e tente novamente."
+          };
+        }
+      }
+    }
+    let rawExtra = [];
+    if (rawCebraspe.length + rawCaveira.length < targetCount) {
+      rawExtra = await fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: scope.subtopicIds,
+        examBoardIds: [],
+        difficultyIds: queryDifficultyIds,
+        numberAlternatives: [2, 4, 5],
+        status: "",
+        page: 1,
+        rowsPerPage: 35
+      });
+    }
+    const dedupMap = /* @__PURE__ */ new Map();
+    const pushRaw = (item) => {
+      if (!item || !item.id) return;
+      if (item.outdated) return;
+      const qIdUpper = `Q${item.id}`;
+      if (excludeQuestionSet.has(qIdUpper) || excludeQuestionSet.has(String(item.id))) return;
+      const sid = Number(item.subtopic?.id ?? item.subtopic_id);
+      if (sid && excludeSubtopicSet.has(sid)) return;
+      if (!dedupMap.has(item.id)) dedupMap.set(item.id, item);
+    };
+    rawCebraspe.forEach(pushRaw);
+    rawCaveira.forEach(pushRaw);
+    rawExtra.forEach(pushRaw);
+    const preScored = Array.from(dedupMap.values()).map((raw) => {
+      const prelim = normalizeApiQuestion(raw, null);
+      if (!prelim) return null;
+      return {
+        raw,
+        prelimScore: scoreCuratedCandidate(prelim, {
+          subtopicWeights: scope.subtopicWeights,
+          beginnerMode
+        }),
+        isCebraspe: Number(prelim.bancaId) === 5
+      };
+    }).filter(Boolean).sort((a, b) => b.prelimScore - a.prelimScore);
+    const cebraspeTop = preScored.filter((x) => x.isCebraspe).slice(0, 26);
+    const nonCebraspeTop = preScored.filter((x) => !x.isCebraspe).slice(0, 16);
+    const toInspectMap = /* @__PURE__ */ new Map();
+    [...cebraspeTop, ...nonCebraspeTop].forEach((x) => toInspectMap.set(x.raw.id, x.raw));
+    const toInspect = Array.from(toInspectMap.values());
+    const enriched = (await runWithConcurrency(toInspect, 6, async (raw) => {
+      const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
+      return normalizeApiQuestion(raw, stats);
+    })).filter(Boolean);
+    let batch = selectCuratedBatch(enriched, {
+      targetCount: desiredWithReserve,
+      minAccuracyPct,
+      beginnerMode,
+      subtopicWeights: scope.subtopicWeights,
+      excludeSubtopicIds: scope.excludeSubtopicIds,
+      excludeQuestionIds: payload.excludeQuestionIds || []
+    });
+    if (beginnerMode && batch.meta.over85Count < targetCount && toInspect.length >= 18) {
+      const [p2Ceb, p2Cav] = await Promise.all([
+        fetchCandidatesSafe({
+          subjectId: scope.subjectId,
+          subtopicIds: scope.subtopicIds,
+          examBoardIds: [5],
+          difficultyIds: queryDifficultyIds,
+          numberAlternatives: [2, 4, 5],
+          status: "not_resolved",
+          page: 2,
+          rowsPerPage: 25
+        }),
+        fetchCandidatesSafe({
+          subjectId: scope.subjectId,
+          subtopicIds: scope.subtopicIds,
+          examBoardIds: [2, 12],
+          difficultyIds: queryDifficultyIds,
+          numberAlternatives: [2, 4, 5],
+          status: "not_resolved",
+          page: 2,
+          rowsPerPage: 25
+        })
+      ]);
+      const extraInspect = [];
+      [...p2Ceb, ...p2Cav].forEach((raw) => {
+        if (!raw || !raw.id || dedupMap.has(raw.id)) return;
+        pushRaw(raw);
+        if (dedupMap.has(raw.id)) extraInspect.push(raw);
+      });
+      if (extraInspect.length > 0) {
+        const extraEnriched = (await runWithConcurrency(extraInspect.slice(0, 20), 6, async (raw) => {
+          const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
+          return normalizeApiQuestion(raw, stats);
+        })).filter(Boolean);
+        batch = selectCuratedBatch([...enriched, ...extraEnriched], {
+          targetCount: desiredWithReserve,
+          minAccuracyPct,
+          beginnerMode,
+          subtopicWeights: scope.subtopicWeights,
+          excludeSubtopicIds: scope.excludeSubtopicIds,
+          excludeQuestionIds: payload.excludeQuestionIds || []
+        });
+      }
+    }
+    return {
+      ok: true,
+      scope: {
+        subjectId: scope.subjectId,
+        subjectName: scope.subjectName,
+        subtopicIds: scope.subtopicIds,
+        subtopicLabels: scope.subtopicLabels,
+        focusLabel: scope.focusLabel,
+        source: scope.source,
+        confidence: scope.confidence
+      },
+      questions: batch.questions,
+      meta: {
+        ...batch.meta,
+        inspectedStatsCount: enriched.length
+      }
+    };
+  }
+  async function handleFetchQuestionComment(payload = {}) {
+    const apiId = Number(payload.apiId);
+    if (!Number.isFinite(apiId)) {
+      return { ok: false, error: "ID inválido." };
+    }
+    const authHeader = await resolveCaveiraAuthHeader();
+    if (!authHeader) {
+      return { ok: false, code: "CAVEIRA_AUTH_REQUIRED" };
+    }
+    try {
+      const json = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${apiId}/teacher-comment`, authHeader);
+      const rawComment = json?.comment || json?.data?.comment || "";
+      const clean = sanitizeCaveiraHtml(rawComment, { maxChars: 6e3, maxImages: 4 });
+      const teacherName = String(json?.teacher?.name || json?.data?.teacher?.name || "").trim();
+      return {
+        ok: true,
+        commentText: clean.text,
+        commentImages: clean.images,
+        teacherName
+      };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Comentário indisponível." };
+    }
+  }
 })();

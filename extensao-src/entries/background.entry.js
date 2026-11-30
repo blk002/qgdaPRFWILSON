@@ -15,8 +15,23 @@ import {
   flushOutboxToSupabase,
   pullDeltaFromSupabase,
 } from '../sync/realtimeSync.js';
+import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
+import {
+  sanitizeCaveiraHtml,
+  normalizeApiQuestion,
+  scoreCuratedCandidate,
+  selectCuratedBatch,
+} from '../content/curatedQuestionSelector.js';
 
-// Background Service Worker — QG da PRF Rastreador Caveira v3.0.0
+try {
+  if (typeof globalThis.importScripts === 'function' && !globalThis.QGCaveiraResolver) {
+    globalThis.importScripts('treeMatcher.js', 'caveiraResolver.js');
+  }
+} catch (err) {
+  console.warn('[QG BG] Falha ao carregar caveiraResolver via importScripts:', err);
+}
+
+// Background Service Worker — QG da PRF Rastreador Caveira v3.8.0
 const STORAGE_KEY = 'qg_caveira_questions';
 const SESSION_KEY = 'qg_caveira_session';
 const ACTIVE_USER_KEY = 'qg_active_user_id';
@@ -30,6 +45,8 @@ const REMINDER_STATE_KEY = 'qg_reminder_state';
 const NOTIF_ENABLED_KEY = 'qg_notifications_enabled';
 const LAST_NOTIF_META_KEY = 'qg_last_notification_meta';
 const PENDING_FILTER_KEY = 'qg_pending_caveira_filter';
+const CAVEIRA_API_AUTH_SESSION_KEY = 'qg_caveira_api_auth_header';
+const CAVEIRA_API_BASE = 'https://api.caveira.com/api/v1/skull';
 const PERIODIC_ALARM_NAME = 'qg_periodic_check';
 const OUTBOX_FLUSH_ALARM_NAME = 'qg_outbox_flush';
 const EXCLUDED_CAVEIRA_HOST_RX = /^(?:loja|checkout|blog|pay|pagamentos?|www)\./i;
@@ -819,6 +836,45 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'SAVE_CAVEIRA_AUTH_SESSION') {
+    (async () => {
+      try {
+        const raw = String(message.payload?.authHeader || '').trim();
+        if (raw && /^Bearer\s+\S+/i.test(raw) && chrome.storage?.session) {
+          await chrome.storage.session.set({ [CAVEIRA_API_AUTH_SESSION_KEY]: raw });
+        }
+        sendResponse({ ok: true });
+      } catch (_) {
+        sendResponse({ ok: false });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'FETCH_CURATED_FIXATION_BATCH') {
+    (async () => {
+      try {
+        const resp = await handleFetchCuratedFixationBatch(message.payload || {});
+        sendResponse(resp);
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || 'Erro interno ao buscar questões.' });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'FETCH_QUESTION_COMMENT') {
+    (async () => {
+      try {
+        const resp = await handleFetchQuestionComment(message.payload || {});
+        sendResponse(resp);
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || 'Erro ao carregar comentário.' });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'OPEN_QG_LESSON_COMPLETE') {
     (async () => {
       try {
@@ -847,3 +903,441 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return false;
 });
+
+let cachedLoadedTree = null;
+
+async function getLoadedCaveiraTree() {
+  if (cachedLoadedTree) return cachedLoadedTree;
+  try {
+    const resolver = globalThis.QGCaveiraResolver;
+    if (!resolver || typeof resolver.loadTree !== 'function') return null;
+    const url = chrome.runtime.getURL('caveira_arvore.json');
+    const resp = await fetch(url);
+    if (!resp || !resp.ok) return null;
+    const json = await resp.json();
+    cachedLoadedTree = resolver.loadTree(json);
+    return cachedLoadedTree;
+  } catch (_) {
+    return null;
+  }
+}
+
+function normalizeBearerToken(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  return /^Bearer\s+/i.test(s) ? s : `Bearer ${s}`;
+}
+
+async function resolveCaveiraAuthHeader({ forceRefresh = false } = {}) {
+  if (!forceRefresh && chrome.storage?.session) {
+    try {
+      const res = await chrome.storage.session.get([CAVEIRA_API_AUTH_SESSION_KEY]);
+      const cached = normalizeBearerToken(res?.[CAVEIRA_API_AUTH_SESSION_KEY] || '');
+      if (cached) return cached;
+    } catch (_) {}
+  }
+
+  try {
+    const rawTabs = chrome.tabs ? await chrome.tabs.query({ url: CAVEIRA_URL_PATTERNS }) : [];
+    const tabs = (rawTabs || [])
+      .filter((t) => t && t.id && !t.discarded && !isExcludedCaveiraUrl(t.url))
+      .sort((a, b) => (Number(b.lastAccessed) || 0) - (Number(a.lastAccessed) || 0));
+
+    for (const tab of tabs) {
+      let authHeader = '';
+      try {
+        const msgResp = await chrome.tabs.sendMessage(tab.id, { type: 'GET_CAVEIRA_AUTH_FROM_TAB' });
+        if (msgResp?.authHeader) authHeader = normalizeBearerToken(msgResp.authHeader);
+      } catch (_) {}
+
+      if (!authHeader && chrome.scripting?.executeScript) {
+        try {
+          const execRes = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: () => {
+              try {
+                return localStorage.getItem('token') || localStorage.getItem('auth_token') || '';
+              } catch (_) {
+                return '';
+              }
+            },
+          });
+          const rawTok = execRes?.[0]?.result || '';
+          if (rawTok) authHeader = normalizeBearerToken(rawTok);
+        } catch (_) {}
+      }
+
+      if (authHeader) {
+        if (chrome.storage?.session) {
+          chrome.storage.session.set({ [CAVEIRA_API_AUTH_SESSION_KEY]: authHeader }).catch(() => {});
+        }
+        return authHeader;
+      }
+    }
+  } catch (_) {}
+
+  return '';
+}
+
+async function caveiraApiGetJson(url, authHeader) {
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json, text/plain, */*',
+      environment: 'web',
+      Authorization: authHeader,
+    },
+    credentials: 'omit',
+  });
+  if (res.status === 401 || res.status === 403) {
+    const err = new Error('CAVEIRA_AUTH_REQUIRED');
+    err.status = res.status;
+    throw err;
+  }
+  if (!res.ok) {
+    const err = new Error(`HTTP_${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
+function buildQuestionDbUrl({
+  subjectId = null,
+  subtopicIds = [],
+  examBoardIds = [],
+  difficultyIds = [2],
+  numberAlternatives = [2, 4, 5],
+  status = 'not_resolved',
+  page = 1,
+  rowsPerPage = 35,
+} = {}) {
+  const filters = {
+    ids: [],
+    raw_text: '',
+    career_id: 'all',
+    number_alternatives: Array.isArray(numberAlternatives) && numberAlternatives.length > 0 ? numberAlternatives : [2, 4, 5],
+    subtopic_id: '',
+    status: typeof status === 'string' ? status : 'not_resolved',
+    question_id: '',
+    book_ids: [],
+    examining_board_ids: Array.isArray(examBoardIds) ? examBoardIds : [],
+    years: [],
+    education_level_ids: [],
+    subject_ids: subjectId ? [Number(subjectId)] : [],
+    subtopic_ids: Array.isArray(subtopicIds) ? subtopicIds.map(Number).filter(Number.isFinite) : [],
+    situation: [],
+    difficulty_ids: Array.isArray(difficultyIds) ? difficultyIds.map(Number).filter(Number.isFinite) : [],
+    institution_ids: [],
+    occupation_ids: [],
+    has_comment: '',
+    has_video: '',
+    category_ids: [],
+  };
+  return `${CAVEIRA_API_BASE}/question-database?filters=${encodeURIComponent(JSON.stringify(filters))}&descending=false&page=${page}&rowsPerPage=${rowsPerPage}&rowsNumber=0`;
+}
+
+async function runWithConcurrency(items, concurrency, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  async function runner() {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      try {
+        results[idx] = await worker(items[idx], idx);
+      } catch (_) {
+        results[idx] = null;
+      }
+    }
+  }
+  const count = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(Array.from({ length: count }, () => runner()));
+  return results;
+}
+
+async function handleFetchCuratedFixationBatch(payload = {}) {
+  let authHeader = await resolveCaveiraAuthHeader();
+  if (!authHeader) {
+    return {
+      ok: false,
+      code: 'CAVEIRA_AUTH_REQUIRED',
+      error: 'Conecte sua sessão do Projeto Caveira (abra app.caveira.com) para buscar questões.',
+    };
+  }
+
+  const tree = await getLoadedCaveiraTree();
+  const resolver = globalThis.QGCaveiraResolver || null;
+  const scope = resolveCuratedLessonScope({
+    subjectName: payload.subjectName || '',
+    topicName: payload.topicName || '',
+    lessonNames: payload.lessonNames || [],
+    subtopics: payload.subtopics || [],
+    rawIndexText: payload.rawIndexText || '',
+    tree,
+    resolver,
+  });
+
+  if (!scope.subjectId) {
+    return {
+      ok: false,
+      code: 'SCOPE_UNRESOLVED',
+      error: 'Não foi possível identificar a disciplina correspondente no banco do Caveira.',
+      scope,
+    };
+  }
+
+  const targetCount = Math.max(1, Math.min(20, Number(payload.targetCount) || 10));
+  const desiredWithReserve = targetCount + 4;
+  const beginnerMode = payload.beginnerMode !== false;
+  const minAccuracyPct = Number(payload.minAccuracyPct) || 85;
+  const relaxAccuracy = Boolean(payload.relaxAccuracy);
+  const excludeSubtopicSet = new Set((scope.excludeSubtopicIds || []).map(Number));
+  const excludeQuestionSet = new Set((payload.excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
+
+  const baseDifficultyIds = Array.isArray(payload.difficultyIds) && payload.difficultyIds.length > 0
+    ? payload.difficultyIds.map(Number).filter(Number.isFinite)
+    : (beginnerMode ? [2] : [3]);
+  const queryDifficultyIds = relaxAccuracy && !baseDifficultyIds.includes(3)
+    ? [...baseDifficultyIds, 3]
+    : baseDifficultyIds;
+
+  const fetchCandidatesSafe = async (queryOpts) => {
+    const url = buildQuestionDbUrl(queryOpts);
+    try {
+      const json = await caveiraApiGetJson(url, authHeader);
+      return Array.isArray(json?.data) ? json.data : (Array.isArray(json) ? json : []);
+    } catch (err) {
+      if (err?.message === 'CAVEIRA_AUTH_REQUIRED') throw err;
+      return [];
+    }
+  };
+
+  let rawCebraspe = [];
+  let rawCaveira = [];
+  try {
+    [rawCebraspe, rawCaveira] = await Promise.all([
+      fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: scope.subtopicIds,
+        examBoardIds: [5],
+        difficultyIds: queryDifficultyIds,
+        numberAlternatives: [2, 4, 5],
+        status: 'not_resolved',
+        page: 1,
+        rowsPerPage: 35,
+      }),
+      fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: scope.subtopicIds,
+        examBoardIds: [2, 12],
+        difficultyIds: queryDifficultyIds,
+        numberAlternatives: [2, 4, 5],
+        status: 'not_resolved',
+        page: 1,
+        rowsPerPage: 35,
+      }),
+    ]);
+  } catch (err) {
+    if (err?.message === 'CAVEIRA_AUTH_REQUIRED') {
+      authHeader = await resolveCaveiraAuthHeader({ forceRefresh: true });
+      if (!authHeader) {
+        return {
+          ok: false,
+          code: 'CAVEIRA_AUTH_REQUIRED',
+          error: 'Sessão do Caveira expirada. Abra app.caveira.com e tente novamente.',
+        };
+      }
+      try {
+        [rawCebraspe, rawCaveira] = await Promise.all([
+          fetchCandidatesSafe({
+            subjectId: scope.subjectId,
+            subtopicIds: scope.subtopicIds,
+            examBoardIds: [5],
+            difficultyIds: queryDifficultyIds,
+            numberAlternatives: [2, 4, 5],
+            status: 'not_resolved',
+            page: 1,
+            rowsPerPage: 35,
+          }),
+          fetchCandidatesSafe({
+            subjectId: scope.subjectId,
+            subtopicIds: scope.subtopicIds,
+            examBoardIds: [2, 12],
+            difficultyIds: queryDifficultyIds,
+            numberAlternatives: [2, 4, 5],
+            status: 'not_resolved',
+            page: 1,
+            rowsPerPage: 35,
+          }),
+        ]);
+      } catch (_) {
+        return {
+          ok: false,
+          code: 'CAVEIRA_AUTH_REQUIRED',
+          error: 'Sessão do Caveira expirada. Abra app.caveira.com e tente novamente.',
+        };
+      }
+    }
+  }
+
+  // Fallback amplo se o recorte específico de Cebraspe+Caveira com not_resolved veio quase vazio
+  let rawExtra = [];
+  if (rawCebraspe.length + rawCaveira.length < targetCount) {
+    rawExtra = await fetchCandidatesSafe({
+      subjectId: scope.subjectId,
+      subtopicIds: scope.subtopicIds,
+      examBoardIds: [],
+      difficultyIds: queryDifficultyIds,
+      numberAlternatives: [2, 4, 5],
+      status: '',
+      page: 1,
+      rowsPerPage: 35,
+    });
+  }
+
+  const dedupMap = new Map();
+  const pushRaw = (item) => {
+    if (!item || !item.id) return;
+    if (item.outdated) return;
+    const qIdUpper = `Q${item.id}`;
+    if (excludeQuestionSet.has(qIdUpper) || excludeQuestionSet.has(String(item.id))) return;
+    const sid = Number(item.subtopic?.id ?? item.subtopic_id);
+    if (sid && excludeSubtopicSet.has(sid)) return;
+    if (!dedupMap.has(item.id)) dedupMap.set(item.id, item);
+  };
+  rawCebraspe.forEach(pushRaw);
+  rawCaveira.forEach(pushRaw);
+  rawExtra.forEach(pushRaw);
+
+  const preScored = Array.from(dedupMap.values())
+    .map((raw) => {
+      const prelim = normalizeApiQuestion(raw, null);
+      if (!prelim) return null;
+      return {
+        raw,
+        prelimScore: scoreCuratedCandidate(prelim, {
+          subtopicWeights: scope.subtopicWeights,
+          beginnerMode,
+        }),
+        isCebraspe: Number(prelim.bancaId) === 5,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.prelimScore - a.prelimScore);
+
+  const cebraspeTop = preScored.filter((x) => x.isCebraspe).slice(0, 26);
+  const nonCebraspeTop = preScored.filter((x) => !x.isCebraspe).slice(0, 16);
+  const toInspectMap = new Map();
+  [...cebraspeTop, ...nonCebraspeTop].forEach((x) => toInspectMap.set(x.raw.id, x.raw));
+  const toInspect = Array.from(toInspectMap.values());
+
+  const enriched = (
+    await runWithConcurrency(toInspect, 6, async (raw) => {
+      const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
+      return normalizeApiQuestion(raw, stats);
+    })
+  ).filter(Boolean);
+
+  let batch = selectCuratedBatch(enriched, {
+    targetCount: desiredWithReserve,
+    minAccuracyPct,
+    beginnerMode,
+    subtopicWeights: scope.subtopicWeights,
+    excludeSubtopicIds: scope.excludeSubtopicIds,
+    excludeQuestionIds: payload.excludeQuestionIds || [],
+  });
+
+  // 2ª rodada complementar se ainda faltarem questões >85% para bater targetCount
+  if (beginnerMode && batch.meta.over85Count < targetCount && toInspect.length >= 18) {
+    const [p2Ceb, p2Cav] = await Promise.all([
+      fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: scope.subtopicIds,
+        examBoardIds: [5],
+        difficultyIds: queryDifficultyIds,
+        numberAlternatives: [2, 4, 5],
+        status: 'not_resolved',
+        page: 2,
+        rowsPerPage: 25,
+      }),
+      fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: scope.subtopicIds,
+        examBoardIds: [2, 12],
+        difficultyIds: queryDifficultyIds,
+        numberAlternatives: [2, 4, 5],
+        status: 'not_resolved',
+        page: 2,
+        rowsPerPage: 25,
+      }),
+    ]);
+
+    const extraInspect = [];
+    [...p2Ceb, ...p2Cav].forEach((raw) => {
+      if (!raw || !raw.id || dedupMap.has(raw.id)) return;
+      pushRaw(raw);
+      if (dedupMap.has(raw.id)) extraInspect.push(raw);
+    });
+
+    if (extraInspect.length > 0) {
+      const extraEnriched = (
+        await runWithConcurrency(extraInspect.slice(0, 20), 6, async (raw) => {
+          const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
+          return normalizeApiQuestion(raw, stats);
+        })
+      ).filter(Boolean);
+      batch = selectCuratedBatch([...enriched, ...extraEnriched], {
+        targetCount: desiredWithReserve,
+        minAccuracyPct,
+        beginnerMode,
+        subtopicWeights: scope.subtopicWeights,
+        excludeSubtopicIds: scope.excludeSubtopicIds,
+        excludeQuestionIds: payload.excludeQuestionIds || [],
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    scope: {
+      subjectId: scope.subjectId,
+      subjectName: scope.subjectName,
+      subtopicIds: scope.subtopicIds,
+      subtopicLabels: scope.subtopicLabels,
+      focusLabel: scope.focusLabel,
+      source: scope.source,
+      confidence: scope.confidence,
+    },
+    questions: batch.questions,
+    meta: {
+      ...batch.meta,
+      inspectedStatsCount: enriched.length,
+    },
+  };
+}
+
+async function handleFetchQuestionComment(payload = {}) {
+  const apiId = Number(payload.apiId);
+  if (!Number.isFinite(apiId)) {
+    return { ok: false, error: 'ID inválido.' };
+  }
+  const authHeader = await resolveCaveiraAuthHeader();
+  if (!authHeader) {
+    return { ok: false, code: 'CAVEIRA_AUTH_REQUIRED' };
+  }
+  try {
+    const json = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${apiId}/teacher-comment`, authHeader);
+    const rawComment = json?.comment || json?.data?.comment || '';
+    const clean = sanitizeCaveiraHtml(rawComment, { maxChars: 6000, maxImages: 4 });
+    const teacherName = String(json?.teacher?.name || json?.data?.teacher?.name || '').trim();
+    return {
+      ok: true,
+      commentText: clean.text,
+      commentImages: clean.images,
+      teacherName,
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Comentário indisponível.' };
+  }
+}

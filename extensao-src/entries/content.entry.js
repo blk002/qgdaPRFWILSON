@@ -93,12 +93,13 @@ import {
   scoreCaveiraCourseCandidate,
   scoreCaveiraModuleCandidate,
 } from '../content/courseNavHelper.js';
+import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 
 // QG DA PRF — Rastreador Tático de Questões do Projeto Caveira (Shadow DOM + Dexie + API Real)
 
 (function() {
   if (isExcludedCaveiraHost(window.location.hostname)) return;
-  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.7.0';
+  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.8.0';
   console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
 
   // Encerra eventual instância anterior do content script (quando a extensão é recarregada)
@@ -952,6 +953,35 @@ import {
           const ok = applyQuickTag(msg.payload.tag);
           sendResponse({ ok });
         }
+        if (msg && msg.type === 'GET_CAVEIRA_AUTH_FROM_TAB') {
+          const reqId = `auth_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          let finished = false;
+          const finish = (authHeader) => {
+            if (finished) return;
+            finished = true;
+            window.removeEventListener('message', onAuthMsg);
+            sendResponse({ ok: Boolean(authHeader), authHeader: authHeader || '' });
+          };
+          const onAuthMsg = (ev) => {
+            if (ev.source !== window || ev.origin !== window.location.origin) return;
+            const d = ev.data;
+            if (!d || d.source !== 'QG_CAVEIRA_API_SNIFFER' || d.nonce !== CHANNEL_NONCE) return;
+            if (d.type === 'CAVEIRA_AUTH_SYNC' && (!d.payload?.requestId || d.payload.requestId === reqId)) {
+              finish(d.payload?.authHeader || '');
+            }
+          };
+          window.addEventListener('message', onAuthMsg);
+          try {
+            window.postMessage({
+              source: 'QG_CAVEIRA_CONTENT',
+              nonce: CHANNEL_NONCE,
+              type: 'REQUEST_CAVEIRA_AUTH',
+              payload: { requestId: reqId },
+            }, window.location.origin);
+          } catch (_) {}
+          setTimeout(() => finish(''), 900);
+          return true;
+        }
       };
       chrome.runtime.onMessage.addListener(handleRuntimeMessageRef);
     } catch (_) {}
@@ -962,6 +992,16 @@ import {
     if (isDestroyed || event.source !== window || event.origin !== window.location.origin) return;
     const msg = event.data;
     if (!msg || msg.source !== 'QG_CAVEIRA_API_SNIFFER' || msg.nonce !== CHANNEL_NONCE) return;
+
+    if (msg.type === 'CAVEIRA_AUTH_SYNC' && msg.payload?.authHeader) {
+      try {
+        chrome.runtime?.sendMessage?.({
+          type: 'SAVE_CAVEIRA_AUTH_SESSION',
+          payload: { authHeader: msg.payload.authHeader },
+        }).catch(() => {});
+      } catch (_) {}
+      if (msg.payload?.requestId) return;
+    }
 
     if (msg.type === 'API_DIAGNOSTIC_SHAPE' && msg.payload) {
       appendDiagnosticShape(msg.payload);
@@ -7726,6 +7766,27 @@ import {
         };
         renderResolverAlternativesBox({ subject: null, alternatives: [], confidence: 'nenhuma', reason: lastFilterDiagnosticLog.reason }, activePracticeFilter);
         renderFilterBanner(`⚠️ Árvore indisponível — tente o modo antigo`);
+        return;
+      }
+
+      const curatedScope = resolveCuratedLessonScope({
+        subjectName: subject || inferredSubject,
+        topicName: fallbackTopic,
+        lessonNames: effectiveLessons,
+        subtopics: effectiveSubtopics,
+        rawIndexText: rawIndexText || '',
+        tree,
+        resolver,
+      });
+
+      if (curatedScope && curatedScope.source === 'curated_profile' && curatedScope.subjectId && curatedScope.subtopicIds?.length > 0) {
+        const displayLabel = curatedScope.focusLabel || curatedScope.subtopicLabels.slice(0, 3).join(' • ') || displayTarget;
+        lastResolverProposed = { subjectId: curatedScope.subjectId, ids: curatedScope.subtopicIds };
+        await navigateToCaveiraDeepLink(
+          curatedScope.subjectId,
+          curatedScope.subtopicIds,
+          `✅ Filtro aplicado (Curadoria QG): ${curatedScope.subjectName} • ${displayLabel}`
+        );
         return;
       }
 

@@ -672,8 +672,8 @@ export default function ClassCompletionModal({
               <Crosshair className="w-3.5 h-3.5 text-sky-500 shrink-0" />
               <span className="truncate">
                 {parsedSubtopics.length > 0
-                  ? `Questões (${parsedSubtopics.length} tópicos)`
-                  : 'Praticar no Caveira'}
+                  ? `Praticar no QG (${parsedSubtopics.length} tópicos)`
+                  : 'Praticar no QG (>85%)'}
               </span>
             </button>
           ) : (
@@ -721,8 +721,8 @@ export default function ClassCompletionModal({
                 <Target className="w-3.5 h-3.5" />
                 <span>
                   {activeMissionMatchesThisLesson
-                    ? `Continuar Fixação (${activeMissionCount}/${INITIAL_FIXATION_TARGET})`
-                    : `Iniciar Fixação (${INITIAL_FIXATION_TARGET}q · Muito fácil)`}
+                    ? `Continuar Fixação no QG (${activeMissionCount}/${INITIAL_FIXATION_TARGET})`
+                    : `Iniciar Fixação no QG (${INITIAL_FIXATION_TARGET}q · >85%)`}
                 </span>
               </button>
             ) : (

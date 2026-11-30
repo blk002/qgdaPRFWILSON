@@ -13,6 +13,133 @@ import {
   getMissionSyncSignature,
 } from '../lib/lessonMastery';
 
+export function getInstalledExtensionInfo() {
+  if (typeof document === 'undefined') {
+    return { installed: false, version: '' };
+  }
+  const installed = document.documentElement.getAttribute('data-qg-caveira-extension-installed') === 'true';
+  const version = document.documentElement.getAttribute('data-qg-caveira-extension-version') || '';
+  return { installed, version };
+}
+
+export function isExtensionVersionAtLeast(versionStr = '', minParts = [3, 8, 0]) {
+  const parts = String(versionStr || '')
+    .replace(/^v/i, '')
+    .split('.')
+    .map((n) => parseInt(n, 10));
+  if (parts.length === 0 || parts.some((n) => !Number.isFinite(n))) return false;
+  for (let i = 0; i < minParts.length; i += 1) {
+    const cur = parts[i] || 0;
+    const req = minParts[i] || 0;
+    if (cur > req) return true;
+    if (cur < req) return false;
+  }
+  return true;
+}
+
+export function requestCuratedFixationBatch(payload = {}, timeoutMs = 28000) {
+  return new Promise((resolve) => {
+    const { installed, version } = getInstalledExtensionInfo();
+    if (!installed) {
+      resolve({ ok: false, code: 'EXTENSION_NOT_INSTALLED', error: 'Extensão não detectada nesta aba.' });
+      return;
+    }
+    if (!isExtensionVersionAtLeast(version, [3, 8, 0])) {
+      resolve({
+        ok: false,
+        code: 'EXTENSION_UPDATE_REQUIRED',
+        version,
+        error: 'Atualize/recarregue a extensão QG da PRF para v3.8.0 em chrome://extensions.',
+      });
+      return;
+    }
+
+    const requestId = `curated_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let done = false;
+    let timerId = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      if (timerId) clearTimeout(timerId);
+    };
+
+    const onMsg = (ev) => {
+      if (!ev || ev.source !== window || ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (!data || data.source !== 'QG_CAVEIRA_EXTENSION' || data.type !== 'CURATED_FIXATION_BATCH_RESULT') return;
+      if (data.payload?.requestId !== requestId) return;
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve(data.payload || { ok: false, error: 'Resposta vazia da extensão.' });
+    };
+
+    window.addEventListener('message', onMsg);
+    timerId = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ ok: false, code: 'TIMEOUT', error: 'Tempo esgotado ao buscar questões do Caveira.' });
+    }, timeoutMs);
+
+    window.postMessage(
+      {
+        source: 'QG_WEB_APP',
+        type: 'FETCH_CURATED_FIXATION_BATCH',
+        payload: { ...payload, requestId },
+      },
+      window.location.origin
+    );
+  });
+}
+
+export function requestCaveiraQuestionComment(apiId, timeoutMs = 12000) {
+  return new Promise((resolve) => {
+    const { installed, version } = getInstalledExtensionInfo();
+    if (!installed || !isExtensionVersionAtLeast(version, [3, 8, 0]) || !apiId) {
+      resolve({ ok: false });
+      return;
+    }
+
+    const requestId = `comment_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let done = false;
+    let timerId = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      if (timerId) clearTimeout(timerId);
+    };
+
+    const onMsg = (ev) => {
+      if (!ev || ev.source !== window || ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (!data || data.source !== 'QG_CAVEIRA_EXTENSION' || data.type !== 'QUESTION_COMMENT_RESULT') return;
+      if (data.payload?.requestId !== requestId) return;
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve(data.payload || { ok: false });
+    };
+
+    window.addEventListener('message', onMsg);
+    timerId = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ ok: false });
+    }, timeoutMs);
+
+    window.postMessage(
+      {
+        source: 'QG_WEB_APP',
+        type: 'FETCH_QUESTION_COMMENT',
+        payload: { apiId, requestId },
+      },
+      window.location.origin
+    );
+  });
+}
+
 export function triggerCaveiraPractice(
   subjectName = '',
   lessonNames = [],

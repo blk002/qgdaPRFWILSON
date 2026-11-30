@@ -1,0 +1,408 @@
+// Motor de sanitização HTML (inclusive lixo do MS Word) e seleção curada de questões
+// Prioridade: foco CEBRASPE + acerto > 85% (aceitando Caveira Inéditas/Adaptadas para manter >85%)
+// Suporta 2, 4 ou 5 alternativas.
+
+const NAMED_HTML_ENTITIES = {
+  aacute: 'á', Aacute: 'Á', agrave: 'à', Agrave: 'À', acirc: 'â', Acirc: 'Â', atilde: 'ã', Atilde: 'Ã', auml: 'ä', Auml: 'Ä',
+  eacute: 'é', Eacute: 'É', egrave: 'è', Egrave: 'È', ecirc: 'ê', Ecirc: 'Ê', euml: 'ë', Euml: 'Ë',
+  iacute: 'í', Iacute: 'Í', igrave: 'ì', Igrave: 'Ì', icirc: 'î', Icirc: 'Î', iuml: 'ï', Iuml: 'Ï',
+  oacute: 'ó', Oacute: 'Ó', ograve: 'ò', Ograve: 'Ò', ocirc: 'ô', Ocirc: 'Ô', otilde: 'õ', Otilde: 'Õ', ouml: 'ö', Ouml: 'Ö',
+  uacute: 'ú', Uacute: 'Ú', ugrave: 'ù', Ugrave: 'Ù', ucirc: 'û', Ucirc: 'Û', uuml: 'ü', Uuml: 'Ü',
+  ccedil: 'ç', Ccedil: 'Ç', ntilde: 'ñ', Ntilde: 'Ñ',
+  nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'",
+  ordm: 'º', ordf: 'ª', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', laquo: '«', raquo: '»',
+  ndash: '–', mdash: '—', hellip: '…', bull: '•', middot: '·', sect: '§', para: '¶',
+  copy: '©', reg: '®', trade: '™', euro: '€', cent: '¢', pound: '£',
+  deg: '°', sup1: '¹', sup2: '²', sup3: '³', frac12: '½', frac14: '¼', frac34: '¾',
+  times: '×', divide: '÷', plusmn: '±', minus: '−', micro: 'µ',
+  rarr: '→', larr: '←', harr: '↔',
+};
+
+const SAFE_RASTER_DATA_IMAGE_RX = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+
+export function decodeBasicHtmlEntities(raw = '') {
+  if (!raw || typeof raw !== 'string') return '';
+  if (!raw.includes('&')) return raw;
+  let current = raw;
+  const entityRx = /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g;
+  for (let pass = 0; pass < 2; pass += 1) {
+    if (!current.includes('&')) break;
+    const next = current.replace(entityRx, (full) => {
+      const inner = full.slice(1, -1);
+      if (Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, inner)) {
+        return NAMED_HTML_ENTITIES[inner];
+      }
+      if (inner.startsWith('#x') || inner.startsWith('#X')) {
+        const cp = parseInt(inner.slice(2), 16);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+      }
+      if (inner.startsWith('#')) {
+        const cp = parseInt(inner.slice(1), 10);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+      }
+      return full;
+    });
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+function isSafeExtractedImageUrl(rawUrl = '') {
+  const trimmed = decodeBasicHtmlEntities(String(rawUrl || '')).trim();
+  if (!trimmed || /^javascript:/i.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
+    const compact = trimmed.replace(/\s+/g, '');
+    return compact.length <= 80000 ? compact : '';
+  }
+  return '';
+}
+
+export function sanitizeCaveiraHtml(rawHtml = '', { maxChars = 3500, maxImages = 4 } = {}) {
+  if (!rawHtml || typeof rawHtml !== 'string') {
+    return { text: '', images: [] };
+  }
+
+  // 1. Remove blocos de estilo/script/xml e comentários condicionais do MS Word antes de extrair texto
+  let cleaned = rawHtml
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<xml[\s\S]*?<\/xml>/gi, ' ')
+    .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+
+  // 2. Extrai imagens seguras (https ou base64 compacto <= 80KB)
+  const images = [];
+  const imgRx = /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi;
+  let m;
+  while ((m = imgRx.exec(cleaned)) !== null && images.length < maxImages) {
+    const rawSrc = m[1] || m[2] || m[3] || '';
+    const safeSrc = isSafeExtractedImageUrl(rawSrc);
+    if (safeSrc && !images.includes(safeSrc)) {
+      images.push(safeSrc);
+    }
+  }
+
+  // 3. Converte quebras semânticas e remove tags restantes
+  const withBreaks = cleaned
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, '\n')
+    .replace(/<li\b[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, ' ');
+
+  let text = decodeBasicHtmlEntities(withBreaks)
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (maxChars > 0 && text.length > maxChars) {
+    text = `${text.slice(0, Math.max(20, maxChars - 1)).trim()}…`;
+  }
+
+  return { text, images };
+}
+
+function cleanAlternativeOptionText(rawText = '', letter = '') {
+  const { text } = sanitizeCaveiraHtml(String(rawText || ''), { maxChars: 1200, maxImages: 0 });
+  if (!text) return '';
+  const safeLetter = letter && /^[A-E]$/i.test(String(letter).trim()) ? String(letter).trim() : '[A-E]';
+  const stripped = text.replace(new RegExp(`^\\(?\\s*${safeLetter}\\s*[\\).\\-–—:]\\s+`, 'i'), '').trim();
+  return stripped || text;
+}
+
+export function normalizeApiQuestion(raw = {}, stats = null) {
+  if (!raw || typeof raw !== 'object' || !raw.id) return null;
+  const apiId = Number(raw.id);
+  if (!Number.isFinite(apiId)) return null;
+
+  const contentClean = sanitizeCaveiraHtml(raw.content || raw.enunciado || '', { maxChars: 3500, maxImages: 4 });
+  const supportingClean = sanitizeCaveiraHtml(raw.supporting_content || raw.supportingContent || '', { maxChars: 3500, maxImages: 4 });
+
+  const rawAlts = Array.isArray(raw.alternatives) ? raw.alternatives : [];
+  const alternatives = rawAlts
+    .map((alt, idx) => {
+      const letter = String(alt?.answer || alt?.letter || String.fromCharCode(65 + idx)).trim().toUpperCase();
+      const text = cleanAlternativeOptionText(alt?.content || alt?.text || alt?.label || '', letter);
+      return letter && text ? { letter, text } : null;
+    })
+    .filter(Boolean);
+
+  const subtopicPath = Array.isArray(raw.subtopic_path)
+    ? raw.subtopic_path.map((n) => ({ id: Number(n?.id), name: String(n?.name || '').trim() })).filter((n) => Number.isFinite(n.id))
+    : [];
+  const subtopicId = Number(raw.subtopic?.id ?? raw.subtopic_id ?? subtopicPath[subtopicPath.length - 1]?.id);
+  const subtopicName = String(raw.subtopic?.name || subtopicPath[subtopicPath.length - 1]?.name || '').trim();
+
+  const bancaId = Number(raw.examining_board?.id ?? raw.examining_board_id);
+  const bancaName = String(raw.examining_board?.name || raw.examining_board || '').trim();
+  const difficultyId = Number(raw.difficulty?.id ?? (Array.isArray(raw.difficulty_ids) ? raw.difficulty_ids[0] : raw.difficulty_id)) || null;
+
+  const statsObj = stats?.stats || stats || null;
+  const correctCount = Number(statsObj?.correct);
+  const incorrectCount = Number(statsObj?.incorrect);
+  const hasCounts = Number.isFinite(correctCount) && Number.isFinite(incorrectCount) && (correctCount + incorrectCount) > 0;
+  const totalVotes = hasCounts ? correctCount + incorrectCount : 0;
+  const communityCorrectPct = hasCounts ? Number(((correctCount / totalVotes) * 100).toFixed(1)) : null;
+  const correctChoice = String(stats?.correct_answer || raw.correct_answer || '').trim().toUpperCase();
+
+  return {
+    apiId,
+    id: `Q${apiId}`,
+    content: contentClean.text,
+    contentImages: contentClean.images,
+    supportingContent: supportingClean.text,
+    supportingImages: supportingClean.images,
+    alternatives,
+    numAlternatives: alternatives.length || Number(raw.number_alternatives) || 0,
+    subjectId: Number(raw.subject?.id ?? raw.subject_id) || null,
+    subject: String(raw.subject?.name || raw.subject || '').trim(),
+    subtopicId: Number.isFinite(subtopicId) ? subtopicId : null,
+    subtopic: subtopicName,
+    subtopicPath,
+    bancaId: Number.isFinite(bancaId) ? bancaId : null,
+    banca: bancaName,
+    ano: raw.year ? String(raw.year) : '',
+    institution: String(raw.institution?.name || raw.institution || '').trim(),
+    occupation: String(raw.occupation?.name || raw.occupation || '').trim(),
+    difficultyId,
+    hasComment: Boolean(raw.has_comment),
+    outdated: Boolean(raw.outdated),
+    situation: String(raw.situation || '').trim(),
+    importance: Number(raw.importance) || 0,
+    correctCount: hasCounts ? correctCount : 0,
+    incorrectCount: hasCounts ? incorrectCount : 0,
+    totalVotes,
+    communityCorrectPct,
+    correctChoice,
+  };
+}
+
+function getSubtopicWeightForQuestion(q, subtopicWeights = {}) {
+  if (!subtopicWeights || typeof subtopicWeights !== 'object') return 1.0;
+  if (q.subtopicId && Number.isFinite(Number(subtopicWeights[q.subtopicId]))) {
+    return Number(subtopicWeights[q.subtopicId]);
+  }
+  if (Array.isArray(q.subtopicPath)) {
+    for (let i = q.subtopicPath.length - 1; i >= 0; i -= 1) {
+      const pid = q.subtopicPath[i]?.id;
+      if (pid && Number.isFinite(Number(subtopicWeights[pid]))) {
+        return Number(subtopicWeights[pid]);
+      }
+    }
+  }
+  return 1.0;
+}
+
+export function isCebraspeQuestion(q) {
+  return Number(q?.bancaId) === 5 || /\b(?:cebraspe|cespe)\b/i.test(String(q?.banca || ''));
+}
+
+export function isCaveiraCustomQuestion(q) {
+  const bid = Number(q?.bancaId);
+  return bid === 2 || bid === 12 || /\bcaveira\b/i.test(String(q?.banca || ''));
+}
+
+export function scoreCuratedCandidate(q, { subtopicWeights = {}, beginnerMode = true } = {}) {
+  if (!q) return -9999;
+  let score = 0;
+
+  // 1. Incidência / peso do subtópico
+  const weight = getSubtopicWeightForQuestion(q, subtopicWeights);
+  score += weight * 35;
+
+  // 2. Prioridade de banca: CEBRASPE real > Caveira Adaptada > Caveira Inédita > outras
+  if (isCebraspeQuestion(q)) {
+    score += 28;
+  } else if (Number(q.bancaId) === 12 || /adaptada/i.test(String(q.banca || ''))) {
+    score += 18;
+  } else if (Number(q.bancaId) === 2 || /inedita/i.test(String(q.banca || ''))) {
+    score += 14;
+  } else {
+    score += 4;
+  }
+
+  // 3. Formato: C/E ganha pequeno bônus (estilo PRF), múltipla escolha aceita com ótimo peso
+  if (q.numAlternatives === 2) {
+    score += 8;
+  } else if (q.numAlternatives === 4 || q.numAlternatives === 5) {
+    score += 5;
+  }
+
+  // 4. Comentário do professor ajuda muito o iniciante
+  if (q.hasComment) score += 10;
+
+  // 5. Atualidade
+  const yr = Number(q.ano) || 0;
+  if (yr >= 2022) score += 8;
+  else if (yr >= 2019) score += 5;
+  else if (yr >= 2015) score += 2;
+
+  // 6. Legibilidade para iniciante (evita textos quilométricos quando há opções diretas)
+  if (beginnerMode) {
+    const totalChars = (q.content?.length || 0) + (q.supportingContent?.length || 0);
+    if (totalChars <= 550) score += 10;
+    else if (totalChars <= 1300) score += 5;
+    else if (totalChars > 3200) score -= 20;
+    else if (totalChars > 2200) score -= 12;
+  }
+
+  // 7. Confiabilidade da amostra de votos + bônus suave acima de 85%
+  score += Math.min(8, Math.log10((q.totalVotes || 0) + 1) * 3);
+  if (typeof q.communityCorrectPct === 'number' && q.communityCorrectPct > 85) {
+    score += Math.min(8, (q.communityCorrectPct - 85) * 0.5);
+  }
+
+  return Number(score.toFixed(2));
+}
+
+function isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet) {
+  if (!q || !q.id) return false;
+  if (q.outdated) return false;
+  if (/\b(?:anulad[ao]|desatualizad[ao])\b/i.test(String(q.situation || ''))) return false;
+  if (!q.content || !Array.isArray(q.alternatives) || q.alternatives.length < 2) return false;
+  if (!q.correctChoice) return false;
+  if (excludeQuestionSet.has(String(q.id).toUpperCase()) || excludeQuestionSet.has(String(q.apiId))) return false;
+  if (q.subtopicId && excludeSubtopicSet.has(Number(q.subtopicId))) return false;
+  if (Array.isArray(q.subtopicPath) && q.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) {
+    return false;
+  }
+  return true;
+}
+
+function pickBalancedFromPool(sortedPool, needed, maxPerSubtopic) {
+  const picked = [];
+  const usedIds = new Set();
+  const subCount = new Map();
+
+  // 1ª passada respeitando teto por subtópico para equilibrar múltiplos tópicos da aula
+  for (const item of sortedPool) {
+    if (picked.length >= needed) break;
+    const sid = item.subtopicId || 'other';
+    const cur = subCount.get(sid) || 0;
+    if (cur >= maxPerSubtopic) continue;
+    picked.push(item);
+    usedIds.add(item.id);
+    subCount.set(sid, cur + 1);
+  }
+
+  // 2ª passada completa se ainda faltar
+  if (picked.length < needed) {
+    for (const item of sortedPool) {
+      if (picked.length >= needed) break;
+      if (usedIds.has(item.id)) continue;
+      picked.push(item);
+      usedIds.add(item.id);
+    }
+  }
+
+  return picked;
+}
+
+export function selectCuratedBatch(
+  candidates = [],
+  {
+    targetCount = 10,
+    minAccuracyPct = 85,
+    beginnerMode = true,
+    subtopicWeights = {},
+    excludeSubtopicIds = [],
+    excludeQuestionIds = [],
+  } = {}
+) {
+  const safeTarget = Math.max(1, Number(targetCount) || 10);
+  const excludeSubtopicSet = new Set((excludeSubtopicIds || []).map(Number).filter(Number.isFinite));
+  const excludeQuestionSet = new Set((excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
+
+  const valid = (Array.isArray(candidates) ? candidates : [])
+    .filter((q) => isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet))
+    .map((q) => ({
+      ...q,
+      curatedScore: scoreCuratedCandidate(q, { subtopicWeights, beginnerMode }),
+    }));
+
+  const uniqueSubtopicsCount = new Set(valid.map((q) => q.subtopicId).filter(Boolean)).size;
+  const maxPerSubtopic = uniqueSubtopicsCount >= 2 ? Math.max(2, Math.ceil((safeTarget * 0.65))) : safeTarget;
+
+  let selected = [];
+  let relaxedFallbackUsed = false;
+
+  if (beginnerMode) {
+    const tier1GoldCebraspe = valid
+      .filter((q) => typeof q.communityCorrectPct === 'number' && q.communityCorrectPct > minAccuracyPct && q.totalVotes >= 15 && isCebraspeQuestion(q))
+      .sort((a, b) => b.curatedScore - a.curatedScore);
+
+    const tier2SilverCaveira = valid
+      .filter((q) => typeof q.communityCorrectPct === 'number' && q.communityCorrectPct > minAccuracyPct && q.totalVotes >= 10 && isCaveiraCustomQuestion(q))
+      .sort((a, b) => b.curatedScore - a.curatedScore);
+
+    const tier3BronzeSample = valid
+      .filter((q) =>
+        typeof q.communityCorrectPct === 'number' &&
+        q.communityCorrectPct > minAccuracyPct &&
+        q.totalVotes >= 3 &&
+        !(q.totalVotes >= 15 && isCebraspeQuestion(q)) &&
+        !(q.totalVotes >= 10 && isCaveiraCustomQuestion(q))
+      )
+      .sort((a, b) => b.curatedScore - a.curatedScore);
+
+    const over85Pool = [...tier1GoldCebraspe, ...tier2SilverCaveira, ...tier3BronzeSample];
+    selected = pickBalancedFromPool(over85Pool, safeTarget, maxPerSubtopic).map((q) => ({
+      ...q,
+      selectionTier: isCebraspeQuestion(q) ? 'gold_cebraspe_85' : (isCaveiraCustomQuestion(q) ? 'silver_caveira_85' : 'bronze_85'),
+      belowTargetAccuracy: false,
+    }));
+
+    if (selected.length < safeTarget) {
+      const selectedIds = new Set(selected.map((q) => q.id));
+      const fallbackPool = valid
+        .filter((q) => !selectedIds.has(q.id))
+        .sort((a, b) => {
+          const pctA = typeof a.communityCorrectPct === 'number' ? a.communityCorrectPct : -1;
+          const pctB = typeof b.communityCorrectPct === 'number' ? b.communityCorrectPct : -1;
+          if (Math.abs(pctB - pctA) >= 2) return pctB - pctA;
+          return b.curatedScore - a.curatedScore;
+        });
+      const extra = fallbackPool.slice(0, safeTarget - selected.length).map((q) => ({
+        ...q,
+        selectionTier: 'fallback_below_85',
+        belowTargetAccuracy: !(typeof q.communityCorrectPct === 'number' && q.communityCorrectPct > minAccuracyPct),
+      }));
+      if (extra.some((q) => q.belowTargetAccuracy)) relaxedFallbackUsed = true;
+      selected = [...selected, ...extra];
+    }
+  } else {
+    const sorted = [...valid].sort((a, b) => b.curatedScore - a.curatedScore);
+    selected = pickBalancedFromPool(sorted, safeTarget, maxPerSubtopic).map((q) => ({
+      ...q,
+      selectionTier: isCebraspeQuestion(q) ? 'cebraspe_priority' : 'curated_standard',
+      belowTargetAccuracy: false,
+    }));
+  }
+
+  const over85Count = selected.filter((q) => typeof q.communityCorrectPct === 'number' && q.communityCorrectPct > minAccuracyPct).length;
+  const cebraspeCount = selected.filter((q) => isCebraspeQuestion(q)).length;
+  const caveiraCount = selected.filter((q) => isCaveiraCustomQuestion(q)).length;
+  const fallbackBelow85Count = selected.filter((q) => q.belowTargetAccuracy).length;
+  const multipleChoiceCount = selected.filter((q) => q.numAlternatives >= 4).length;
+  const trueFalseCount = selected.filter((q) => q.numAlternatives === 2).length;
+
+  return {
+    questions: selected,
+    meta: {
+      totalCandidates: Array.isArray(candidates) ? candidates.length : 0,
+      validCandidates: valid.length,
+      selectedCount: selected.length,
+      over85Count,
+      cebraspeCount,
+      caveiraCount,
+      fallbackBelow85Count,
+      multipleChoiceCount,
+      trueFalseCount,
+      minAccuracyPct,
+      relaxedFallbackUsed,
+    },
+  };
+}

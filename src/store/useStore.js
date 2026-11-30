@@ -4510,8 +4510,75 @@ export const useStore = create(
       },
 
       // --- MISSÕES ATIVAS DE FIXAÇÃO (10q) & REVISÕES PROGRESSIVAS (5q · 100%) ---
+      inQgPracticeModalOpen: false,
+      setInQgPracticeModalOpen: (open) => set({ inQgPracticeModalOpen: Boolean(open) }),
+
+      openActiveMissionInCaveira: () => {
+        const mission = get().activePracticeMission;
+        if (!mission) return;
+        const savedPrefs = get().caveiraQuestionPrefs;
+        const hasCustomQgPrefs = Boolean(savedPrefs && Number(savedPrefs.updatedAt) > 0);
+        const hasExt =
+          typeof document !== 'undefined' &&
+          document.documentElement.getAttribute('data-qg-caveira-extension-installed') === 'true';
+
+        set({ inQgPracticeModalOpen: false });
+
+        if (!hasExt) {
+          window.open('https://app.caveira.com/questions', '_blank', 'noopener');
+          return;
+        }
+
+        try {
+          window.postMessage(
+            {
+              source: 'QG_WEB_APP',
+              type: 'QG_PRF_SYNC_ACTIVE_MISSION',
+              payload: { mission: serializeMissionForBridge(mission) },
+            },
+            window.location.origin
+          );
+          window.postMessage(
+            {
+              source: 'QG_WEB_APP',
+              type: 'OPEN_CAVEIRA_PRACTICE',
+              payload: {
+                missionId: mission.id,
+                subject: mission.subjectName,
+                lessons: mission.lessonNames,
+                topic:
+                  mission.subtopics.length > 0
+                    ? mission.subtopics.slice(0, 3).join(' • ')
+                    : mission.lessonNames.join(' • ') || mission.topicName,
+                fallbackTopic: mission.topicName,
+                subtopics: mission.subtopics,
+                rawIndexText: mission.rawIndexText,
+                status: 'not_resolved',
+                difficultyIds: mission.activeDifficultyIds,
+                ...(hasCustomQgPrefs
+                  ? {
+                      examBoards: Array.isArray(savedPrefs.examBoards) ? savedPrefs.examBoards : [],
+                      numberAlternatives: Array.isArray(savedPrefs.numberAlternatives)
+                        ? savedPrefs.numberAlternatives
+                        : [],
+                    }
+                  : {}),
+              },
+            },
+            window.location.origin
+          );
+        } catch (err) {
+          console.warn('[QG_WEB_APP] Falha ao abrir Caveira para a missão:', err);
+        }
+      },
+
       startPracticeMission: (config = {}) => {
-        const type = config.type === 'progressive_review' ? 'progressive_review' : 'lesson_fixation';
+        const type =
+          config.type === 'progressive_review'
+            ? 'progressive_review'
+            : config.type === 'free_practice'
+              ? 'free_practice'
+              : 'lesson_fixation';
         const baseDiffId = Number(config.baseDifficultyId) || (type === 'lesson_fixation' ? INITIAL_FIXATION_DIFFICULTY_ID : FIRST_REVIEW_DIFFICULTY_ID);
         const initialDiffIds = sanitizeDifficultyIds(
           Array.isArray(config.difficultyIds) && config.difficultyIds.length > 0
@@ -4520,10 +4587,14 @@ export const useStore = create(
         );
         const targetCount = Math.max(
           1,
-          Number(config.targetCount) || (type === 'lesson_fixation' ? INITIAL_FIXATION_TARGET : PROGRESSIVE_REVIEW_TARGET)
+          Number(config.targetCount) || (type === 'progressive_review' ? PROGRESSIVE_REVIEW_TARGET : INITIAL_FIXATION_TARGET)
         );
         const missionId = config.id || `mission_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const now = Date.now();
+        const curatedBeginnerMode =
+          config.curatedBeginnerMode !== undefined
+            ? Boolean(config.curatedBeginnerMode)
+            : (type === 'lesson_fixation' || (type === 'free_practice' && initialDiffIds.includes(2)));
         const mission = {
           id: missionId,
           ownerUserId: get().user?.id || null,
@@ -4539,6 +4610,8 @@ export const useStore = create(
           baseDifficultyId: baseDiffId,
           activeDifficultyIds: initialDiffIds,
           targetCount,
+          curatedBeginnerMode,
+          minAccuracyPct: Number(config.minAccuracyPct) || 85,
           requirePerfectScore: type === 'progressive_review',
           answeredQuestionIds: [],
           hits: 0,
@@ -4550,11 +4623,13 @@ export const useStore = create(
           finishedSeries: Array.isArray(config.finishedSeries) ? config.finishedSeries : [],
         };
 
-        set({ activePracticeMission: mission });
-
-        const savedPrefs = get().caveiraQuestionPrefs;
-        const hasCustomQgPrefs = Boolean(savedPrefs && Number(savedPrefs.updatedAt) > 0);
         const hasExt = typeof document !== 'undefined' && document.documentElement.getAttribute('data-qg-caveira-extension-installed') === 'true';
+        const openInQg = config.mode !== 'external_caveira';
+
+        set({
+          activePracticeMission: mission,
+          inQgPracticeModalOpen: openInQg,
+        });
 
         if (hasExt) {
           try {
@@ -4569,44 +4644,16 @@ export const useStore = create(
           } catch (err) {
             console.warn('[QG_WEB_APP] Falha ao sincronizar missão ativa:', err);
           }
-          try {
-            window.postMessage(
-              {
-                source: 'QG_WEB_APP',
-                type: 'OPEN_CAVEIRA_PRACTICE',
-                payload: {
-                  missionId: mission.id,
-                  subject: mission.subjectName,
-                  lessons: mission.lessonNames,
-                  topic:
-                    mission.subtopics.length > 0
-                      ? mission.subtopics.slice(0, 3).join(' • ')
-                      : mission.lessonNames.join(' • ') || mission.topicName,
-                  fallbackTopic: mission.topicName,
-                  subtopics: mission.subtopics,
-                  rawIndexText: mission.rawIndexText,
-                  status: 'not_resolved',
-                  difficultyIds: mission.activeDifficultyIds,
-                  ...(hasCustomQgPrefs
-                    ? {
-                        examBoards: Array.isArray(savedPrefs.examBoards) ? savedPrefs.examBoards : [],
-                        numberAlternatives: Array.isArray(savedPrefs.numberAlternatives)
-                          ? savedPrefs.numberAlternatives
-                          : [],
-                      }
-                    : {}),
-                },
-              },
-              window.location.origin
-            );
-          } catch (err) {
-            console.warn('[QG_WEB_APP] Falha ao abrir Caveira para a missão:', err);
+          if (!openInQg) {
+            get().openActiveMissionInCaveira();
           }
           const diffLabel = formatDifficultyIdsLabel(mission.activeDifficultyIds);
-          toast.success(
-            `${type === 'lesson_fixation' ? 'Fixação iniciada' : 'Revisão iniciada'}: ${mission.targetCount} questões (${diffLabel})`
-          );
-        } else {
+          if (!openInQg) {
+            toast.success(
+              `${type === 'lesson_fixation' ? 'Fixação iniciada' : type === 'progressive_review' ? 'Revisão iniciada' : 'Prática iniciada'}: ${mission.targetCount} questões (${diffLabel})`
+            );
+          }
+        } else if (!openInQg) {
           window.open('https://app.caveira.com/questions', '_blank', 'noopener');
           toast.info('Extensão não detectada nesta aba. Missão salva no QG.');
         }
@@ -4953,6 +5000,10 @@ export const useStore = create(
           toast.success(
             `🎯 Fixação concluída (${hits}/${total})! Aula registrada e 1ª revisão (Fácil · 5q) agendada para ${initialInterval === 3 ? 'daqui a 3 dias' : 'amanhã'}.`
           );
+        } else if (mission.type === 'free_practice') {
+          get().addXP?.(30, `Prática concluída: ${mission.title}`);
+          get().setCoins?.((c) => c + 10);
+          toast.success(`Prática concluída (${hits}/${total} acertos)!`);
         } else if (mission.type === 'progressive_review') {
           const curProg = Array.isArray(get().progressiveReviews) ? [...get().progressiveReviews] : [];
           const rIdx = curProg.findIndex((r) => r?.id === mission.reviewId);
