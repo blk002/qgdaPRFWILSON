@@ -54,6 +54,8 @@ export default function InQgPracticeModal() {
 
   const loadedMissionIdRef = useRef('');
   const questionStartTsRef = useRef(0);
+  const seenSessionIdsRef = useRef(new Set());
+  const seenSessionTextsRef = useRef([]);
 
   const activeMissionId = activePracticeMission?.id || '';
   if (inQgPracticeModalOpen && activePracticeMission && activePracticeMission !== prevActiveMission) {
@@ -66,9 +68,22 @@ export default function InQgPracticeModal() {
     if (!missionObj) return;
     setLoading(true);
     setErrorState(null);
-    const excludeIds = [
+    if (resetSession) {
+      seenSessionIdsRef.current = new Set();
+      seenSessionTextsRef.current = [];
+    }
+    const excludeIds = Array.from(new Set([
       ...(Array.isArray(missionObj.answeredQuestionIds) ? missionObj.answeredQuestionIds : []),
       ...(Array.isArray(caveiraQuestions) ? caveiraQuestions.map((q) => q?.id).filter(Boolean) : []),
+      ...Array.from(seenSessionIdsRef.current),
+    ]));
+    const historyFingerprints = (Array.isArray(caveiraQuestions) ? caveiraQuestions : [])
+      .slice(0, 500)
+      .filter((q) => q && q.content)
+      .map((q) => ({ content: q.content, alternatives: q.alternatives || [] }));
+    const excludeFingerprints = [
+      ...seenSessionTextsRef.current,
+      ...historyFingerprints,
     ];
 
     const resp = await requestCuratedFixationBatch({
@@ -82,6 +97,7 @@ export default function InQgPracticeModal() {
       beginnerMode: missionObj.curatedBeginnerMode !== false,
       minAccuracyPct: Number(missionObj.minAccuracyPct) || 85,
       excludeQuestionIds: excludeIds,
+      excludeFingerprints,
       relaxAccuracy: relax,
     });
 
@@ -139,7 +155,14 @@ export default function InQgPracticeModal() {
   useEffect(() => {
     if (!currentQuestionId) return;
     questionStartTsRef.current = Date.now();
-  }, [currentQuestionId]);
+    seenSessionIdsRef.current.add(currentQuestionId);
+    if (currentQuestion?.content) {
+      seenSessionTextsRef.current.push({
+        content: currentQuestion.content,
+        alternatives: currentQuestion.alternatives || [],
+      });
+    }
+  }, [currentQuestionId, currentQuestion]);
 
   const targetCount = Math.max(1, Number(effectiveMission?.targetCount) || 10);
   const answeredValues = useMemo(() => Object.values(answeredMap), [answeredMap]);

@@ -5,6 +5,7 @@ import {
   sanitizeCaveiraHtml,
   normalizeApiQuestion,
   selectCuratedBatch,
+  deduplicateQuestionCandidates,
 } from '../content/curatedQuestionSelector.js';
 
 const require = createRequire(import.meta.url);
@@ -207,6 +208,99 @@ test('selectCuratedBatch prioriza CEBRASPE >85%, aceita Caveira >85% e múltipla
   assert.equal(res.meta.fallbackBelow85Count, 0);
   assert.equal(res.meta.multipleChoiceCount, 2);
   assert.equal(res.meta.trueFalseCount, 1);
+});
+
+test('deduplicateQuestionCandidates elimina cópias reais do Caveira (Q4387/Q77109, Q77110/Q8557, Q15907/Q98007)', () => {
+  const mkRealCtb = (id, content, pct = 92, votes = 1000, alts = null) =>
+    normalizeApiQuestion(
+      {
+        id,
+        content,
+        supporting_content: '',
+        alternatives: alts || [
+          { answer: 'C', content: 'Certo' },
+          { answer: 'E', content: 'Errado' },
+        ],
+        subject: { id: 8199, name: 'CTB' },
+        subtopic: { id: 8200, name: 'Disposições Preliminares' },
+        examining_board: { id: 5, name: 'CEBRASPE' },
+        year: 2020,
+        has_comment: 1,
+      },
+      {
+        stats: { correct: Math.round((pct / 100) * votes), incorrect: votes - Math.round((pct / 100) * votes) },
+        correct_answer: 'C',
+      }
+    );
+
+  const dupPool = [
+    mkRealCtb(
+      4387,
+      'Quanto às definições adotadas pela Lei n.º 9.503/1997, pelo Código de Trânsito Brasileiro (CTB), Julgue o item a seguir.\n\r\n\n\r\nA operação de carga e descarga feita por pessoas em via pública é considerada trânsito.',
+      91,
+      900
+    ),
+    mkRealCtb(77109, 'A operação de carga e descarga feita por pessoas em via pública é considerada trânsito.', 95, 1500),
+    mkRealCtb(77110, 'O conceito de trânsito estabelecido pelo CTB não engloba a utilização das vias por animais não conduzidos.', 94, 1400),
+    mkRealCtb(8557, 'O conceito de trânsito estabelecido pelo CTB não engloba a utilização das vias por animais não conduzidos.', 89, 800),
+    mkRealCtb(
+      15907,
+      'Considere que um motorista conduza o seu veículo por uma rodovia federal e sofra grave acidente: o seu carro capote por três vezes após passar por um buraco na pista causado pela má conservação e falta de sinalização. Nessa situação, a responsabilidade das entidades que compõem o Sistema Nacional de Trânsito (SNT) será objetiva.',
+      90,
+      1100
+    ),
+    mkRealCtb(
+      98007,
+      'Considere que um motorista conduza o seu veículo por uma rodovia federal e sofra grave acidente: o seu carro capote por três vezes após passar por um buraco na pista causado pela má conservação e falta de sinalização. Nessa situação, a responsabilidade das entidades que compõem o Sistema Nacional de Trânsito (SNT) será objetiva.',
+      88,
+      700
+    ),
+  ];
+
+  const batch = selectCuratedBatch(dupPool, {
+    targetCount: 10,
+    minAccuracyPct: 85,
+    beginnerMode: true,
+  });
+
+  assert.equal(batch.questions.length, 3, '6 cópias (3 pares) devem reduzir para 3 questões únicas');
+  assert.equal(batch.meta.dedupedCount, 3);
+
+  // Exclusão entre sessões por fingerprint mesmo com outro ID
+  const crossSession = selectCuratedBatch(
+    [dupPool[5]], // Q98007
+    {
+      targetCount: 5,
+      excludeQuestionIds: ['Q15907'],
+      excludeFingerprints: [{ content: dupPool[4].content, alternatives: dupPool[4].alternatives }],
+    }
+  );
+  assert.equal(crossSession.questions.length, 0, 'Q98007 deve ser bloqueada quando Q15907 já foi respondida');
+});
+
+test('deduplicateQuestionCandidates NÃO colapsa múltipla escolha com enunciado curto e alternativas diferentes', () => {
+  const mcA = {
+    id: 'Q1001',
+    content: 'Assinale a alternativa correta:',
+    alternatives: [
+      { letter: 'A', text: 'Crase facultativa antes de pronome possessivo.' },
+      { letter: 'B', text: 'Uso proibido diante de verbo.' },
+      { letter: 'C', text: 'Obrigatória antes de masculino.' },
+      { letter: 'D', text: 'Indevida em locuções adverbiais femininas.' },
+    ],
+  };
+  const mcB = {
+    id: 'Q1002',
+    content: 'Assinale a alternativa correta:',
+    alternatives: [
+      { letter: 'A', text: 'O sujeito é indeterminado na terceira pessoa do plural.' },
+      { letter: 'B', text: 'O verbo haver no sentido de existir é impessoal.' },
+      { letter: 'C', text: 'O predicado nominal exige verbo transitivo direto.' },
+      { letter: 'D', text: 'Aposto explicativo dispensa pontuação.' },
+    ],
+  };
+  const { unique } = deduplicateQuestionCandidates([mcA, mcB]);
+  assert.equal(unique.length, 2, 'Múltipla escolha diferentes não podem ser consideradas duplicatas');
 });
 
 console.log(`\n🎉 ${passed} suítes de curadoria passaram 100%!`);

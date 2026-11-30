@@ -29158,7 +29158,7 @@ ${suffix}`;
       }
     }
     const withBreaks = cleaned.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, "\n").replace(/<li\b[^>]*>/gi, "• ").replace(/<[^>]+>/g, " ");
-    let text = decodeBasicHtmlEntities(withBreaks).replace(/\u00a0/g, " ").replace(/[ \t]{2,}/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    let text = decodeBasicHtmlEntities(withBreaks).replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").replace(/[ \t]{2,}/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
     if (maxChars > 0 && text.length > maxChars) {
       text = `${text.slice(0, Math.max(20, maxChars - 1)).trim()}…`;
     }
@@ -29286,6 +29286,161 @@ ${suffix}`;
     }
     return Number(score.toFixed(2));
   }
+  var FINGERPRINT_STOPWORDS = /* @__PURE__ */ new Set([
+    "que",
+    "para",
+    "com",
+    "por",
+    "uma",
+    "uns",
+    "umas",
+    "dos",
+    "das",
+    "nos",
+    "nas",
+    "pelo",
+    "pela",
+    "pelos",
+    "pelas",
+    "sobre",
+    "entre",
+    "apos",
+    "ante",
+    "ate",
+    "como",
+    "mais",
+    "menos",
+    "muito",
+    "muita",
+    "sem",
+    "sob",
+    "nao",
+    "sim",
+    "seu",
+    "sua",
+    "seus",
+    "suas",
+    "esse",
+    "essa",
+    "este",
+    "esta",
+    "isso",
+    "isto",
+    "aquele",
+    "aquela",
+    "qual",
+    "quais",
+    "quem",
+    "onde",
+    "quando",
+    "porque",
+    "julgue",
+    "item",
+    "itens",
+    "seguir",
+    "subsequentes",
+    "subsecutivos",
+    "certo",
+    "errado",
+    "acerca",
+    "quanto",
+    "relacao",
+    "respeito",
+    "assinale",
+    "alternativa",
+    "correta"
+  ]);
+  function normalizeFingerprintText(raw = "") {
+    return String(raw || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\r\n?/g, "\n").toLowerCase();
+  }
+  function stripLeadingExamCommand(text = "") {
+    let s = normalizeFingerprintText(text).trim();
+    if (!s) return "";
+    const lines = s.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length >= 2) {
+      const first = lines[0];
+      const rest = lines.slice(1).join(" ");
+      if (rest.length >= 25 && /\b(?:julgue\s+(?:o|os)\s+it(?:em|ens)|assinale\s+a\s+alternativa|considerando\s+(?:o\s+disposto|as\s+disposicoes|que\s+disp[oõ]e))\b/i.test(first)) {
+        s = rest;
+      }
+    }
+    const inlineMatch = s.match(/^[\s\S]{10,220}?\bjulgue\s+(?:o|os)\s+it(?:em|ens)\s+(?:a\s+seguir|subsequentes?|subsecutivos?)\s*[:.\-–—]*\s*([\s\S]+)$/i);
+    if (inlineMatch && inlineMatch[1] && inlineMatch[1].trim().length >= 25) {
+      s = inlineMatch[1].trim();
+    }
+    return s;
+  }
+  function buildQuestionContentFingerprint(qOrText) {
+    const isObj = qOrText && typeof qOrText === "object";
+    const rawContent = isObj ? qOrText.content || "" : String(qOrText || "");
+    const alts = isObj && Array.isArray(qOrText.alternatives) ? qOrText.alternatives : [];
+    const stripped = stripLeadingExamCommand(rawContent);
+    let coreNorm = stripped.replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    if (coreNorm.length < 70 && alts.length >= 3) {
+      const altsNorm = alts.map((a) => normalizeFingerprintText(a?.text || a?.content || "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean).join(" | ");
+      if (altsNorm) {
+        coreNorm = `${coreNorm} || ${altsNorm}`.trim();
+      }
+    }
+    const tokenList = coreNorm.split(/\s+/).filter((t) => t.length >= 3 && !FINGERPRINT_STOPWORDS.has(t));
+    const tokenSet = new Set(tokenList);
+    return {
+      coreNorm,
+      tokenSet,
+      fingerprintKey: coreNorm.slice(0, 280)
+    };
+  }
+  function areQuestionsNearDuplicate(fpA, fpB) {
+    if (!fpA || !fpB || !fpA.coreNorm || !fpB.coreNorm) return false;
+    if (fpA.coreNorm === fpB.coreNorm) return true;
+    const minLen = Math.min(fpA.coreNorm.length, fpB.coreNorm.length);
+    const maxLen = Math.max(fpA.coreNorm.length, fpB.coreNorm.length);
+    if (minLen < 24) return false;
+    const shorter = fpA.coreNorm.length <= fpB.coreNorm.length ? fpA.coreNorm : fpB.coreNorm;
+    const longer = fpA.coreNorm.length <= fpB.coreNorm.length ? fpB.coreNorm : fpA.coreNorm;
+    if (minLen >= 40 && longer.includes(shorter)) {
+      return true;
+    }
+    if (fpA.tokenSet.size >= 6 && fpB.tokenSet.size >= 6) {
+      let intersection = 0;
+      const smallerSet = fpA.tokenSet.size <= fpB.tokenSet.size ? fpA.tokenSet : fpB.tokenSet;
+      const largerSet = fpA.tokenSet.size <= fpB.tokenSet.size ? fpB.tokenSet : fpA.tokenSet;
+      for (const tok of smallerSet) {
+        if (largerSet.has(tok)) intersection += 1;
+      }
+      const union = fpA.tokenSet.size + fpB.tokenSet.size - intersection;
+      const jaccard = union > 0 ? intersection / union : 0;
+      if (jaccard >= 0.8) return true;
+      const containment = smallerSet.size > 0 ? intersection / smallerSet.size : 0;
+      if (smallerSet.size >= 7 && containment >= 0.88 && minLen / maxLen >= 0.55) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function deduplicateQuestionCandidates(candidates = [], { excludeFingerprints = [] } = {}) {
+    const excludedFps = (Array.isArray(excludeFingerprints) ? excludeFingerprints : []).map((item) => buildQuestionContentFingerprint(item)).filter((fp) => fp.coreNorm.length >= 16);
+    const accepted = [];
+    const acceptedFps = [];
+    let removedCount = 0;
+    for (const cand of Array.isArray(candidates) ? candidates : []) {
+      if (!cand) continue;
+      const fp = buildQuestionContentFingerprint(cand);
+      const matchesExcluded = fp.coreNorm.length >= 16 && excludedFps.some((ex) => areQuestionsNearDuplicate(fp, ex));
+      if (matchesExcluded) {
+        removedCount += 1;
+        continue;
+      }
+      const matchesAccepted = fp.coreNorm.length >= 16 && acceptedFps.some((acc) => areQuestionsNearDuplicate(fp, acc));
+      if (matchesAccepted) {
+        removedCount += 1;
+        continue;
+      }
+      accepted.push(cand);
+      acceptedFps.push(fp);
+    }
+    return { unique: accepted, removedCount };
+  }
   function isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet) {
     if (!q || !q.id) return false;
     if (q.outdated) return false;
@@ -29328,7 +29483,8 @@ ${suffix}`;
     beginnerMode = true,
     subtopicWeights = {},
     excludeSubtopicIds = [],
-    excludeQuestionIds = []
+    excludeQuestionIds = [],
+    excludeFingerprints = []
   } = {}) {
     const safeTarget = Math.max(1, Number(targetCount) || 10);
     const excludeSubtopicSet = new Set((excludeSubtopicIds || []).map(Number).filter(Number.isFinite));
@@ -29341,27 +29497,35 @@ ${suffix}`;
     const maxPerSubtopic = uniqueSubtopicsCount >= 2 ? Math.max(2, Math.ceil(safeTarget * 0.65)) : safeTarget;
     let selected = [];
     let relaxedFallbackUsed = false;
+    let dedupedCount = 0;
     if (beginnerMode) {
       const tier1GoldCebraspe = valid.filter((q) => typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct && q.totalVotes >= 15 && isCebraspeQuestion(q)).sort((a, b) => b.curatedScore - a.curatedScore);
       const tier2SilverCaveira = valid.filter((q) => typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct && q.totalVotes >= 10 && isCaveiraCustomQuestion(q)).sort((a, b) => b.curatedScore - a.curatedScore);
       const tier3BronzeSample = valid.filter(
         (q) => typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct && q.totalVotes >= 3 && !(q.totalVotes >= 15 && isCebraspeQuestion(q)) && !(q.totalVotes >= 10 && isCaveiraCustomQuestion(q))
       ).sort((a, b) => b.curatedScore - a.curatedScore);
-      const over85Pool = [...tier1GoldCebraspe, ...tier2SilverCaveira, ...tier3BronzeSample];
-      selected = pickBalancedFromPool(over85Pool, safeTarget, maxPerSubtopic).map((q) => ({
+      const rawOver85Pool = [...tier1GoldCebraspe, ...tier2SilverCaveira, ...tier3BronzeSample];
+      const dedupOver85 = deduplicateQuestionCandidates(rawOver85Pool, { excludeFingerprints });
+      dedupedCount += dedupOver85.removedCount;
+      selected = pickBalancedFromPool(dedupOver85.unique, safeTarget, maxPerSubtopic).map((q) => ({
         ...q,
         selectionTier: isCebraspeQuestion(q) ? "gold_cebraspe_85" : isCaveiraCustomQuestion(q) ? "silver_caveira_85" : "bronze_85",
         belowTargetAccuracy: false
       }));
       if (selected.length < safeTarget) {
         const selectedIds = new Set(selected.map((q) => q.id));
-        const fallbackPool = valid.filter((q) => !selectedIds.has(q.id)).sort((a, b) => {
+        const rawOver85Ids = new Set(rawOver85Pool.map((q) => q.id));
+        const rawFallbackPool = valid.filter((q) => !selectedIds.has(q.id) && !rawOver85Ids.has(q.id)).sort((a, b) => {
           const pctA = typeof a.communityCorrectPct === "number" ? a.communityCorrectPct : -1;
           const pctB = typeof b.communityCorrectPct === "number" ? b.communityCorrectPct : -1;
           if (Math.abs(pctB - pctA) >= 2) return pctB - pctA;
           return b.curatedScore - a.curatedScore;
         });
-        const extra = fallbackPool.slice(0, safeTarget - selected.length).map((q) => ({
+        const dedupFallback = deduplicateQuestionCandidates(rawFallbackPool, {
+          excludeFingerprints: [...excludeFingerprints, ...selected]
+        });
+        dedupedCount += dedupFallback.removedCount;
+        const extra = dedupFallback.unique.slice(0, safeTarget - selected.length).map((q) => ({
           ...q,
           selectionTier: "fallback_below_85",
           belowTargetAccuracy: !(typeof q.communityCorrectPct === "number" && q.communityCorrectPct > minAccuracyPct)
@@ -29371,7 +29535,9 @@ ${suffix}`;
       }
     } else {
       const sorted = [...valid].sort((a, b) => b.curatedScore - a.curatedScore);
-      selected = pickBalancedFromPool(sorted, safeTarget, maxPerSubtopic).map((q) => ({
+      const dedupStd = deduplicateQuestionCandidates(sorted, { excludeFingerprints });
+      dedupedCount += dedupStd.removedCount;
+      selected = pickBalancedFromPool(dedupStd.unique, safeTarget, maxPerSubtopic).map((q) => ({
         ...q,
         selectionTier: isCebraspeQuestion(q) ? "cebraspe_priority" : "curated_standard",
         belowTargetAccuracy: false
@@ -29396,7 +29562,8 @@ ${suffix}`;
         multipleChoiceCount,
         trueFalseCount,
         minAccuracyPct,
-        relaxedFallbackUsed
+        relaxedFallbackUsed,
+        dedupedCount
       }
     };
   }
@@ -30412,6 +30579,7 @@ ${suffix}`;
     const relaxAccuracy = Boolean(payload.relaxAccuracy);
     const excludeSubtopicSet = new Set((scope.excludeSubtopicIds || []).map(Number));
     const excludeQuestionSet = new Set((payload.excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
+    const excludeFingerprints = Array.isArray(payload.excludeFingerprints) ? payload.excludeFingerprints : [];
     const baseDifficultyIds = Array.isArray(payload.difficultyIds) && payload.difficultyIds.length > 0 ? payload.difficultyIds.map(Number).filter(Number.isFinite) : beginnerMode ? [2] : [3];
     const queryDifficultyIds = relaxAccuracy && !baseDifficultyIds.includes(3) ? [...baseDifficultyIds, 3] : baseDifficultyIds;
     const fetchCandidatesSafe = async (queryOpts) => {
@@ -30522,6 +30690,9 @@ ${suffix}`;
       if (!prelim) return null;
       return {
         raw,
+        prelim,
+        content: prelim.content,
+        alternatives: prelim.alternatives,
         prelimScore: scoreCuratedCandidate(prelim, {
           subtopicWeights: scope.subtopicWeights,
           beginnerMode
@@ -30529,8 +30700,10 @@ ${suffix}`;
         isCebraspe: Number(prelim.bancaId) === 5
       };
     }).filter(Boolean).sort((a, b) => b.prelimScore - a.prelimScore);
-    const cebraspeTop = preScored.filter((x) => x.isCebraspe).slice(0, 26);
-    const nonCebraspeTop = preScored.filter((x) => !x.isCebraspe).slice(0, 16);
+    const preDedup = deduplicateQuestionCandidates(preScored, { excludeFingerprints });
+    const uniquePreScored = preDedup.unique;
+    const cebraspeTop = uniquePreScored.filter((x) => x.isCebraspe).slice(0, 26);
+    const nonCebraspeTop = uniquePreScored.filter((x) => !x.isCebraspe).slice(0, 16);
     const toInspectMap = /* @__PURE__ */ new Map();
     [...cebraspeTop, ...nonCebraspeTop].forEach((x) => toInspectMap.set(x.raw.id, x.raw));
     const toInspect = Array.from(toInspectMap.values());
@@ -30544,7 +30717,8 @@ ${suffix}`;
       beginnerMode,
       subtopicWeights: scope.subtopicWeights,
       excludeSubtopicIds: scope.excludeSubtopicIds,
-      excludeQuestionIds: payload.excludeQuestionIds || []
+      excludeQuestionIds: payload.excludeQuestionIds || [],
+      excludeFingerprints
     });
     if (beginnerMode && batch.meta.over85Count < targetCount && toInspect.length >= 18) {
       const [p2Ceb, p2Cav] = await Promise.all([
@@ -30586,7 +30760,8 @@ ${suffix}`;
           beginnerMode,
           subtopicWeights: scope.subtopicWeights,
           excludeSubtopicIds: scope.excludeSubtopicIds,
-          excludeQuestionIds: payload.excludeQuestionIds || []
+          excludeQuestionIds: payload.excludeQuestionIds || [],
+          excludeFingerprints
         });
       }
     }

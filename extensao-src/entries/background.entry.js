@@ -21,6 +21,7 @@ import {
   normalizeApiQuestion,
   scoreCuratedCandidate,
   selectCuratedBatch,
+  deduplicateQuestionCandidates,
 } from '../content/curatedQuestionSelector.js';
 
 try {
@@ -1094,6 +1095,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
   const relaxAccuracy = Boolean(payload.relaxAccuracy);
   const excludeSubtopicSet = new Set((scope.excludeSubtopicIds || []).map(Number));
   const excludeQuestionSet = new Set((payload.excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
+  const excludeFingerprints = Array.isArray(payload.excludeFingerprints) ? payload.excludeFingerprints : [];
 
   const baseDifficultyIds = Array.isArray(payload.difficultyIds) && payload.difficultyIds.length > 0
     ? payload.difficultyIds.map(Number).filter(Number.isFinite)
@@ -1216,6 +1218,9 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
       if (!prelim) return null;
       return {
         raw,
+        prelim,
+        content: prelim.content,
+        alternatives: prelim.alternatives,
         prelimScore: scoreCuratedCandidate(prelim, {
           subtopicWeights: scope.subtopicWeights,
           beginnerMode,
@@ -1226,8 +1231,11 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
     .filter(Boolean)
     .sort((a, b) => b.prelimScore - a.prelimScore);
 
-  const cebraspeTop = preScored.filter((x) => x.isCebraspe).slice(0, 26);
-  const nonCebraspeTop = preScored.filter((x) => !x.isCebraspe).slice(0, 16);
+  const preDedup = deduplicateQuestionCandidates(preScored, { excludeFingerprints });
+  const uniquePreScored = preDedup.unique;
+
+  const cebraspeTop = uniquePreScored.filter((x) => x.isCebraspe).slice(0, 26);
+  const nonCebraspeTop = uniquePreScored.filter((x) => !x.isCebraspe).slice(0, 16);
   const toInspectMap = new Map();
   [...cebraspeTop, ...nonCebraspeTop].forEach((x) => toInspectMap.set(x.raw.id, x.raw));
   const toInspect = Array.from(toInspectMap.values());
@@ -1246,6 +1254,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
     subtopicWeights: scope.subtopicWeights,
     excludeSubtopicIds: scope.excludeSubtopicIds,
     excludeQuestionIds: payload.excludeQuestionIds || [],
+    excludeFingerprints,
   });
 
   // 2ª rodada complementar se ainda faltarem questões >85% para bater targetCount
@@ -1294,6 +1303,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
         subtopicWeights: scope.subtopicWeights,
         excludeSubtopicIds: scope.excludeSubtopicIds,
         excludeQuestionIds: payload.excludeQuestionIds || [],
+        excludeFingerprints,
       });
     }
   }

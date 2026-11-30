@@ -129,7 +129,10 @@ const mergeAttempts = (prev = null, incoming = {}) => {
 
   if (Array.isArray(incoming.attempts) && incoming.attempts.length > 0) {
     incoming.attempts.forEach(pushUnique);
-  } else if (incoming.timestamp || incoming.userChoice !== undefined || incoming.hit !== undefined) {
+  } else if (
+    incoming.userChoice !== undefined && String(incoming.userChoice || '').trim() !== '' ||
+    (incoming.hit !== undefined && incoming.timestamp)
+  ) {
     const incomingTs = incoming.timestamp || incoming.updatedAt || new Date().toISOString();
     const incomingMs = new Date(incomingTs).getTime() || 0;
     const latest = list.length > 0 ? list[list.length - 1] : null;

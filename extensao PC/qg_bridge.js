@@ -262,7 +262,7 @@
     }
     document.documentElement.setAttribute("data-qg-caveira-extension-installed", "true");
     try {
-      const extVer = chrome.runtime?.getManifest?.()?.version || "3.8.0";
+      const extVer = chrome.runtime?.getManifest?.()?.version || "3.8.1";
       document.documentElement.setAttribute("data-qg-caveira-extension-version", extVer);
     } catch (_) {
     }
@@ -1219,13 +1219,15 @@
             chrome.storage.local.get([STORAGE_KEY, ACTIVE_USER_KEY, USER_BUCKETS_KEY], (res) => {
               if (chrome.runtime.lastError || isBridgeDestroyed) return;
               const list = Array.isArray(res?.[STORAGE_KEY]) ? res[STORAGE_KEY] : [];
+              const existing = list.find((q) => q && q.id === id) || null;
               const updatedList = list.map((q) => q && q.id === id ? { ...q, ...updates } : q);
               const activeUserId = res?.[ACTIVE_USER_KEY] || cachedActiveUserId;
-              if (chrome.runtime?.sendMessage) {
+              if (chrome.runtime?.sendMessage && (existing || updates.hit !== void 0)) {
                 chrome.runtime.sendMessage({
                   type: "DB_UPSERT_QUESTION",
                   payload: {
                     question: {
+                      ...existing || {},
                       id,
                       ...updates,
                       ...activeUserId ? { ownerUserId: activeUserId } : {}
