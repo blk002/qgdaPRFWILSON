@@ -30585,7 +30585,31 @@ ${suffix}`;
     }
     return "";
   }
-  async function caveiraApiGetJson(url, authHeader) {
+  var questionStatsCache = /* @__PURE__ */ new Map();
+  var STATS_CACHE_TTL_MS = 30 * 60 * 1e3;
+  var STATS_CACHE_MAX_SIZE = 600;
+  function sleepBg(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  function getCachedQuestionStats(qId) {
+    const entry = questionStatsCache.get(Number(qId));
+    if (!entry) return null;
+    if (Date.now() - entry.ts > STATS_CACHE_TTL_MS) {
+      questionStatsCache.delete(Number(qId));
+      return null;
+    }
+    return entry.data;
+  }
+  function setCachedQuestionStats(qId, data) {
+    const numId = Number(qId);
+    if (!Number.isFinite(numId) || !data) return;
+    if (questionStatsCache.size >= STATS_CACHE_MAX_SIZE) {
+      const oldestKey = questionStatsCache.keys().next().value;
+      if (oldestKey !== void 0) questionStatsCache.delete(oldestKey);
+    }
+    questionStatsCache.set(numId, { data, ts: Date.now() });
+  }
+  async function caveiraApiGetJson(url, authHeader, { retry429 = true } = {}) {
     const res = await fetch(url, {
       method: "GET",
       headers: {
@@ -30599,6 +30623,12 @@ ${suffix}`;
       const err = new Error("CAVEIRA_AUTH_REQUIRED");
       err.status = res.status;
       throw err;
+    }
+    if (res.status === 429 && retry429) {
+      const retryAfterSec = Number(res.headers?.get?.("Retry-After"));
+      const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? Math.min(2500, Math.max(600, retryAfterSec * 1e3)) : 900;
+      await sleepBg(waitMs);
+      return caveiraApiGetJson(url, authHeader, { retry429: false });
     }
     if (!res.ok) {
       const err = new Error(`HTTP_${res.status}`);
@@ -30641,23 +30671,58 @@ ${suffix}`;
     };
     return `${CAVEIRA_API_BASE}/question-database?filters=${encodeURIComponent(JSON.stringify(filters))}&descending=false&page=${page}&rowsPerPage=${rowsPerPage}&rowsNumber=0`;
   }
-  async function runWithConcurrency(items, concurrency, worker) {
-    const results = new Array(items.length);
+  async function inspectQuestionsStats(rawList = [], authHeader = "", treeSubject = null, { concurrency = 3, delayMs = 90, minAccuracyPct = 85, stopAfterOver85 = 0 } = {}) {
+    const items = Array.isArray(rawList) ? rawList : [];
+    if (items.length === 0) return [];
+    const results = new Array(items.length).fill(null);
     let cursor = 0;
-    async function runner() {
-      while (cursor < items.length) {
+    let over85Count = 0;
+    let consecutive429 = 0;
+    let aborted = false;
+    async function worker() {
+      while (!aborted && cursor < items.length) {
         const idx = cursor;
         cursor += 1;
-        try {
-          results[idx] = await worker(items[idx], idx);
-        } catch (_) {
-          results[idx] = null;
+        const raw = items[idx];
+        if (!raw || !raw.id) continue;
+        let stats = getCachedQuestionStats(raw.id);
+        let hitNetwork = false;
+        if (!stats) {
+          hitNetwork = true;
+          try {
+            stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
+            if (stats) {
+              setCachedQuestionStats(raw.id, stats);
+              consecutive429 = 0;
+            }
+          } catch (err) {
+            if (err?.status === 429) {
+              consecutive429 += 1;
+              if (consecutive429 >= 2) aborted = true;
+            }
+            stats = null;
+          }
+        }
+        if (stats) {
+          const norm = normalizeApiQuestion(raw, stats, { treeSubject });
+          if (norm) {
+            results[idx] = norm;
+            if (typeof norm.communityCorrectPct === "number" && norm.communityCorrectPct > minAccuracyPct) {
+              over85Count += 1;
+              if (stopAfterOver85 > 0 && over85Count >= stopAfterOver85) {
+                aborted = true;
+              }
+            }
+          }
+        }
+        if (hitNetwork && !aborted && delayMs > 0) {
+          await sleepBg(delayMs);
         }
       }
     }
-    const count = Math.min(Math.max(1, concurrency), items.length);
-    await Promise.all(Array.from({ length: count }, () => runner()));
-    return results;
+    const workersCount = Math.min(Math.max(1, concurrency), items.length);
+    await Promise.all(Array.from({ length: workersCount }, () => worker()));
+    return results.filter(Boolean);
   }
   async function handleFetchCuratedFixationBatch(payload = {}) {
     let authHeader = await resolveCaveiraAuthHeader();
@@ -30820,15 +30885,17 @@ ${suffix}`;
     }).filter(Boolean).sort((a, b) => b.prelimScore - a.prelimScore);
     const preDedup = deduplicateQuestionCandidates(preScored, { excludeFingerprints });
     const uniquePreScored = preDedup.unique;
-    const cebraspeTop = uniquePreScored.filter((x) => x.isCebraspe).slice(0, 26);
-    const nonCebraspeTop = uniquePreScored.filter((x) => !x.isCebraspe).slice(0, 16);
+    const cebraspeTop = uniquePreScored.filter((x) => x.isCebraspe).slice(0, 18);
+    const nonCebraspeTop = uniquePreScored.filter((x) => !x.isCebraspe).slice(0, 10);
     const toInspectMap = /* @__PURE__ */ new Map();
     [...cebraspeTop, ...nonCebraspeTop].forEach((x) => toInspectMap.set(x.raw.id, x.raw));
     const toInspect = Array.from(toInspectMap.values());
-    const enriched = (await runWithConcurrency(toInspect, 6, async (raw) => {
-      const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
-      return normalizeApiQuestion(raw, stats, { treeSubject });
-    })).filter(Boolean);
+    const enriched = await inspectQuestionsStats(toInspect, authHeader, treeSubject, {
+      concurrency: 3,
+      delayMs: 90,
+      minAccuracyPct,
+      stopAfterOver85: beginnerMode ? desiredWithReserve : 0
+    });
     let totalInspectedCount = enriched.length;
     let allEnriched = [...enriched];
     let batch = selectCuratedBatch(allEnriched, {
@@ -30875,10 +30942,12 @@ ${suffix}`;
         extraInspect.push(raw);
       });
       if (extraInspect.length > 0) {
-        const extraEnriched = (await runWithConcurrency(extraInspect.slice(0, 20), 6, async (raw) => {
-          const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
-          return normalizeApiQuestion(raw, stats, { treeSubject });
-        })).filter(Boolean);
+        const extraEnriched = await inspectQuestionsStats(extraInspect.slice(0, 12), authHeader, treeSubject, {
+          concurrency: 3,
+          delayMs: 110,
+          minAccuracyPct,
+          stopAfterOver85: Math.max(2, targetCount - batch.meta.over85Count + 2)
+        });
         totalInspectedCount += extraEnriched.length;
         allEnriched = [...allEnriched, ...extraEnriched];
         batch = selectCuratedBatch(allEnriched, {
@@ -30936,10 +31005,17 @@ ${suffix}`;
         { excludeFingerprints: [...excludeFingerprints, ...allEnriched] }
       );
       if (easyDedup.unique.length > 0) {
-        const easyEnriched = (await runWithConcurrency(easyDedup.unique.slice(0, 15).map((x) => x.raw), 6, async (raw) => {
-          const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
-          return normalizeApiQuestion(raw, stats, { treeSubject });
-        })).filter(Boolean);
+        const easyEnriched = await inspectQuestionsStats(
+          easyDedup.unique.slice(0, 12).map((x) => x.raw),
+          authHeader,
+          treeSubject,
+          {
+            concurrency: 3,
+            delayMs: 110,
+            minAccuracyPct,
+            stopAfterOver85: Math.max(2, targetCount - batch.meta.over85Count + 2)
+          }
+        );
         totalInspectedCount += easyEnriched.length;
         allEnriched = [...allEnriched, ...easyEnriched];
         batch = selectCuratedBatch(allEnriched, {
