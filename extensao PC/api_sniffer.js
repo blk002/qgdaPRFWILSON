@@ -644,7 +644,11 @@
       const modIdFromUrl = modIdMatch?.[1] || "";
       const multiModulesCandidate = isSimuladoOrTeamUrl ? null : root.modules || root.course_modules || root.course?.modules || root.disciplines || root.subjects || root.sections || (Array.isArray(root) && root[0] && (root[0].videos || root[0].course_videos || root[0].lessons || root[0].contents || root[0].items || root[0].topics || root[0].submodules || root[0].course_module_videos || /\/courses\/\d+\/modules/i.test(urlStr) && root[0].id && (root[0].name || root[0].title)) ? root : null);
       const singleVideoList = isSimuladoOrTeamUrl ? null : root.videos || root.course_videos || (root.course_video && typeof root.course_video === "object" ? [root.course_video] : null) || root.lessons || root.contents || root.course_module_videos || (Array.isArray(root) && root[0] && (root[0].course_video_id !== void 0 || root[0].video_id !== void 0 || root[0].vimeo_id !== void 0 || root[0].bunny_id !== void 0 || root[0].embed_url !== void 0 || root[0].duration_seconds !== void 0) ? root : null);
-      const modulesArr = Array.isArray(multiModulesCandidate) && multiModulesCandidate.length > 0 ? multiModulesCandidate : !isSimuladoOrTeamUrl && !Array.isArray(root) && Array.isArray(root.submodules) && root.submodules.length > 0 ? [{
+      const modulesArr = Array.isArray(multiModulesCandidate) && multiModulesCandidate.length > 0 ? multiModulesCandidate : !isSimuladoOrTeamUrl && !Array.isArray(root) && root.playlist && Array.isArray(root.playlist.submodules) && root.playlist.submodules.length > 0 ? [{
+        id: root.playlist.id || modIdFromUrl || "0",
+        name: root.playlist.name || root.playlist.title || document.querySelector("h1, h2, .text-h6")?.textContent?.trim() || "Módulo Atual",
+        submodules: root.playlist.submodules
+      }] : !isSimuladoOrTeamUrl && !Array.isArray(root) && Array.isArray(root.submodules) && root.submodules.length > 0 ? [{
         id: root.id || modIdFromUrl || "0",
         name: root.name || root.title || document.querySelector("h1, h2, .text-h6")?.textContent?.trim() || "Módulo Atual",
         submodules: root.submodules
@@ -657,7 +661,7 @@
         const courseId = String(
           (!Array.isArray(root) ? root.course_id || root.course?.id || (Array.isArray(root.modules) || Array.isArray(root.course_modules) ? root.id : "") : "") || courseIdMatch?.[1] || ""
         );
-        const isSingleModulePayload = Boolean(!Array.isArray(multiModulesCandidate) || Array.isArray(root));
+        const isSingleModulePayload = Boolean(!Array.isArray(multiModulesCandidate) && !root?.playlist || Array.isArray(root));
         const courseName = isSingleModulePayload ? String((!Array.isArray(root) ? root.course?.name || root.course?.title : "") || "").trim() : String((!Array.isArray(root) ? root.course?.name || root.course?.title || root.name || root.title : "") || "").trim();
         const currentUrlVideoId = (() => {
           try {
@@ -710,7 +714,7 @@
             }
             return "";
           };
-          const isModuleVideosEndpoint = /\/courses\/\d+\/modules\/\d+\/videos\b/i.test(urlStr);
+          const isModuleVideosEndpoint = /\/courses\/\d+\/modules\/\d+\/(?:videos|playlist)\b/i.test(urlStr);
           const rawLessons = [];
           const seenVids = /* @__PURE__ */ new Set();
           const pushLesson = (v) => {

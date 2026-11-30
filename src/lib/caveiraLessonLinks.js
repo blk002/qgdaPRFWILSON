@@ -3,6 +3,37 @@ import { getSafeExternalUrl } from './safeUrl.js';
 export const DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID = '197';
 export const DEFAULT_PORTUGUES_CAVEIRA_URL = 'https://app.caveira.com/courses/197';
 export const DEFAULT_PORTUGUES_CAVEIRA_COURSE_NAME = 'Português do Zero';
+export const LEGACY_PORTUGUES_INICIANTES_COURSE_IDS = new Set(['93']);
+
+export function isLegacyPortuguesIniciantesCourse({ courseId = '', url = '', courseName = '' } = {}) {
+  const cid = String(extractCourseIdFromUrl(url) || courseId || '').trim();
+  if (cid === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID) return false;
+  if (cid && LEGACY_PORTUGUES_INICIANTES_COURSE_IDS.has(cid)) return true;
+  const cNameNorm = normalizeLessonTitleKey(courseName);
+  return Boolean(cNameNorm && /portugues\s+do\s+zero\s+para\s+iniciantes/.test(cNameNorm));
+}
+
+export function sanitizeCaveiraCourseIndexMapForPortugues(indexMap) {
+  if (!indexMap || typeof indexMap !== 'object') return indexMap;
+  let changed = false;
+  const next = {};
+  for (const [k, entry] of Object.entries(indexMap)) {
+    if (
+      entry &&
+      typeof entry === 'object' &&
+      isLegacyPortuguesIniciantesCourse({
+        courseId: entry.courseId,
+        url: entry.url,
+        courseName: entry.courseName,
+      })
+    ) {
+      changed = true;
+      continue;
+    }
+    next[k] = entry;
+  }
+  return changed ? next : indexMap;
+}
 
 export function extractCourseIdFromUrl(url) {
   const match = String(url || '').match(/\/courses\/(\d+)/i);
@@ -215,8 +246,8 @@ export function resolveCaveiraLessonHref({
   subject = null,
   caveiraCourseIndexMap = {},
 } = {}) {
-  const topicCourseId = String(topic?.caveiraCourseId || extractCourseIdFromUrl(topic?.caveiraModuleUrl) || '');
-  const subjectCourseId = String(subject?.caveiraCourseId || extractCourseIdFromUrl(subject?.caveiraModuleUrl) || '');
+  const topicCourseId = String(extractCourseIdFromUrl(topic?.caveiraModuleUrl) || topic?.caveiraCourseId || '');
+  const subjectCourseId = String(extractCourseIdFromUrl(subject?.caveiraModuleUrl) || subject?.caveiraCourseId || '');
   const isPortuguesRootSubject = Boolean(
     inferSubjectFamilyKey(subject?.name || '') === 'portugues' &&
     subjectCourseId === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID
@@ -265,8 +296,19 @@ export function resolveCaveiraLessonHref({
       const titleScore = scoreLessonTitleMatch(lessonName, entryTitle);
       if (titleScore < 80) return;
 
-      const entryCourseId = String(entry.courseId || extractCourseIdFromUrl(entry.url) || '');
+      const entryCourseId = String(extractCourseIdFromUrl(entry.url) || entry.courseId || '');
       if (boundCourseId && entryCourseId && entryCourseId !== boundCourseId) return;
+
+      if (
+        subFamily === 'portugues' &&
+        isLegacyPortuguesIniciantesCourse({
+          courseId: entryCourseId,
+          url: entry.url,
+          courseName: entry.courseName,
+        })
+      ) {
+        return;
+      }
 
       const entryIsGenericModuleLink = Boolean(
         extractModuleIdFromUrl(entry.url) && !extractVideoIdFromUrl(entry.url)
@@ -360,11 +402,24 @@ export function normalizePortuguesCaveiraBinding(subjects) {
       continue;
     }
     const family = inferSubjectFamilyKey(sub.name || '');
-    const subCid = String(sub.caveiraCourseId || extractCourseIdFromUrl(sub.caveiraModuleUrl) || '');
-    const isPortuguesRootEligible = family === 'portugues' && (!subCid || subCid === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID);
+    const urlCid = extractCourseIdFromUrl(sub.caveiraModuleUrl);
+    const subCid = String(urlCid || sub.caveiraCourseId || '');
+    const isLegacyPortuguesSub = isLegacyPortuguesIniciantesCourse({
+      courseId: subCid,
+      url: sub.caveiraModuleUrl,
+      courseName: sub.caveiraCourseName,
+    });
+    const isPortuguesRootEligible =
+      family === 'portugues' &&
+      (!subCid || subCid === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID || isLegacyPortuguesSub);
 
     if (!isPortuguesRootEligible) {
-      nextSubjects[subId] = sub;
+      if (urlCid && sub.caveiraCourseId !== urlCid) {
+        changed = true;
+        nextSubjects[subId] = { ...sub, caveiraCourseId: urlCid };
+      } else {
+        nextSubjects[subId] = sub;
+      }
       continue;
     }
 
@@ -377,11 +432,17 @@ export function normalizePortuguesCaveiraBinding(subjects) {
     const nextTopics = Array.isArray(sub.topics)
       ? sub.topics.map((t) => {
           if (!t || typeof t !== 'object') return t;
-          const tCid = String(t.caveiraCourseId || extractCourseIdFromUrl(t.caveiraModuleUrl) || '');
+          const tCid = String(extractCourseIdFromUrl(t.caveiraModuleUrl) || t.caveiraCourseId || '');
+          const tIsLegacyPortugues = isLegacyPortuguesIniciantesCourse({
+            courseId: tCid,
+            url: t.caveiraModuleUrl,
+            courseName: t.caveiraCourseName,
+          });
           const tHasStaleModuleUrl = Boolean(
-            t.caveiraModuleUrl &&
-            tCid === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID &&
-            extractModuleIdFromUrl(t.caveiraModuleUrl)
+            tIsLegacyPortugues ||
+            (t.caveiraModuleUrl &&
+              tCid === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID &&
+              extractModuleIdFromUrl(t.caveiraModuleUrl))
           );
 
           let lessonsChanged = false;
@@ -389,18 +450,27 @@ export function normalizePortuguesCaveiraBinding(subjects) {
             ? t.lessons.map((l) => {
                 if (!l || typeof l !== 'object') return l;
                 const lUrl = String(l.caveiraUrl || l.url || '').trim();
-                const lCid = extractCourseIdFromUrl(lUrl);
+                const lCid = String(extractCourseIdFromUrl(lUrl) || l.caveiraCourseId || '');
+                const lIsLegacyPortugues = isLegacyPortuguesIniciantesCourse({
+                  courseId: lCid,
+                  url: lUrl,
+                  courseName: l.caveiraCourseName,
+                });
                 const isGeneric197ModuleLink = Boolean(
                   lUrl &&
                   lCid === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID &&
                   extractModuleIdFromUrl(lUrl) &&
                   !extractVideoIdFromUrl(lUrl)
                 );
-                if (!isGeneric197ModuleLink) return l;
+                if (!isGeneric197ModuleLink && !lIsLegacyPortugues) return l;
                 lessonsChanged = true;
                 const nextL = { ...l };
                 delete nextL.caveiraUrl;
                 delete nextL.url;
+                if (lIsLegacyPortugues) {
+                  delete nextL.caveiraCourseId;
+                  delete nextL.caveiraCourseName;
+                }
                 return nextL;
               })
             : t.lessons;

@@ -637,6 +637,12 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
 
     const modulesArr = (Array.isArray(multiModulesCandidate) && multiModulesCandidate.length > 0)
       ? multiModulesCandidate
+      : (!isSimuladoOrTeamUrl && !Array.isArray(root) && root.playlist && Array.isArray(root.playlist.submodules) && root.playlist.submodules.length > 0)
+      ? [{
+          id: root.playlist.id || modIdFromUrl || '0',
+          name: root.playlist.name || root.playlist.title || document.querySelector('h1, h2, .text-h6')?.textContent?.trim() || 'Módulo Atual',
+          submodules: root.playlist.submodules,
+        }]
       : (!isSimuladoOrTeamUrl && !Array.isArray(root) && Array.isArray(root.submodules) && root.submodules.length > 0)
       ? [{
           id: root.id || modIdFromUrl || '0',
@@ -657,7 +663,7 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
         courseIdMatch?.[1] ||
         ''
       );
-      const isSingleModulePayload = Boolean(!Array.isArray(multiModulesCandidate) || Array.isArray(root));
+      const isSingleModulePayload = Boolean((!Array.isArray(multiModulesCandidate) && !root?.playlist) || Array.isArray(root));
       const courseName = isSingleModulePayload
         ? String((!Array.isArray(root) ? (root.course?.name || root.course?.title) : '') || '').trim()
         : String((!Array.isArray(root) ? (root.course?.name || root.course?.title || root.name || root.title) : '') || '').trim();
@@ -718,7 +724,7 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
           return '';
         };
 
-        const isModuleVideosEndpoint = /\/courses\/\d+\/modules\/\d+\/videos\b/i.test(urlStr);
+        const isModuleVideosEndpoint = /\/courses\/\d+\/modules\/\d+\/(?:videos|playlist)\b/i.test(urlStr);
         const rawLessons = [];
         const seenVids = new Set();
         const pushLesson = (v) => {

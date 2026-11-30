@@ -2900,7 +2900,7 @@ ${EXTRA_SHADOW_CSS}`;
   // extensao-src/entries/content.entry.js
   (function() {
     if (isExcludedCaveiraHost(window.location.hostname)) return;
-    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.6.9";
+    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.7.0";
     console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
     try {
       window.dispatchEvent(new CustomEvent("qg-caveira-teardown"));
@@ -4890,7 +4890,15 @@ ${EXTRA_SHADOW_CSS}`;
                   const entryTitle = entry.lessonTitle || entry.title || "";
                   const sc = scoreCaveiraLessonCandidate(entryTitle, targetLesson);
                   if (sc < 85) return;
+                  const entryCid = String(entry.courseId || (String(entry.url).match(/\/courses\/(\d+)/i)?.[1] || ""));
                   const entryCName = normalizeCourseIndexKey(`${entry.courseName || ""} ${entry.moduleName || ""}`);
+                  const targetCourseNorm = normalizeCourseIndexKey(targetCourse || "");
+                  const wantsPortuguesDoZeroRoot = Boolean(
+                    targetCourseNorm && targetCourseNorm.includes("portugues do zero") && !targetCourseNorm.includes("iniciante") && !/\bparte\b/.test(targetCourseNorm)
+                  );
+                  if (wantsPortuguesDoZeroRoot && entryCid !== "197" && (entryCid === "93" || /portugues\s+do\s+zero\s+para\s+iniciantes/.test(entryCName))) {
+                    return;
+                  }
                   const entryIsStandalone = /\b(?:iniciante|isolad|nivelamento)\b/.test(entryCName);
                   if (queryIsStandalone !== entryIsStandalone && (targetCourse || queryIsStandalone)) return;
                   if (sc > bestCachedScore) {

@@ -5,7 +5,15 @@ import { PATENTES, MEDALHAS } from '../hooks/useGamification';
 import { PET_FOODS, PET_LEVELS } from '../data/petConstants';
 import { parseDurationToSeconds, calculateLessonsForGoal } from '../lib/durationHelpers';
 import { normalizeCourseLookupKey } from '../lib/courseIndexParser';
-import { extractCourseIdFromUrl, extractModuleIdFromUrl, extractVideoIdFromUrl, normalizePortuguesCaveiraBinding, scoreLessonTitleMatch } from '../lib/caveiraLessonLinks';
+import {
+  extractCourseIdFromUrl,
+  extractModuleIdFromUrl,
+  extractVideoIdFromUrl,
+  isLegacyPortuguesIniciantesCourse,
+  normalizePortuguesCaveiraBinding,
+  sanitizeCaveiraCourseIndexMapForPortugues,
+  scoreLessonTitleMatch,
+} from '../lib/caveiraLessonLinks';
 import { applySubjectDaysToSchedule } from '../lib/calendarBulkOps';
 import { normalizeErrorReason, getErrorCauseMeta } from '../lib/errorAutopsy';
 import { decodeHtmlEntities, hasHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
@@ -361,6 +369,9 @@ const normalizeHydratedState = (raw, currentCaveira = []) => {
   // Normaliza vínculo de Português para Português do Zero (curso 197 raiz)
   if (cleanData.subjects && typeof cleanData.subjects === 'object') {
     cleanData.subjects = normalizePortuguesCaveiraBinding(cleanData.subjects);
+  }
+  if (cleanData.caveiraCourseIndexMap && typeof cleanData.caveiraCourseIndexMap === 'object') {
+    cleanData.caveiraCourseIndexMap = sanitizeCaveiraCourseIndexMapForPortugues(cleanData.caveiraCourseIndexMap);
   }
 
   // Mescla caveiraQuestions preservando dados da nuvem e locais
@@ -5242,6 +5253,9 @@ export const useStore = create(
             : (rawUrl || prevUrl);
           const courseId = String(rawEntry.courseId || extractCourseIdFromUrl(url) || prevScoped?.courseId || '');
           const courseName = String(rawEntry.courseName || prevScoped?.courseName || '');
+          if (isLegacyPortuguesIniciantesCourse({ courseId, url, courseName })) {
+            return;
+          }
           const modMatch = url.match(/\/courses\/(\d+)\/modules\/(\d+)/i);
           const fromMod = modMatch ? modLookup[`${modMatch[1]}:${modMatch[2]}`] : null;
           const fromLesson = lessonSubjectLookup[normalizeCourseLookupKey(rawTitle)] || null;
@@ -5534,7 +5548,13 @@ export const useStore = create(
           let bestSubjectScore = 0;
           Object.entries(nextSubjects).forEach(([id, sub]) => {
             if (!sub) return;
-            const subCourseId = String(sub.caveiraCourseId || extractCourseIdFromUrl(sub.caveiraModuleUrl) || '');
+            const subCourseId = String(extractCourseIdFromUrl(sub.caveiraModuleUrl) || sub.caveiraCourseId || '');
+            if (
+              isLegacyPortuguesIniciantesCourse({ courseId: incomingCourseId, courseName: incomingCourseName }) &&
+              subCourseId === '197'
+            ) {
+              return;
+            }
             const topicMatchesCourseId = (sub.topics || []).some(
               (t) => incomingCourseId && String(t?.caveiraCourseId || extractCourseIdFromUrl(t?.caveiraModuleUrl) || '') === incomingCourseId
             );

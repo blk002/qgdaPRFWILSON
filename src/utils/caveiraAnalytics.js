@@ -296,6 +296,14 @@ export function findCourseVideoMatch(question, caveiraCourseIndexMap = {}, subje
     const entryFamily = inferSubjectFamily(eHeaderRaw);
     if (qFamily && entryFamily && qFamily !== entryFamily) return;
 
+    if (qFamily === 'portugues') {
+      const eCid = String((String(entry.url || '').match(/\/courses\/(\d+)/i)?.[1]) || entry.courseId || '');
+      const eCNameNorm = normalizeCourseLookupKey(entry.courseName || '');
+      if (eCid !== '197' && (eCid === '93' || /portugues\s+do\s+zero\s+para\s+iniciantes/.test(eCNameNorm))) {
+        return;
+      }
+    }
+
     const eLawNums = extractLawOrResolutionNumbers(`${entry.moduleName || ''} ${entry.title || ''}`);
     if (qLawNums.contranNums.size > 0 && eLawNums.contranNums.size > 0) {
       const hasSharedContran = Array.from(qLawNums.contranNums).some((n) => eLawNums.contranNums.has(n));
