@@ -98,7 +98,7 @@ import {
 
 (function() {
   if (isExcludedCaveiraHost(window.location.hostname)) return;
-  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.6.8';
+  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.6.9';
   console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
 
   // Encerra eventual instância anterior do content script (quando a extensão é recarregada)
@@ -1080,19 +1080,23 @@ import {
             indexLessons.forEach(({ key, entry }) => {
               if (!key) return;
               const existing = nextBy[key];
+              const entryHasVid = Boolean(entry.url && String(entry.url).includes('course_video_id='));
+              const existingHasVid = Boolean(existing?.url && String(existing.url).includes('course_video_id='));
               if (!existing) {
                 nextBy[key] = entry;
                 changed = true;
               } else if (
+                (entryHasVid && !existingHasVid) ||
                 (Array.isArray(entry.topics) && entry.topics.length > 0 && (!Array.isArray(existing.topics) || existing.topics.length === 0)) ||
                 (!existing.rawIndexText && entry.rawIndexText)
               ) {
                 nextBy[key] = {
                   ...existing,
-                  url: existing.url || entry.url,
+                  url: (entryHasVid && !existingHasVid) ? entry.url : (existing.url || entry.url),
+                  videoId: entry.videoId || existing.videoId || '',
                   subject: existing.subject || entry.subject || '',
                   moduleName: (existing.moduleName && existing.moduleName !== 'Módulo Atual') ? existing.moduleName : (entry.moduleName || ''),
-                  indiceRawText: entry.indiceRawText,
+                  indiceRawText: entry.indiceRawText || existing.indiceRawText || '',
                   ...(Array.isArray(entry.topics) && entry.topics.length > 0 ? { topics: entry.topics } : {}),
                 };
                 changed = true;
@@ -1877,6 +1881,7 @@ import {
 
   let targetLessonPollTimer = null;
   let lastOpenedCourseContext = null;
+  let lastTargetNavRedirectAt = 0;
 
   function extractCleanTitleFromVideoMainTitle(rawTitle) {
     const raw = String(rawTitle || '').replace(/\s+/g, ' ').trim();
@@ -1963,10 +1968,45 @@ import {
     }
   }
 
+  const NON_LESSON_SELECTOR =
+    '.submodule-header, .playlist-submodule-header, .submodule-title, [aria-expanded], [aria-label="Colapso"], .module-box, .module-item, .module-title, .time-line, .time-text, .video-main-title, .course-main-title';
+
   function findBestClickableLessonRowInDom(targetLesson) {
+    // Estágio 1: linhas reais de vídeo do Caveira (.videos-header / links com course_video_id)
+    const stage1Rows = Array.from(
+      document.querySelectorAll('.videos-header, a[href*="course_video_id"], [data-course-video-id]')
+    ).filter((el) => !isInsideExcludedUi(el) && !el.closest(NON_LESSON_SELECTOR) && isElementVisible(el));
+
+    const stage1Matches = [];
+    for (const el of stage1Rows) {
+      const titleNode = el.querySelector('.video-title');
+      const rowTitle = (
+        (titleNode ? (titleNode.innerText || titleNode.textContent) : (el.innerText || el.textContent)) || ''
+      )
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!rowTitle || rowTitle.length < 3 || rowTitle.length > 200) continue;
+      const sc = scoreCaveiraLessonCandidate(rowTitle, targetLesson);
+      if (sc < 75) continue;
+      stage1Matches.push({
+        el,
+        score: sc,
+        lenDiff: Math.abs(rowTitle.length - String(targetLesson || '').trim().length),
+      });
+    }
+
+    if (stage1Matches.length > 0) {
+      stage1Matches.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.lenDiff - b.lenDiff;
+      });
+      return stage1Matches[0].el;
+    }
+
+    // Estágio 2: fallback genérico (excluindo cabeçalhos de submódulos, módulos e timestamps)
     const rawNodes = Array.from(
       document.querySelectorAll('a[href*="course_video_id"], [data-course-video-id], .q-item, [role="button"], li, div, span')
-    ).filter((el) => !isInsideExcludedUi(el) && isElementVisible(el));
+    ).filter((el) => !isInsideExcludedUi(el) && !el.matches(NON_LESSON_SELECTOR) && !el.closest(NON_LESSON_SELECTOR) && isElementVisible(el));
 
     const matched = [];
     for (const el of rawNodes) {
@@ -1981,9 +2021,9 @@ import {
       const sc = scoreCaveiraLessonCandidate(rawTxt, targetLesson);
       if (sc < 75) continue;
       const hasRowSignals = Boolean(
-        el.querySelector('input[type="checkbox"], [role="checkbox"], .q-checkbox') ||
-        /\b\d{1,2}:\d{2}(?::\d{2})?\b/.test(rawTxt) ||
-        el.matches('a[href*="course_video_id"], [data-course-video-id]')
+        el.matches('.videos-header, a[href*="course_video_id"], [data-course-video-id]') ||
+        el.querySelector('.video-title, .video-icon, input[type="checkbox"], [role="checkbox"], .q-checkbox') ||
+        /\b\d{1,2}:\d{2}(?::\d{2})?\b/.test(rawTxt)
       );
       matched.push({ el, rawTxt, score: sc, hasRowSignals, selfClickable: isClickableLike(el) });
     }
@@ -2005,7 +2045,7 @@ import {
     let targetEl = chosen.el;
     if (!isClickableLike(targetEl)) {
       let cur = targetEl.parentElement;
-      for (let i = 0; i < 3 && cur && !isInsideExcludedUi(cur); i += 1) {
+      for (let i = 0; i < 3 && cur && !isInsideExcludedUi(cur) && !cur.matches(NON_LESSON_SELECTOR); i += 1) {
         if (isClickableLike(cur)) {
           const pTxt = (cur.innerText || cur.textContent || '').replace(/\s+/g, ' ').trim();
           if (pTxt.length <= 220 && scoreCaveiraLessonCandidate(pTxt, targetLesson) >= 75) {
@@ -2033,7 +2073,61 @@ import {
     return targetEl;
   }
 
+  function capturePendingTargetLessonFromHash() {
+    const safeDecode = (v) => {
+      try { return decodeURIComponent(v || '').trim(); } catch (_) { return String(v || '').trim(); }
+    };
+    const rawHash = String(window.location.hash || '');
+    if (!rawHash.includes('qg_lesson=')) return null;
+
+    const mLes = rawHash.match(/qg_lesson=([^&]+)/);
+    const lesson = mLes ? safeDecode(mLes[1]) : '';
+    if (!lesson) return null;
+
+    const mSub = rawHash.match(/qg_subject=([^&]+)/);
+    const mTop = rawHash.match(/qg_topic=([^&]+)/);
+    const mCrs = rawHash.match(/qg_course=([^&]+)/);
+    const mSpd = rawHash.match(/qg_speed=([^&]+)/);
+    const mSeek = rawHash.match(/qg_t=(\d+)/);
+    const parsedSpd = mSpd ? Number(safeDecode(mSpd[1])) : NaN;
+    const seekFromQuery = (() => {
+      try {
+        const qT = Number(new URLSearchParams(window.location.search || '').get('t'));
+        return Number.isFinite(qT) && qT > 0 ? Math.round(qT) : 0;
+      } catch (_) {
+        return 0;
+      }
+    })();
+
+    const payload = {
+      lesson,
+      subject: mSub ? safeDecode(mSub[1]) : '',
+      topic: mTop ? safeDecode(mTop[1]) : '',
+      course: mCrs ? safeDecode(mCrs[1]) : '',
+      speed: (Number.isFinite(parsedSpd) && parsedSpd >= 0.5 && parsedSpd <= 4)
+        ? Math.round(parsedSpd * 100) / 100
+        : null,
+      seekSec: (mSeek && Number(mSeek[1]) > 0) ? Math.round(Number(mSeek[1])) : seekFromQuery,
+      savedAt: Date.now(),
+    };
+    try {
+      sessionStorage.setItem('qg_target_lesson_pending', JSON.stringify(payload));
+    } catch (_) {}
+    return payload;
+  }
+
+  function hasPendingTargetLessonToNavigate() {
+    if (String(window.location.hash || '').includes('qg_lesson=')) return true;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem('qg_target_lesson_pending') || 'null');
+      return Boolean(stored && stored.lesson && (Date.now() - (Number(stored.savedAt) || 0)) < 120000);
+    } catch (_) {
+      return false;
+    }
+  }
+
   function autoOpenTargetLessonFromHash() {
+    const capturedFromHash = capturePendingTargetLessonFromHash();
     if (!isCourseCatalogPage()) return;
 
     let targetLesson = '';
@@ -2041,60 +2135,36 @@ import {
     let targetTopic = '';
     let targetCourse = '';
     let targetSeekSec = 0;
-    const safeDecode = (v) => {
-      try { return decodeURIComponent(v || '').trim(); } catch (_) { return String(v || '').trim(); }
-    };
     try {
       const qT = Number(new URLSearchParams(window.location.search || '').get('t'));
       if (Number.isFinite(qT) && qT > 0) targetSeekSec = Math.round(qT);
     } catch (_) {}
-    const rawHash = String(window.location.hash || '');
-    if (rawHash.includes('qg_lesson=')) {
-      const mLes = rawHash.match(/qg_lesson=([^&]+)/);
-      const mSub = rawHash.match(/qg_subject=([^&]+)/);
-      const mTop = rawHash.match(/qg_topic=([^&]+)/);
-      const mCrs = rawHash.match(/qg_course=([^&]+)/);
-      const mSpd = rawHash.match(/qg_speed=([^&]+)/);
-      const mSeek = rawHash.match(/qg_t=(\d+)/);
-      if (mLes) targetLesson = safeDecode(mLes[1]);
-      if (mSub) targetSubject = safeDecode(mSub[1]);
-      if (mTop) targetTopic = safeDecode(mTop[1]);
-      if (mCrs) targetCourse = safeDecode(mCrs[1]);
-      if (mSeek && Number(mSeek[1]) > 0) targetSeekSec = Math.round(Number(mSeek[1]));
-      if (mSpd) {
-        const parsedSpd = Number(safeDecode(mSpd[1]));
-        if (Number.isFinite(parsedSpd) && parsedSpd >= 0.5 && parsedSpd <= 4) {
-          const cidM = window.location.pathname.match(/\/courses\/(\d+)/i);
-          const midM = window.location.pathname.match(/\/modules\/(\d+)/i);
-          lastExplicitLessonSpeed = Math.round(parsedSpd * 100) / 100;
-          lastExplicitLessonUrlSig = `${cidM ? cidM[1] : ''}:${midM ? midM[1] : ''}`;
-        }
+
+    const cidM = window.location.pathname.match(/\/courses\/(\d+)/i);
+    const midM = window.location.pathname.match(/\/modules\/(\d+)/i);
+
+    if (capturedFromHash && capturedFromHash.lesson) {
+      targetLesson = capturedFromHash.lesson;
+      targetSubject = capturedFromHash.subject || '';
+      targetTopic = capturedFromHash.topic || '';
+      targetCourse = capturedFromHash.course || '';
+      if (Number(capturedFromHash.seekSec) > 0 && targetSeekSec <= 0) {
+        targetSeekSec = Math.round(Number(capturedFromHash.seekSec));
       }
-      if (targetLesson) {
-        try {
-          sessionStorage.setItem('qg_target_lesson_pending', JSON.stringify({
-            lesson: targetLesson,
-            subject: targetSubject,
-            topic: targetTopic,
-            course: targetCourse,
-            speed: lastExplicitLessonSpeed,
-            seekSec: targetSeekSec,
-            savedAt: Date.now()
-          }));
-        } catch (_) {}
+      if (Number.isFinite(Number(capturedFromHash.speed)) && Number(capturedFromHash.speed) >= 0.5 && Number(capturedFromHash.speed) <= 4) {
+        lastExplicitLessonSpeed = Math.round(Number(capturedFromHash.speed) * 100) / 100;
+        lastExplicitLessonUrlSig = `${cidM ? cidM[1] : ''}:${midM ? midM[1] : ''}`;
       }
     } else {
       try {
         const stored = JSON.parse(sessionStorage.getItem('qg_target_lesson_pending') || 'null');
-        if (stored && stored.lesson && (Date.now() - (Number(stored.savedAt) || 0)) < 45000) {
+        if (stored && stored.lesson && (Date.now() - (Number(stored.savedAt) || 0)) < 120000) {
           targetLesson = stored.lesson;
           targetSubject = stored.subject || '';
           targetTopic = stored.topic || '';
           targetCourse = stored.course || '';
           if (Number(stored.seekSec) > 0 && targetSeekSec <= 0) targetSeekSec = Math.round(Number(stored.seekSec));
           if (Number.isFinite(Number(stored.speed)) && Number(stored.speed) >= 0.5 && Number(stored.speed) <= 4) {
-            const cidM = window.location.pathname.match(/\/courses\/(\d+)/i);
-            const midM = window.location.pathname.match(/\/modules\/(\d+)/i);
             lastExplicitLessonSpeed = Math.round(Number(stored.speed) * 100) / 100;
             lastExplicitLessonUrlSig = `${cidM ? cidM[1] : ''}:${midM ? midM[1] : ''}`;
           }
@@ -2209,6 +2279,7 @@ import {
                 const targetDirectUrl = `${bestCachedUrl}${window.location.hash}`;
                 finished = true;
                 navigatedToModuleUrl = targetDirectUrl;
+                lastTargetNavRedirectAt = Date.now();
                 if (targetLessonPollTimer) {
                   clearInterval(targetLessonPollTimer);
                   targetLessonPollTimer = null;
@@ -2224,6 +2295,7 @@ import {
           if (navigatedToModuleUrl !== singleCourseUrl) {
             finished = true;
             navigatedToModuleUrl = singleCourseUrl;
+            lastTargetNavRedirectAt = Date.now();
             if (targetLessonPollTimer) {
               clearInterval(targetLessonPollTimer);
               targetLessonPollTimer = null;
@@ -2248,6 +2320,7 @@ import {
             if (navigatedToModuleUrl !== targetCourseUrl) {
               finished = true;
               navigatedToModuleUrl = targetCourseUrl;
+              lastTargetNavRedirectAt = Date.now();
               if (targetLessonPollTimer) {
                 clearInterval(targetLessonPollTimer);
                 targetLessonPollTimer = null;
@@ -2324,8 +2397,12 @@ import {
 
       // Case 2: No playground, abre a playlist lateral caso esteja oculta ("Mostrar lista")
       if (isCoursePlaygroundPage() && attempts <= 6 && (now - lastClickAt) >= 900) {
-        const showListBtn = Array.from(document.querySelectorAll('button, .q-btn, span, div'))
-          .find((el) => !el.closest('#qg-caveira-shadow-host, #qg-caveira-hud') && isElementVisible(el) && /mostrar\s+lista/i.test(el.innerText || el.textContent || ''));
+        const showListBtn = Array.from(document.querySelectorAll('button, .q-btn, [role="button"]'))
+          .find((el) => {
+            if (el.closest('#qg-caveira-shadow-host, #qg-caveira-hud') || !isElementVisible(el)) return false;
+            const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+            return txt.length > 0 && txt.length <= 40 && /mostrar\s+lista/i.test(txt);
+          });
         if (showListBtn) {
           lastClickAt = now;
           try { showListBtn.click(); } catch (_) {}
@@ -2354,23 +2431,33 @@ import {
         }
       }
 
-      // Case 4: Em /courses/:id, expande tópicos colapsados, seleciona módulo da esquerda ou usa busca
-      if (!isCoursePlaygroundPage()) {
-        const collapseBtns = Array.from(document.querySelectorAll('button[aria-expanded="false"], .q-expansion-item'))
+      // Case 3B: Se a aula ainda não apareceu, expande acordeões colapsados (tanto em /courses/:id quanto na playlist do /playground)
+      const expandCollapsedSubmodules = () => {
+        const collapseBtns = Array.from(document.querySelectorAll('[aria-expanded="false"], .q-expansion-item'))
           .filter((el) => !isInsideExcludedUi(el) && isElementVisible(el));
         collapseBtns.forEach((el) => {
-          const btn = el.matches('button[aria-expanded="false"]')
+          const btn = el.getAttribute('aria-expanded') === 'false'
             ? el
-            : el.querySelector(':scope > .q-expansion-item__container > .q-item, :scope > .q-item, button[aria-expanded="false"]');
+            : el.querySelector(':scope > .q-expansion-item__container > .q-item, :scope > .q-item, [aria-expanded="false"]');
           if (!btn || btn.getAttribute('aria-expanded') === 'true') return;
           const hText = (el.innerText || btn.innerText || '').replace(/\s+/g, ' ').trim();
           if (!hText) return;
           const matchesSubj = targetSubject && scoreCaveiraModuleCandidate(hText, { targetSubject, targetTopic, targetLesson }) >= 55;
+          const matchesTopic = targetTopic && scoreCaveiraModuleCandidate(hText, { targetSubject: targetTopic, targetTopic, targetLesson }) >= 55;
           const matchesTok = scoreCaveiraLessonCandidate(hText, targetLesson) >= 30;
-          if (matchesSubj || matchesTok || collapseBtns.length <= 8) {
+          if (matchesSubj || matchesTopic || matchesTok || collapseBtns.length <= 8) {
             try { btn.click(); } catch (_) {}
           }
         });
+      };
+
+      if (isCoursePlaygroundPage() && attempts >= 2 && attempts <= 8) {
+        expandCollapsedSubmodules();
+      }
+
+      // Case 4: Em /courses/:id, expande tópicos colapsados, seleciona módulo da esquerda ou usa busca
+      if (!isCoursePlaygroundPage()) {
+        expandCollapsedSubmodules();
 
         const moduleCandidates = Array.from(document.querySelectorAll('div, li, a, button, .q-item'))
           .filter((el) => {
@@ -2489,6 +2576,7 @@ import {
           if (targetUrl !== currentNoHash && navigatedToModuleUrl !== targetUrl) {
             finished = true;
             navigatedToModuleUrl = targetUrl;
+            lastTargetNavRedirectAt = Date.now();
             if (targetLessonPollTimer) {
               clearInterval(targetLessonPollTimer);
               targetLessonPollTimer = null;
@@ -2507,6 +2595,7 @@ import {
         if (canSwitchModuleByUrl) {
           finished = true;
           navigatedToModuleUrl = bestFallbackModuleUrl;
+          lastTargetNavRedirectAt = Date.now();
           if (targetLessonPollTimer) {
             clearInterval(targetLessonPollTimer);
             targetLessonPollTimer = null;
@@ -9882,6 +9971,14 @@ import {
       scanCourseVideoIndex();
       applySubjectVideoSpeedInPlayground();
       observeLessonCompletionOnPlayground();
+      if (
+        isCourseCatalogPage() &&
+        !targetLessonPollTimer &&
+        (Date.now() - lastTargetNavRedirectAt) > 5000 &&
+        hasPendingTargetLessonToNavigate()
+      ) {
+        autoOpenTargetLessonFromHash();
+      }
     } else {
       currentCourseIndexStatus = null;
       const courseActionsEl = getHudEl('qg-hud-course-actions');
@@ -10180,6 +10277,7 @@ import {
         autoOpenTargetLessonFromHash();
       }, 250);
     };
+    capturePendingTargetLessonFromHash();
     setTimeout(autoOpenTargetLessonFromHash, 500);
 
     // 1. Detecção em tempo real ao rolar a página e ao trocar de rota na SPA

@@ -718,21 +718,28 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
           return '';
         };
 
+        const isModuleVideosEndpoint = /\/courses\/\d+\/modules\/\d+\/videos\b/i.test(urlStr);
         const rawLessons = [];
         const seenVids = new Set();
         const pushLesson = (v) => {
           if (!v || typeof v !== 'object') return;
+          const hasCourseVideoShape = Boolean(
+            v.id &&
+            !v.video_id &&
+            (isModuleVideosEndpoint || (v.course_id && (v.module_id || v.submodule_id)))
+          );
           const verifiedVid = v.course_video_id
             ? String(v.course_video_id)
-            : (idMatchesCurrentUrl && v.id ? String(v.id) : '');
+            : ((idMatchesCurrentUrl || hasCourseVideoShape) && v.id ? String(v.id) : '');
           const title = String(v.title || v.name || v.label || '').trim();
           if (!title) return;
           const dedup = verifiedVid ? `id:${verifiedVid}` : `t:${title.toLowerCase()}`;
           if (seenVids.has(dedup)) return;
           seenVids.add(dedup);
-          const hasVerifiedUrl = Boolean(courseId && verifiedVid);
+          const videoModId = String(v.module_id || modId || '0');
+          const hasVerifiedUrl = Boolean(courseId && verifiedVid && videoModId && videoModId !== '0');
           const urlPath = hasVerifiedUrl
-            ? `${window.location.origin}/courses/${courseId}/modules/${modId || '0'}/playground?course_video_id=${verifiedVid}`
+            ? `${window.location.origin}/courses/${courseId}/modules/${videoModId}/playground?course_video_id=${verifiedVid}`
             : moduleUrl;
           const extractedIndexText = extractVideoIndexTextFromApiNode(v);
           rawLessons.push({

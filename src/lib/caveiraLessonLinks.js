@@ -116,6 +116,17 @@ const tokenizeLessonTitle = (txt) =>
     .map((w) => (/^\d+$/.test(w) ? String(Number(w)) : stemPtToken(w)))
     .filter((w) => w.length >= 3 || /^\d+$/.test(w));
 
+function hasMeaningfulSubstringMatch(a = '', b = '') {
+  if (!a || !b) return false;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  if (shorter.length < 6 || !longer.includes(shorter)) return false;
+  const lenRatio = shorter.length / longer.length;
+  if (lenRatio >= 0.65) return true;
+  const shorterTokens = shorter.split(' ').filter((w) => w.length >= 3 || /^\d+$/.test(w));
+  return shorterTokens.length >= 2 && lenRatio >= 0.55;
+}
+
 export function scoreLessonTitleMatch(existingName, incomingTitle) {
   const en = normalizeLessonTitleKey(existingName || '');
   const normTitle = normalizeLessonTitleKey(incomingTitle || '');
@@ -132,12 +143,8 @@ export function scoreLessonTitleMatch(existingName, incomingTitle) {
   if (strippedTitle && es && es === strippedTitle) return 95;
 
   const subMatch =
-    (strippedTitle &&
-      es &&
-      ((strippedTitle.length >= 6 && es.includes(strippedTitle)) ||
-        (es.length >= 6 && strippedTitle.includes(es)))) ||
-    (normTitle.length >= 6 && en.includes(normTitle)) ||
-    (en.length >= 6 && normTitle.includes(en));
+    hasMeaningfulSubstringMatch(es, strippedTitle) ||
+    hasMeaningfulSubstringMatch(en, normTitle);
   if (subMatch) return 80;
 
   const lesTokens = tokenizeLessonTitle(strippedTitle || normTitle);
@@ -210,7 +217,12 @@ export function resolveCaveiraLessonHref({
 } = {}) {
   const topicCourseId = String(topic?.caveiraCourseId || extractCourseIdFromUrl(topic?.caveiraModuleUrl) || '');
   const subjectCourseId = String(subject?.caveiraCourseId || extractCourseIdFromUrl(subject?.caveiraModuleUrl) || '');
+  const isPortuguesRootSubject = Boolean(
+    inferSubjectFamilyKey(subject?.name || '') === 'portugues' &&
+    subjectCourseId === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID
+  );
   const topicLooksLikeStandaloneCourse = Boolean(
+    !isPortuguesRootSubject &&
     topic?.name &&
     /\b(?:iniciantes?|nivelamento|curso\s+isolado|isolado|extensivo|intensivo|combo)\b/i.test(
       normalizeLessonTitleKey(topic.name)
@@ -255,6 +267,11 @@ export function resolveCaveiraLessonHref({
 
       const entryCourseId = String(entry.courseId || extractCourseIdFromUrl(entry.url) || '');
       if (boundCourseId && entryCourseId && entryCourseId !== boundCourseId) return;
+
+      const entryIsGenericModuleLink = Boolean(
+        extractModuleIdFromUrl(entry.url) && !extractVideoIdFromUrl(entry.url)
+      );
+      if (entryIsGenericModuleLink && topicOrSubjectRootBound) return;
 
       const entryHeader = `${entry.subject || ''} ${entry.moduleName || ''} ${entry.courseName || ''}`;
       const entryFamily = inferSubjectFamilyKey(entryHeader);

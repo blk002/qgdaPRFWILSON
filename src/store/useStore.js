@@ -5230,7 +5230,16 @@ export const useStore = create(
           const cleanKeyPart = normalizeCourseLookupKey(rawTitle) || String(key).replace(/^\d+::/, '');
           const scopedKey = initialCourseId ? `${initialCourseId}::${cleanKeyPart}` : cleanKeyPart;
           const prevScoped = next[scopedKey] || prev[scopedKey] || prev[key];
-          const url = cleanCourseEntryUrl(rawEntry.url || prevScoped?.url || '');
+          const rawUrl = cleanCourseEntryUrl(rawEntry.url || '');
+          const prevUrl = cleanCourseEntryUrl(prevScoped?.url || '');
+          const rawCourseId = String(rawEntry.courseId || extractCourseIdFromUrl(rawUrl) || '');
+          const prevCourseId = String(prevScoped?.courseId || extractCourseIdFromUrl(prevUrl) || '');
+          const rawHasVideo = Boolean(extractVideoIdFromUrl(rawUrl));
+          const prevHasVideo = Boolean(extractVideoIdFromUrl(prevUrl));
+          const sameCourseForUpgrade = !rawCourseId || !prevCourseId || rawCourseId === prevCourseId;
+          const url = (!rawHasVideo && prevHasVideo && sameCourseForUpgrade)
+            ? prevUrl
+            : (rawUrl || prevUrl);
           const courseId = String(rawEntry.courseId || extractCourseIdFromUrl(url) || prevScoped?.courseId || '');
           const courseName = String(rawEntry.courseName || prevScoped?.courseName || '');
           const modMatch = url.match(/\/courses\/(\d+)\/modules\/(\d+)/i);

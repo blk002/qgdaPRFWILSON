@@ -85,6 +85,17 @@ export function canonicalizeLessonText(txt = '') {
     .join(' ');
 }
 
+function hasMeaningfulLessonSubstring(a = '', b = '') {
+  if (!a || !b) return false;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  if (shorter.length < 6 || !longer.includes(shorter)) return false;
+  const lenRatio = shorter.length / longer.length;
+  if (lenRatio >= 0.65) return true;
+  const shorterTokens = shorter.split(' ').filter((w) => w.length >= 3 || /^\d+$/.test(w));
+  return shorterTokens.length >= 2 && lenRatio >= 0.55;
+}
+
 export function scoreCaveiraLessonCandidate(candidateText = '', targetLesson = '') {
   const cleanCand = normalizeCourseIndexKey(stripCaveiraLessonUiNoise(candidateText));
   const cleanTarget = normalizeCourseIndexKey(stripCaveiraLessonUiNoise(targetLesson));
@@ -102,8 +113,8 @@ export function scoreCaveiraLessonCandidate(candidateText = '', targetLesson = '
   if (canonCand === canonTarget) return 95;
 
   if (
-    (canonTarget.length >= 6 && canonCand.includes(canonTarget)) ||
-    (canonCand.length >= 6 && canonTarget.includes(canonCand))
+    hasMeaningfulLessonSubstring(canonCand, canonTarget) ||
+    hasMeaningfulLessonSubstring(cleanCand, cleanTarget)
   ) {
     return 80;
   }
