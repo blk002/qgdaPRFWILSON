@@ -22,6 +22,7 @@ import {
   scoreCuratedCandidate,
   selectCuratedBatch,
   deduplicateQuestionCandidates,
+  isCebraspeQuestion,
 } from '../content/curatedQuestionSelector.js';
 
 try {
@@ -1199,13 +1200,12 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
   }
 
   const dedupMap = new Map();
+  const treeSubject = tree?.subjects?.get?.(scope.subjectId) || null;
   const pushRaw = (item) => {
     if (!item || !item.id) return;
-    if (item.outdated) return;
+    if (Boolean(Number(item.outdated)) || Boolean(item.outdated_reason)) return;
     const qIdUpper = `Q${item.id}`;
     if (excludeQuestionSet.has(qIdUpper) || excludeQuestionSet.has(String(item.id))) return;
-    const sid = Number(item.subtopic?.id ?? item.subtopic_id);
-    if (sid && excludeSubtopicSet.has(sid)) return;
     if (!dedupMap.has(item.id)) dedupMap.set(item.id, item);
   };
   rawCebraspe.forEach(pushRaw);
@@ -1214,8 +1214,12 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
 
   const preScored = Array.from(dedupMap.values())
     .map((raw) => {
-      const prelim = normalizeApiQuestion(raw, null);
-      if (!prelim) return null;
+      const prelim = normalizeApiQuestion(raw, null, { treeSubject });
+      if (!prelim || prelim.outdated || prelim.situationCanceled) return null;
+      if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return null;
+      if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) {
+        return null;
+      }
       return {
         raw,
         prelim,
@@ -1225,7 +1229,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
           subtopicWeights: scope.subtopicWeights,
           beginnerMode,
         }),
-        isCebraspe: Number(prelim.bancaId) === 5,
+        isCebraspe: isCebraspeQuestion(prelim),
       };
     })
     .filter(Boolean)
@@ -1243,11 +1247,14 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
   const enriched = (
     await runWithConcurrency(toInspect, 6, async (raw) => {
       const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
-      return normalizeApiQuestion(raw, stats);
+      return normalizeApiQuestion(raw, stats, { treeSubject });
     })
   ).filter(Boolean);
 
-  let batch = selectCuratedBatch(enriched, {
+  let totalInspectedCount = enriched.length;
+  let allEnriched = [...enriched];
+
+  let batch = selectCuratedBatch(allEnriched, {
     targetCount: desiredWithReserve,
     minAccuracyPct,
     beginnerMode,
@@ -1257,46 +1264,125 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
     excludeFingerprints,
   });
 
-  // 2ª rodada complementar se ainda faltarem questões >85% para bater targetCount
-  if (beginnerMode && batch.meta.over85Count < targetCount && toInspect.length >= 18) {
+  // Rodada 2A: página 2 se ainda faltarem questões >85% e houver mais páginas no banco
+  if (beginnerMode && batch.meta.over85Count < targetCount && (rawCebraspe.length >= 25 || rawCaveira.length >= 25)) {
     const [p2Ceb, p2Cav] = await Promise.all([
-      fetchCandidatesSafe({
-        subjectId: scope.subjectId,
-        subtopicIds: scope.subtopicIds,
-        examBoardIds: [5],
-        difficultyIds: queryDifficultyIds,
-        numberAlternatives: [2, 4, 5],
-        status: 'not_resolved',
-        page: 2,
-        rowsPerPage: 25,
-      }),
-      fetchCandidatesSafe({
-        subjectId: scope.subjectId,
-        subtopicIds: scope.subtopicIds,
-        examBoardIds: [2, 12],
-        difficultyIds: queryDifficultyIds,
-        numberAlternatives: [2, 4, 5],
-        status: 'not_resolved',
-        page: 2,
-        rowsPerPage: 25,
-      }),
+      rawCebraspe.length >= 25
+        ? fetchCandidatesSafe({
+            subjectId: scope.subjectId,
+            subtopicIds: scope.subtopicIds,
+            examBoardIds: [5],
+            difficultyIds: queryDifficultyIds,
+            numberAlternatives: [2, 4, 5],
+            status: 'not_resolved',
+            page: 2,
+            rowsPerPage: 25,
+          })
+        : Promise.resolve([]),
+      rawCaveira.length >= 25
+        ? fetchCandidatesSafe({
+            subjectId: scope.subjectId,
+            subtopicIds: scope.subtopicIds,
+            examBoardIds: [2, 12],
+            difficultyIds: queryDifficultyIds,
+            numberAlternatives: [2, 4, 5],
+            status: 'not_resolved',
+            page: 2,
+            rowsPerPage: 25,
+          })
+        : Promise.resolve([]),
     ]);
 
     const extraInspect = [];
     [...p2Ceb, ...p2Cav].forEach((raw) => {
       if (!raw || !raw.id || dedupMap.has(raw.id)) return;
       pushRaw(raw);
-      if (dedupMap.has(raw.id)) extraInspect.push(raw);
+      if (!dedupMap.has(raw.id)) return;
+      const prelim = normalizeApiQuestion(raw, null, { treeSubject });
+      if (!prelim || prelim.outdated || prelim.situationCanceled) return;
+      if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return;
+      if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
+      extraInspect.push(raw);
     });
 
     if (extraInspect.length > 0) {
       const extraEnriched = (
         await runWithConcurrency(extraInspect.slice(0, 20), 6, async (raw) => {
           const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
-          return normalizeApiQuestion(raw, stats);
+          return normalizeApiQuestion(raw, stats, { treeSubject });
         })
       ).filter(Boolean);
-      batch = selectCuratedBatch([...enriched, ...extraEnriched], {
+      totalInspectedCount += extraEnriched.length;
+      allEnriched = [...allEnriched, ...extraEnriched];
+      batch = selectCuratedBatch(allEnriched, {
+        targetCount: desiredWithReserve,
+        minAccuracyPct,
+        beginnerMode,
+        subtopicWeights: scope.subtopicWeights,
+        excludeSubtopicIds: scope.excludeSubtopicIds,
+        excludeQuestionIds: payload.excludeQuestionIds || [],
+        excludeFingerprints,
+      });
+    }
+  }
+
+  // Rodada 2B: aulas estreitas com poucas questões em difficulty_ids:[2] -> busca complemento na faixa Fácil ([3])
+  if (beginnerMode && batch.questions.length < targetCount && !queryDifficultyIds.includes(3)) {
+    const [easyCeb, easyCav] = await Promise.all([
+      fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: scope.subtopicIds,
+        examBoardIds: [5],
+        difficultyIds: [3],
+        numberAlternatives: [2, 4, 5],
+        status: 'not_resolved',
+        page: 1,
+        rowsPerPage: 20,
+      }),
+      fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: scope.subtopicIds,
+        examBoardIds: [2, 12],
+        difficultyIds: [3],
+        numberAlternatives: [2, 4, 5],
+        status: 'not_resolved',
+        page: 1,
+        rowsPerPage: 20,
+      }),
+    ]);
+
+    const easyPre = [];
+    [...easyCeb, ...easyCav].forEach((raw) => {
+      if (!raw || !raw.id || dedupMap.has(raw.id)) return;
+      pushRaw(raw);
+      if (!dedupMap.has(raw.id)) return;
+      const prelim = normalizeApiQuestion(raw, null, { treeSubject });
+      if (!prelim || prelim.outdated || prelim.situationCanceled) return;
+      if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return;
+      if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
+      easyPre.push({
+        raw,
+        content: prelim.content,
+        alternatives: prelim.alternatives,
+        prelimScore: scoreCuratedCandidate(prelim, { subtopicWeights: scope.subtopicWeights, beginnerMode }),
+      });
+    });
+
+    const easyDedup = deduplicateQuestionCandidates(
+      easyPre.sort((a, b) => b.prelimScore - a.prelimScore),
+      { excludeFingerprints: [...excludeFingerprints, ...allEnriched] }
+    );
+
+    if (easyDedup.unique.length > 0) {
+      const easyEnriched = (
+        await runWithConcurrency(easyDedup.unique.slice(0, 15).map((x) => x.raw), 6, async (raw) => {
+          const stats = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${raw.id}/statistics`, authHeader);
+          return normalizeApiQuestion(raw, stats, { treeSubject });
+        })
+      ).filter(Boolean);
+      totalInspectedCount += easyEnriched.length;
+      allEnriched = [...allEnriched, ...easyEnriched];
+      batch = selectCuratedBatch(allEnriched, {
         targetCount: desiredWithReserve,
         minAccuracyPct,
         beginnerMode,
@@ -1322,7 +1408,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
     questions: batch.questions,
     meta: {
       ...batch.meta,
-      inspectedStatsCount: enriched.length,
+      inspectedStatsCount: totalInspectedCount,
     },
   };
 }

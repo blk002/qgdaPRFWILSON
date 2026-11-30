@@ -303,4 +303,133 @@ test('deduplicateQuestionCandidates NÃO colapsa múltipla escolha com enunciado
   assert.equal(unique.length, 2, 'Múltipla escolha diferentes não podem ser consideradas duplicatas');
 });
 
+test('normalizeApiQuestion resolve payload REAL da API Caveira (strings escalares, exclusão e desambiguação)', () => {
+  const ptTreeSubject = tree.subjects.get(4899);
+
+  // 1. Formato real da API: strings escalares para subtopic, subtopic_path, examining_board, difficulty_ids=2
+  const realColocacao = normalizeApiQuestion(
+    {
+      id: 112932,
+      content: '<p>Assinale a opção em que a colocação pronominal está correta.</p>',
+      supporting_content: '',
+      subject: 'Língua Portuguesa (Português)',
+      subtopic: 'Colocação pronominal',
+      subtopic_path: 'Língua Portuguesa (Português) -> Morfologia - Classes de Palavras -> Pronomes -> Colocação pronominal',
+      year: 2026,
+      examining_board: 'CAVEIRA (Inéditas)',
+      difficulty_ids: 2,
+      difficulty: 'Muito fácil',
+      situation: 0,
+      outdated: 0,
+      has_comment: 1,
+      alternatives: [
+        { answer: 'A', content: 'Não me diga isso.' },
+        { answer: 'B', content: 'Me diga isso.' },
+        { answer: 'C', content: 'Diga-me não.' },
+        { answer: 'D', content: 'Que diga-me.' },
+      ],
+    },
+    { stats: { correct: 950, incorrect: 50 }, correct_answer: 'A' },
+    { treeSubject: ptTreeSubject }
+  );
+
+  assert.equal(realColocacao.subtopic, 'Colocação pronominal');
+  assert.equal(realColocacao.subtopicId, 20261);
+  assert.equal(realColocacao.bancaId, 2);
+  assert.equal(realColocacao.difficultyId, 2);
+
+  const realPronDem = normalizeApiQuestion(
+    {
+      id: 103773,
+      content: '<p>O pronome demonstrativo "este" retoma termo ainda não mencionado.</p>',
+      supporting_content: '',
+      subject: 'Língua Portuguesa (Português)',
+      subtopic: 'Pronomes demonstrativos',
+      subtopic_path: 'Língua Portuguesa (Português) -> Morfologia - Classes de Palavras -> Pronomes -> Pronomes demonstrativos',
+      year: 2025,
+      examining_board: 'CEBRASPE',
+      difficulty_ids: 2,
+      situation: 0,
+      outdated: 0,
+      has_comment: 1,
+      alternatives: [
+        { answer: 'C', content: 'Certo' },
+        { answer: 'E', content: 'Errado' },
+      ],
+    },
+    { stats: { correct: 900, incorrect: 100 }, correct_answer: 'C' },
+    { treeSubject: ptTreeSubject }
+  );
+
+  assert.equal(realPronDem.subtopicId, 20260);
+  assert.equal(realPronDem.bancaId, 5);
+
+  // Em aula de Pronomes (excludeSubtopicIds: [20261]), Colocação pronominal deve ser 100% bloqueada
+  const pronScope = resolveCuratedLessonScope({
+    subjectName: 'Português',
+    lessonNames: ['Pronomes - Parte 01'],
+    tree,
+    resolver: R,
+  });
+  const pronBatch = selectCuratedBatch([realColocacao, realPronDem], {
+    targetCount: 5,
+    excludeSubtopicIds: pronScope.excludeSubtopicIds,
+    subtopicWeights: pronScope.subtopicWeights,
+  });
+  assert.deepEqual(pronBatch.questions.map((q) => q.apiId), [103773]);
+
+  // 2. Desambiguação de "Concordância verbal": 20359 (sob Verbos) vs 5520 (sob Sintaxe de concordância)
+  const verbConcord = normalizeApiQuestion(
+    {
+      id: 50001,
+      content: '<p>Questão de concordância ligada a verbos.</p>',
+      subject: 'Língua Portuguesa (Português)',
+      subtopic: 'Concordância verbal',
+      subtopic_path: 'Língua Portuguesa (Português) -> Morfologia - Classes de Palavras -> Verbos -> Concordância verbal',
+      examining_board: 'CEBRASPE',
+      difficulty_ids: 2,
+      situation: 0,
+      outdated: 0,
+      alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+    },
+    { stats: { correct: 92, incorrect: 8 }, correct_answer: 'C' },
+    { treeSubject: ptTreeSubject }
+  );
+  const sintConcord = normalizeApiQuestion(
+    {
+      id: 50002,
+      content: '<p>Questão de concordância verbal na sintaxe.</p>',
+      subject: 'Língua Portuguesa (Português)',
+      subtopic: 'Concordância verbal',
+      subtopic_path: 'Língua Portuguesa (Português) -> Sintaxe -> Sintaxe de concordância -> Concordância verbal',
+      examining_board: 'CEBRASPE',
+      difficulty_ids: 2,
+      situation: 0,
+      outdated: 0,
+      alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+    },
+    { stats: { correct: 93, incorrect: 7 }, correct_answer: 'C' },
+    { treeSubject: ptTreeSubject }
+  );
+  assert.equal(verbConcord.subtopicId, 20359);
+  assert.equal(sintConcord.subtopicId, 5520);
+
+  // 3. Questões anuladas (situation: 1) ou desatualizadas (outdated: 1) devem ser descartadas
+  const canceledQ = normalizeApiQuestion(
+    {
+      id: 50003,
+      content: '<p>Questão anulada.</p>',
+      examining_board: 'CEBRASPE',
+      situation: 1,
+      outdated: 0,
+      alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+    },
+    { stats: { correct: 95, incorrect: 5 }, correct_answer: 'C' },
+    { treeSubject: ptTreeSubject }
+  );
+  assert.equal(canceledQ.situationCanceled, true);
+  const cleanRes = selectCuratedBatch([canceledQ], { targetCount: 5 });
+  assert.equal(cleanRes.questions.length, 0);
+});
+
 console.log(`\n🎉 ${passed} suítes de curadoria passaram 100%!`);

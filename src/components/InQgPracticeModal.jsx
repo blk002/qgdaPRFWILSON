@@ -22,6 +22,7 @@ import {
 } from '../hooks/useExtensionBridge';
 import { ERROR_CAUSES } from '../lib/errorAutopsy';
 import { getSafeImageUrl } from '../lib/htmlEntities';
+import { formatDifficultyIdsLabel } from '../lib/caveiraDifficulty';
 import { toast } from 'sonner';
 
 const CAUSE_OPTIONS = Object.values(ERROR_CAUSES || {});
@@ -30,7 +31,6 @@ export default function InQgPracticeModal() {
   const inQgPracticeModalOpen = useStore((s) => s.inQgPracticeModalOpen);
   const setInQgPracticeModalOpen = useStore((s) => s.setInQgPracticeModalOpen);
   const activePracticeMission = useStore((s) => s.activePracticeMission);
-  const caveiraQuestions = useStore((s) => s.caveiraQuestions);
   const addCaveiraQuestion = useStore((s) => s.addCaveiraQuestion);
   const updateCaveiraQuestion = useStore((s) => s.updateCaveiraQuestion);
   const createFsrsCardFromCaveira = useStore((s) => s.createFsrsCardFromCaveira);
@@ -53,11 +53,17 @@ export default function InQgPracticeModal() {
   const [relaxAccuracy, setRelaxAccuracy] = useState(false);
 
   const loadedMissionIdRef = useRef('');
+  const loadedMissionKeyRef = useRef('');
   const questionStartTsRef = useRef(0);
   const seenSessionIdsRef = useRef(new Set());
   const seenSessionTextsRef = useRef([]);
 
   const activeMissionId = activePracticeMission?.id || '';
+  const activeDiffSig = Array.isArray(activePracticeMission?.activeDifficultyIds)
+    ? activePracticeMission.activeDifficultyIds.join(',')
+    : '';
+  const missionLoadKey = activeMissionId ? `${activeMissionId}|${activeDiffSig}` : '';
+
   if (inQgPracticeModalOpen && activePracticeMission && activePracticeMission !== prevActiveMission) {
     setPrevActiveMission(activePracticeMission);
     setMissionSnapshot(activePracticeMission);
@@ -72,12 +78,13 @@ export default function InQgPracticeModal() {
       seenSessionIdsRef.current = new Set();
       seenSessionTextsRef.current = [];
     }
+    const storedQuestions = useStore.getState().caveiraQuestions || [];
     const excludeIds = Array.from(new Set([
       ...(Array.isArray(missionObj.answeredQuestionIds) ? missionObj.answeredQuestionIds : []),
-      ...(Array.isArray(caveiraQuestions) ? caveiraQuestions.map((q) => q?.id).filter(Boolean) : []),
+      ...(Array.isArray(storedQuestions) ? storedQuestions.map((q) => q?.id).filter(Boolean) : []),
       ...Array.from(seenSessionIdsRef.current),
     ]));
-    const historyFingerprints = (Array.isArray(caveiraQuestions) ? caveiraQuestions : [])
+    const historyFingerprints = (Array.isArray(storedQuestions) ? storedQuestions : [])
       .slice(0, 500)
       .filter((q) => q && q.content)
       .map((q) => ({ content: q.content, alternatives: q.alternatives || [] }));
@@ -130,17 +137,19 @@ export default function InQgPracticeModal() {
         message: 'Nenhuma questão inédita encontrada com esses critérios neste recorte.',
       });
     }
-  }, [caveiraQuestions]);
+  }, []);
 
   useEffect(() => {
-    if (!inQgPracticeModalOpen || !activeMissionId || !activePracticeMission) return;
-    if (loadedMissionIdRef.current === activeMissionId && queue.length > 0) return;
+    if (!inQgPracticeModalOpen || !missionLoadKey || !activePracticeMission) return;
+    if (loadedMissionKeyRef.current === missionLoadKey) return;
+    const isNewMission = loadedMissionIdRef.current !== activeMissionId;
     loadedMissionIdRef.current = activeMissionId;
+    loadedMissionKeyRef.current = missionLoadKey;
     const t = setTimeout(() => {
-      loadBatch(activePracticeMission, { relax: false, resetSession: true });
+      loadBatch(activePracticeMission, { relax: false, resetSession: isNewMission });
     }, 0);
     return () => clearTimeout(t);
-  }, [inQgPracticeModalOpen, activeMissionId, activePracticeMission, queue.length, loadBatch]);
+  }, [inQgPracticeModalOpen, missionLoadKey, activeMissionId, activePracticeMission, loadBatch]);
 
   const currentQuestion = queue[currentIndex] || null;
   const currentQuestionId = currentQuestion?.id || '';
@@ -166,16 +175,20 @@ export default function InQgPracticeModal() {
 
   const targetCount = Math.max(1, Number(effectiveMission?.targetCount) || 10);
   const answeredValues = useMemo(() => Object.values(answeredMap), [answeredMap]);
-  const sessionAnsweredCount = Math.max(
-    answeredValues.length,
-    Array.isArray(effectiveMission?.answeredQuestionIds) ? effectiveMission.answeredQuestionIds.length : 0
-  );
-  const sessionHits = answeredValues.length > 0
-    ? answeredValues.filter((a) => a.hit).length
-    : (Number(effectiveMission?.hits) || 0);
-  const sessionErrors = answeredValues.length > 0
-    ? answeredValues.filter((a) => !a.hit).length
-    : (Number(effectiveMission?.errors) || 0);
+  const missionBaseHits = Number(effectiveMission?.hits) || 0;
+  const missionBaseErrors = Number(effectiveMission?.errors) || 0;
+  const missionBaseCount = Array.isArray(effectiveMission?.answeredQuestionIds)
+    ? effectiveMission.answeredQuestionIds.length
+    : 0;
+  const sessionAnsweredCount = activePracticeMission
+    ? Math.max(missionBaseCount, answeredValues.length)
+    : Math.max(missionBaseCount + (missionBaseCount < targetCount ? answeredValues.length : 0), answeredValues.length);
+  const sessionHits = activePracticeMission
+    ? Math.max(missionBaseHits, answeredValues.filter((a) => a.hit).length)
+    : (missionBaseHits + answeredValues.filter((a) => a.hit && !effectiveMission?.answeredQuestionIds?.includes(a.id)).length);
+  const sessionErrors = activePracticeMission
+    ? Math.max(missionBaseErrors, answeredValues.filter((a) => !a.hit).length)
+    : (missionBaseErrors + answeredValues.filter((a) => !a.hit && !effectiveMission?.answeredQuestionIds?.includes(a.id)).length);
   const isMissionFinished = sessionAnsweredCount >= targetCount;
 
   const fetchCommentForQuestion = useCallback(async (q) => {
@@ -309,6 +322,7 @@ export default function InQgPracticeModal() {
     setInQgPracticeModalOpen(false);
     if (showSummary || isMissionFinished) {
       loadedMissionIdRef.current = '';
+      loadedMissionKeyRef.current = '';
       setMissionSnapshot(null);
       setQueue([]);
       setShowSummary(false);
@@ -320,6 +334,7 @@ export default function InQgPracticeModal() {
     const onKeyDown = (e) => {
       const tag = String(e.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (tag === 'button' && e.key === 'Enter' && !e.target?.dataset?.qgOptionBtn) return;
       const key = e.key.toUpperCase();
       const alts = currentQuestion.alternatives || [];
 
@@ -492,6 +507,19 @@ export default function InQgPracticeModal() {
                     Aula registrada automaticamente no seu ciclo e <strong>1ª revisão progressiva (Fácil · 5q)</strong> agendada.
                   </p>
                 )}
+                {effectiveMission.type === 'progressive_review' && (
+                  <p>
+                    {sessionErrors === 0 && sessionAnsweredCount >= targetCount ? (
+                      <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                        100% de acerto — você avançou para o próximo nível de domínio nesta aula!
+                      </span>
+                    ) : (
+                      <span>
+                        Meta da revisão progressiva: 100% para subir de nível. Este nível será repetido na próxima revisão.
+                      </span>
+                    )}
+                  </p>
+                )}
                 {sessionErrors > 0 && (
                   <p className="text-amber-700 dark:text-amber-300">
                     As {sessionErrors} questões erradas foram enviadas automaticamente para o seu baralho de Revisões FSRS.
@@ -527,7 +555,9 @@ export default function InQgPracticeModal() {
                   Selecionando questões sob medida…
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Priorizando temas mais cobrados pelo Cebraspe e taxa de acerto &gt;{effectiveMission.minAccuracyPct || 85}% no assunto exato da aula.
+                  {effectiveMission.curatedBeginnerMode !== false
+                    ? `Priorizando temas mais cobrados pelo Cebraspe e taxa de acerto >${effectiveMission.minAccuracyPct || 85}% no assunto exato da aula.`
+                    : `Buscando questões foco Cebraspe no nível ${formatDifficultyIdsLabel(effectiveMission.activeDifficultyIds) || 'selecionado'} no assunto exato da aula.`}
                 </p>
               </div>
             </div>
@@ -701,6 +731,7 @@ export default function InQgPracticeModal() {
                     <button
                       key={alt.letter}
                       type="button"
+                      data-qg-option-btn="true"
                       disabled={isAnswered}
                       onClick={() => setSelectedChoice(alt.letter)}
                       className={`w-full px-3.5 py-2.5 rounded-xl border text-left text-sm transition-colors flex items-start gap-2.5 ${
@@ -802,8 +833,16 @@ export default function InQgPracticeModal() {
                     </p>
                     {commentLoadingId === currentQuestion.id ? (
                       <p className="text-slate-400 italic">Carregando comentário…</p>
-                    ) : currentComment?.text ? (
-                      <p className="whitespace-pre-line">{currentComment.text}</p>
+                    ) : currentComment?.text || (currentComment?.images && currentComment.images.length > 0) ? (
+                      <div className="space-y-2">
+                        {currentComment.text && <p className="whitespace-pre-line">{currentComment.text}</p>}
+                        {(currentComment.images || []).map((src, idx) => {
+                          const safe = getSafeImageUrl(src);
+                          return safe ? (
+                            <img key={idx} src={safe} alt="Comentário do professor" className="max-h-72 rounded-lg border border-slate-200 dark:border-slate-800" />
+                          ) : null;
+                        })}
+                      </div>
                     ) : (
                       <p className="text-slate-400 italic">
                         {currentQuestion.hasComment

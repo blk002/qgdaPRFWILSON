@@ -4664,7 +4664,7 @@ export const useStore = create(
         return mission;
       },
 
-      expandActiveMissionDifficulty: () => {
+      expandActiveMissionDifficulty: ({ external = false } = {}) => {
         const mission = get().activePracticeMission;
         if (!mission || mission.status !== 'active') return null;
         const expanded = getExpandedDifficultyIds(mission.activeDifficultyIds, mission.baseDifficultyId);
@@ -4677,9 +4677,15 @@ export const useStore = create(
           activeDifficultyIds: expanded,
           updatedAt: Date.now(),
         };
-        set({ activePracticeMission: updated });
-        const savedPrefs = get().caveiraQuestionPrefs;
-        const hasCustomQgPrefs = Boolean(savedPrefs && Number(savedPrefs.updatedAt) > 0);
+        const hasExt =
+          typeof document !== 'undefined' &&
+          document.documentElement.getAttribute('data-qg-caveira-extension-installed') === 'true';
+        const openInQg = hasExt && !external;
+
+        set({
+          activePracticeMission: updated,
+          ...(openInQg ? { inQgPracticeModalOpen: true } : {}),
+        });
         try {
           window.postMessage(
             {
@@ -4692,40 +4698,10 @@ export const useStore = create(
         } catch (err) {
           console.warn('[QG_WEB_APP] Falha ao sincronizar missão expandida:', err);
         }
-        try {
-          window.postMessage(
-            {
-              source: 'QG_WEB_APP',
-              type: 'OPEN_CAVEIRA_PRACTICE',
-              payload: {
-                missionId: updated.id,
-                subject: updated.subjectName,
-                lessons: updated.lessonNames,
-                topic:
-                  updated.subtopics.length > 0
-                    ? updated.subtopics.slice(0, 3).join(' • ')
-                    : updated.lessonNames.join(' • ') || updated.topicName,
-                fallbackTopic: updated.topicName,
-                subtopics: updated.subtopics,
-                rawIndexText: updated.rawIndexText,
-                status: 'not_resolved',
-                difficultyIds: expanded,
-                ...(hasCustomQgPrefs
-                  ? {
-                      examBoards: Array.isArray(savedPrefs.examBoards) ? savedPrefs.examBoards : [],
-                      numberAlternatives: Array.isArray(savedPrefs.numberAlternatives)
-                        ? savedPrefs.numberAlternatives
-                        : [],
-                    }
-                  : {}),
-              },
-            },
-            window.location.origin
-          );
-        } catch (err) {
-          console.warn('[QG_WEB_APP] Falha ao abrir Caveira após expandir nível:', err);
+        if (!openInQg) {
+          get().openActiveMissionInCaveira();
         }
-        toast.info(`Filtro expandido: ${formatDifficultyIdsLabel(expanded)}`);
+        toast.info(`Faixa expandida para: ${formatDifficultyIdsLabel(expanded)}`);
         return updated;
       },
 

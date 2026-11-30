@@ -114,7 +114,123 @@ function cleanAlternativeOptionText(rawText = '', letter = '') {
   return stripped || text;
 }
 
-export function normalizeApiQuestion(raw = {}, stats = null) {
+function normalizeTreeLookupName(raw = '') {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function inferBancaIdFromName(name = '') {
+  const s = String(name || '').trim();
+  if (!s) return null;
+  if (/\b(?:cebraspe|cespe)\b/i.test(s)) return 5;
+  if (/\bcaveira\b.*\badaptad/i.test(s)) return 12;
+  if (/\bcaveira\b/i.test(s)) return 2;
+  return null;
+}
+
+export function inferDifficultyId(raw = {}) {
+  const direct = Number(
+    raw.difficulty?.id ??
+      (Array.isArray(raw.difficulty_ids) ? raw.difficulty_ids[0] : raw.difficulty_ids) ??
+      raw.difficulty_id
+  );
+  if (Number.isFinite(direct) && direct >= 1 && direct <= 6) return direct;
+  const label = normalizeTreeLookupName(typeof raw.difficulty === 'string' ? raw.difficulty : raw.difficulty?.name || '');
+  if (!label) return null;
+  if (/muito\s+facil/.test(label)) return 2;
+  if (/facil/.test(label)) return 3;
+  if (/medio/.test(label)) return 4;
+  if (/muito\s+dificil/.test(label)) return 6;
+  if (/dificil/.test(label)) return 5;
+  if (/definicao/.test(label)) return 1;
+  return null;
+}
+
+export function resolveSubtopicFromTree(rawSubtopic, rawSubtopicPath, treeSubject = null, rawSubtopicId = null) {
+  const subtopicName = String(
+    typeof rawSubtopic === 'string' ? rawSubtopic : (rawSubtopic?.name || '')
+  ).trim();
+
+  let subtopicPath = [];
+  let pathSegments = [];
+  if (Array.isArray(rawSubtopicPath)) {
+    subtopicPath = rawSubtopicPath
+      .map((n) => ({ id: Number(n?.id), name: String(n?.name || '').trim() }))
+      .filter((n) => n.name);
+    pathSegments = subtopicPath.map((n) => n.name);
+  } else if (typeof rawSubtopicPath === 'string' && rawSubtopicPath.trim()) {
+    pathSegments = rawSubtopicPath
+      .split(/\s*(?:->|➔)\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (pathSegments.length > 1 && treeSubject?.name) {
+      const firstNorm = normalizeTreeLookupName(pathSegments[0]);
+      const subjNorm = normalizeTreeLookupName(treeSubject.name);
+      if (firstNorm === subjNorm || firstNorm.includes(subjNorm) || subjNorm.includes(firstNorm)) {
+        pathSegments = pathSegments.slice(1);
+      }
+    }
+  }
+
+  const rawIdCand = rawSubtopic?.id ?? rawSubtopicId;
+  let resolvedId = rawIdCand != null && rawIdCand !== '' ? Number(rawIdCand) : NaN;
+  if (!(Number.isFinite(resolvedId) && resolvedId > 0) && subtopicPath.length > 0 && Number.isFinite(subtopicPath[subtopicPath.length - 1].id) && subtopicPath[subtopicPath.length - 1].id > 0) {
+    resolvedId = subtopicPath[subtopicPath.length - 1].id;
+  }
+
+  if (treeSubject && Array.isArray(treeSubject.nodes) && treeSubject.byId) {
+    const findNodeByName = (nameStr, parentNameStr = '') => {
+      const targetNorm = normalizeTreeLookupName(nameStr);
+      if (!targetNorm) return null;
+      const matches = treeSubject.nodes.filter((n) => normalizeTreeLookupName(n.name) === targetNorm);
+      if (matches.length === 0) return null;
+      if (matches.length === 1 || !parentNameStr) return matches[0];
+      const parentNorm = normalizeTreeLookupName(parentNameStr);
+      const exactParent = matches.find((n) => {
+        const p = treeSubject.byId.get(n.parentId);
+        return p && normalizeTreeLookupName(p.name) === parentNorm;
+      });
+      return exactParent || matches[0];
+    };
+
+    if (!(Number.isFinite(resolvedId) && resolvedId > 0)) {
+      const targetName = subtopicName || pathSegments[pathSegments.length - 1] || '';
+      const parentName = pathSegments.length >= 2 ? pathSegments[pathSegments.length - 2] : '';
+      const matched = findNodeByName(targetName, parentName);
+      if (matched) resolvedId = Number(matched.id);
+    }
+
+    if (Number.isFinite(resolvedId) && resolvedId > 0 && treeSubject.byId.has(resolvedId)) {
+      const node = treeSubject.byId.get(resolvedId);
+      const chain = [];
+      let cur = node;
+      while (cur) {
+        chain.unshift({ id: Number(cur.id), name: String(cur.name || '').trim() });
+        cur = cur.parentId != null ? treeSubject.byId.get(cur.parentId) : null;
+      }
+      if (chain.length > 0) subtopicPath = chain;
+    } else if (pathSegments.length > 0 && subtopicPath.length === 0) {
+      subtopicPath = pathSegments.map((seg, idx) => {
+        const prevSeg = idx > 0 ? pathSegments[idx - 1] : '';
+        const n = findNodeByName(seg, prevSeg);
+        return { id: n ? Number(n.id) : NaN, name: seg };
+      }).filter((x) => Number.isFinite(x.id));
+    }
+  }
+
+  const finalName = subtopicName || subtopicPath[subtopicPath.length - 1]?.name || pathSegments[pathSegments.length - 1] || '';
+  return {
+    subtopicId: Number.isFinite(resolvedId) ? resolvedId : null,
+    subtopic: finalName,
+    subtopicPath,
+  };
+}
+
+export function normalizeApiQuestion(raw = {}, stats = null, { treeSubject = null } = {}) {
   if (!raw || typeof raw !== 'object' || !raw.id) return null;
   const apiId = Number(raw.id);
   if (!Number.isFinite(apiId)) return null;
@@ -131,15 +247,22 @@ export function normalizeApiQuestion(raw = {}, stats = null) {
     })
     .filter(Boolean);
 
-  const subtopicPath = Array.isArray(raw.subtopic_path)
-    ? raw.subtopic_path.map((n) => ({ id: Number(n?.id), name: String(n?.name || '').trim() })).filter((n) => Number.isFinite(n.id))
-    : [];
-  const subtopicId = Number(raw.subtopic?.id ?? raw.subtopic_id ?? subtopicPath[subtopicPath.length - 1]?.id);
-  const subtopicName = String(raw.subtopic?.name || subtopicPath[subtopicPath.length - 1]?.name || '').trim();
+  const subRes = resolveSubtopicFromTree(
+    raw.subtopic,
+    raw.subtopic_path,
+    treeSubject,
+    raw.subtopic_id
+  );
 
-  const bancaId = Number(raw.examining_board?.id ?? raw.examining_board_id);
-  const bancaName = String(raw.examining_board?.name || raw.examining_board || '').trim();
-  const difficultyId = Number(raw.difficulty?.id ?? (Array.isArray(raw.difficulty_ids) ? raw.difficulty_ids[0] : raw.difficulty_id)) || null;
+  const bancaName = String(
+    typeof raw.examining_board === 'string'
+      ? raw.examining_board
+      : (raw.examining_board?.name || '')
+  ).trim();
+  const rawBancaCand = raw.examining_board?.id ?? raw.examining_board_id;
+  const rawBancaId = rawBancaCand != null && rawBancaCand !== '' ? Number(rawBancaCand) : NaN;
+  const bancaId = Number.isFinite(rawBancaId) && rawBancaId > 0 ? rawBancaId : inferBancaIdFromName(bancaName);
+  const difficultyId = inferDifficultyId(raw);
 
   const statsObj = stats?.stats || stats || null;
   const correctCount = Number(statsObj?.correct);
@@ -148,6 +271,24 @@ export function normalizeApiQuestion(raw = {}, stats = null) {
   const totalVotes = hasCounts ? correctCount + incorrectCount : 0;
   const communityCorrectPct = hasCounts ? Number(((correctCount / totalVotes) * 100).toFixed(1)) : null;
   const correctChoice = String(stats?.correct_answer || raw.correct_answer || '').trim().toUpperCase();
+
+  const subjectStr = String(
+    typeof raw.subject === 'string' ? raw.subject : (raw.subject?.name || '')
+  ).trim();
+  const institutionStr = String(
+    typeof raw.institution === 'string' ? raw.institution : (raw.institution?.name || '')
+  ).trim();
+  const occupationStr = String(
+    typeof raw.occupation === 'string' ? raw.occupation : (raw.occupation?.name || '')
+  ).trim();
+
+  const rawSitNum = Number(raw.situation);
+  const situationStr = typeof raw.situation === 'string' ? raw.situation.trim() : '';
+  const situationCanceled =
+    (Number.isFinite(rawSitNum) && rawSitNum > 0) ||
+    Boolean(raw.situation_reason) ||
+    /\b(?:anulad[ao]|desatualizad[ao])\b/i.test(situationStr);
+  const isOutdated = Boolean(Number(raw.outdated)) || Boolean(raw.outdated_reason);
 
   return {
     apiId,
@@ -158,20 +299,21 @@ export function normalizeApiQuestion(raw = {}, stats = null) {
     supportingImages: supportingClean.images,
     alternatives,
     numAlternatives: alternatives.length || Number(raw.number_alternatives) || 0,
-    subjectId: Number(raw.subject?.id ?? raw.subject_id) || null,
-    subject: String(raw.subject?.name || raw.subject || '').trim(),
-    subtopicId: Number.isFinite(subtopicId) ? subtopicId : null,
-    subtopic: subtopicName,
-    subtopicPath,
+    subjectId: Number(raw.subject?.id ?? raw.subject_id) || (treeSubject?.id ? Number(treeSubject.id) : null),
+    subject: subjectStr,
+    subtopicId: subRes.subtopicId,
+    subtopic: subRes.subtopic,
+    subtopicPath: subRes.subtopicPath,
     bancaId: Number.isFinite(bancaId) ? bancaId : null,
     banca: bancaName,
     ano: raw.year ? String(raw.year) : '',
-    institution: String(raw.institution?.name || raw.institution || '').trim(),
-    occupation: String(raw.occupation?.name || raw.occupation || '').trim(),
+    institution: institutionStr,
+    occupation: occupationStr,
     difficultyId,
     hasComment: Boolean(raw.has_comment),
-    outdated: Boolean(raw.outdated),
-    situation: String(raw.situation || '').trim(),
+    outdated: isOutdated,
+    situation: situationStr,
+    situationCanceled,
     importance: Number(raw.importance) || 0,
     correctCount: hasCounts ? correctCount : 0,
     incorrectCount: hasCounts ? incorrectCount : 0,
@@ -294,8 +436,8 @@ function stripLeadingExamCommand(text = '') {
     }
   }
 
-  // Remove comando inline ("...julgue o item a seguir: <assertiva>")
-  const inlineMatch = s.match(/^[\s\S]{10,220}?\bjulgue\s+(?:o|os)\s+it(?:em|ens)\s+(?:a\s+seguir|subsequentes?|subsecutivos?)\s*[:.\-–—]*\s*([\s\S]+)$/i);
+  // Remove comando inline ("...julgue o item a seguir: <assertiva>" ou "Julgue o item a seguir à luz da Lei... . <assertiva>")
+  const inlineMatch = s.match(/^[\s\S]{0,220}?\bjulgue\s+(?:o|os)\s+it(?:em|ens)\s+(?:a\s+seguir|subsequentes?|subsecutivos?)(?:\s+(?:a\s+seguir|a\s+luz|com\s+base|segundo|de\s+acordo)[^.:]{0,90})?\s*[:.\-–—]+\s*([\s\S]+)$/i);
   if (inlineMatch && inlineMatch[1] && inlineMatch[1].trim().length >= 25) {
     s = inlineMatch[1].trim();
   }
@@ -402,7 +544,7 @@ export function deduplicateQuestionCandidates(candidates = [], { excludeFingerpr
 
 function isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet) {
   if (!q || !q.id) return false;
-  if (q.outdated) return false;
+  if (q.outdated || q.situationCanceled) return false;
   if (/\b(?:anulad[ao]|desatualizad[ao])\b/i.test(String(q.situation || ''))) return false;
   if (!q.content || !Array.isArray(q.alternatives) || q.alternatives.length < 2) return false;
   if (!q.correctChoice) return false;

@@ -209,7 +209,7 @@ import {
   // Marca que a extensão está instalada no navegador
   document.documentElement.setAttribute('data-qg-caveira-extension-installed', 'true');
 try {
-  const extVer = chrome.runtime?.getManifest?.()?.version || '3.8.1';
+  const extVer = chrome.runtime?.getManifest?.()?.version || '3.8.2';
   document.documentElement.setAttribute('data-qg-caveira-extension-version', extVer);
 } catch (_) {}
   window.postMessage({ source: 'QG_CAVEIRA_EXTENSION', type: 'EXTENSION_DETECTED' }, getTargetOrigin());
