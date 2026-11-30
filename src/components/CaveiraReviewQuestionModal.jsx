@@ -3,7 +3,6 @@ import { useStore, cleanAlternativeText } from '../store/useStore';
 import { findCourseVideoMatch } from '../utils/caveiraAnalytics';
 import { getSafeExternalUrl } from '../lib/safeUrl';
 import { decodeHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
-import { getErrorCauseMeta } from '../lib/errorAutopsy';
 import { analyzeQuestionErrorFocus, evaluateLuckyHitAudit } from '../lib/luckyHitDetector';
 import { detectOutdatedLawRisk } from '../lib/outdatedLawRadar';
 import { findHitPrecedentsForQuestion } from '../lib/precedentDetective';
@@ -11,7 +10,31 @@ import { splitStatementIntoClauses, evaluateErrorHuntSelection } from '../lib/qu
 import FsrsErrorHuntMode from './fsrs/FsrsErrorHuntMode';
 import FsrsPrecedentCard from './fsrs/FsrsPrecedentCard';
 import FsrsAiSurgeryPanel from './fsrs/FsrsAiSurgeryPanel';
-import { BrainCircuit, CheckCircle2, XCircle, ArrowRight, ArrowUpRight, Calendar, Save, Video, FileText, ChevronDown, ChevronUp, AlertTriangle, Crosshair } from 'lucide-react';
+import {
+  BrainCircuit,
+  CheckCircle2,
+  XCircle,
+  ArrowRight,
+  ArrowUpRight,
+  Save,
+  Video,
+  FileText,
+  ChevronDown,
+  ChevronUp,
+  AlertTriangle,
+  Crosshair,
+  X,
+  Lightbulb,
+  MessageSquare,
+  GraduationCap,
+  Bot,
+  RotateCcw,
+  Plus,
+  Microscope,
+  Link2,
+  Check,
+  BookOpen,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const KNOWN_CAVEIRA_ALTERNATIVES = {
@@ -31,7 +54,7 @@ const KNOWN_CAVEIRA_ALTERNATIVES = {
   ]
 };
 
-export default function CaveiraReviewQuestionModal({ review, onClose, inline = false, onCompleted }) {
+export default function CaveiraReviewQuestionModal({ review, onClose, inline = false, embedded = false, onCompleted }) {
   const { handleReviewSubmit, caveiraQuestions = [], caveiraCourseIndexMap = {}, subjects = {}, updateCaveiraQuestion, updateFsrsCard, getLocalDateStr, getTodayDate } = useStore();
 
   // Resolve dados completos da questão mesmo se o cartão for antigo (pré-migração)
@@ -124,7 +147,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
   const [bizuDraft, setBizuDraft] = useState('');
   const [isEditingTeacherComment, setIsEditingTeacherComment] = useState(false);
   const [teacherCommentDraft, setTeacherCommentDraft] = useState('');
-  const [isSupportOpen, setIsSupportOpen] = useState(true);
+  const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [zoomedImageUrl, setZoomedImageUrl] = useState('');
   const [isEditingSupport, setIsEditingSupport] = useState(false);
   const [supportTextDraft, setSupportTextDraft] = useState('');
@@ -135,18 +158,21 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
   const [errorHuntPickedIndex, setErrorHuntPickedIndex] = useState(null);
   const [activeAiTool, setActiveAiTool] = useState(null);
   const [xrayData, setXrayData] = useState(null);
+  const [dossierTab, setDossierTab] = useState('gabarito');
   const [trackedReviewId, setTrackedReviewId] = useState(review?.id);
 
   if (trackedReviewId !== review?.id) {
     setTrackedReviewId(review?.id);
     setSelectedChoice(null);
     setHasSubmitted(false);
+    setIsSupportOpen(false);
     setPickedErrorAxis(null);
     setLuckyAuditOverride(false);
     setErrorHuntEnabled(false);
     setErrorHuntPickedIndex(null);
     setActiveAiTool(null);
     setXrayData(null);
+    setDossierTab('gabarito');
   }
 
   const safeSupportImages = useMemo(
@@ -226,8 +252,6 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
       4: buildOption(4)  // Fácil (performance 1.0)
     };
   }, [hasSubmitted, review, updateFsrsCard, getLocalDateStr, getTodayDate]);
-
-  const fsrsPreview = fsrsOptions ? (isHit ? fsrsOptions[3] : fsrsOptions[1]) : null;
 
   const handleSubmitAnswer = () => {
     if (!selectedChoice) return;
@@ -334,69 +358,75 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     setIsEditingTeacherComment(false);
   };
 
+  const primarySubjectLabel = qData.canonicalSubject || qData.subject || 'PRF';
+  const topicTrailText = useMemo(() => {
+    const sub = String(qData.subject || '').trim();
+    const top = String(qData.topic || '').trim();
+    const primaryLower = String(primarySubjectLabel || '').trim().toLowerCase();
+    if (top && top.toLowerCase() !== sub.toLowerCase()) {
+      if (sub && sub.toLowerCase() !== primaryLower) {
+        return `${sub} / ${top}`;
+      }
+      return top;
+    }
+    if (sub && sub.toLowerCase() !== primaryLower) return sub;
+    return top || sub;
+  }, [qData.subject, qData.topic, primarySubjectLabel]);
+
+  const effectiveDossierTab =
+    dossierTab === 'precedentes' && hitPrecedents.length === 0 ? 'gabarito' : dossierTab;
+
+  const shellClass = inline
+    ? embedded
+      ? 'w-full pt-1 flex flex-col flex-1 font-sans space-y-4'
+      : 'bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 rounded-2xl w-full p-5 sm:p-6 flex flex-col font-sans space-y-4'
+    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto custom-scrollbar p-5 sm:p-6 flex flex-col font-sans space-y-4';
+
   const cardInner = (
     <motion.div
-      initial={{ scale: inline ? 0.99 : 0.95, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      exit={{ scale: inline ? 0.99 : 0.95, opacity: 0 }}
-      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl w-full p-5 sm:p-7 flex flex-col font-sans ${
-        inline ? '' : 'max-w-2xl max-h-[92vh] overflow-y-auto custom-scrollbar'
-      }`}
+      initial={{ opacity: 0, y: inline ? 3 : 8, scale: inline ? 1 : 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: inline ? 3 : 8, scale: inline ? 1 : 0.985 }}
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+      className={shellClass}
     >
-        {/* Cabeçalho do Card de Revisão */}
-        <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="bg-purple-600/15 text-purple-400 border border-purple-500/25 text-xs font-black uppercase px-2.5 py-1 rounded-lg flex items-center gap-1.5">
-              <BrainCircuit className="w-3.5 h-3.5" /> FSRS • Refazer Questão
-            </span>
-            <span className="font-mono text-xs font-black text-blue-400 bg-blue-500/10 border border-blue-500/20 px-2.5 py-1 rounded-lg">
-              {qData.id || review.id}
-            </span>
-            <span className="text-[11px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-850 px-2.5 py-1 rounded-lg">
-              {qData.canonicalSubject || qData.subject || 'PRF'}
-            </span>
-            {qData.hit && qData.confidence === 'chute' ? (
-              <span className="text-[11px] font-black uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-lg">
-                🎲 Acertou no Chute
+      {/* BLOCO 1: MASTHEAD EDITORIAL + TELEMETRIA ESTRUTURADA */}
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            {/* Eyebrow técnico limpo */}
+            <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs">
+              <span className="font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+                {qData.id || review.id}
               </span>
-            ) : qData.hit && qData.confidence === 'duvida' ? (
-              <span className="text-[11px] font-black uppercase bg-yellow-500/15 text-yellow-300 border border-yellow-500/30 px-2.5 py-1 rounded-lg">
-                🤔 Acertou com Dúvida
+              {(qData.banca || qData.ano) && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">/</span>
+                  <span className="font-mono text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {[qData.banca, qData.ano].filter(Boolean).join(' · ')}
+                  </span>
+                </>
+              )}
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">/</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <BrainCircuit className="w-3 h-3 text-sky-500 dark:text-sky-400 shrink-0" />
+                <span>Revisão FSRS</span>
               </span>
-            ) : qData.hit ? (
-              <span className="text-[11px] font-black uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
-                ✓ Acertou • Revisão Manual
-              </span>
-            ) : (
-              <>
-                <span className="text-[11px] font-black uppercase bg-red-500/15 text-red-400 border border-red-500/25 px-2.5 py-1 rounded-lg">
-                  ✗ Errou no Caveira
-                </span>
-                {qData.errorReason && (() => {
-                  const meta = getErrorCauseMeta(qData.errorReason);
-                  return (
-                    <span className={`text-[10px] font-black uppercase border px-2 py-1 rounded-lg ${meta.badgeClass}`} title={`Autópsia do erro: ${meta.label}`}>
-                      {meta.icon} {meta.shortLabel}
-                    </span>
-                  );
-                })()}
-              </>
+            </div>
+
+            {/* Título da Disciplina + Tópico */}
+            <h3 className="font-display text-base sm:text-[17px] font-bold text-slate-900 dark:text-white tracking-tight leading-snug">
+              {primarySubjectLabel}
+            </h3>
+            {topicTrailText && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                {topicTrailText}
+              </p>
             )}
-            {qData.isAvoidableError && (
-              <span className="text-[10px] font-black uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-1 rounded-lg">
-                ⚠️ Erro Evitável ({qData.communityCorrectPct}% acertaram)
-              </span>
-            )}
-            {qData.isPegadinha && (
-              <span className="text-[10px] font-black uppercase bg-purple-500/15 text-purple-300 border border-purple-500/30 px-2 py-1 rounded-lg">
-                💀 Pegadinha ({qData.communityErrorPct}% erraram)
-              </span>
-            )}
-            {Array.isArray(qData.attempts) && qData.attempts.length >= 2 && (
-              <span className="text-[10px] font-mono font-bold bg-slate-800/80 text-slate-200 border border-slate-700 px-2 py-1 rounded-lg">
-                {qData.attempts.slice(-4).map(a => a?.hit ? '✓' : '✗').join(' → ')} ({qData.attempts.length}x)
-              </span>
-            )}
+          </div>
+
+          {/* Ações de topo: Link para Videoaula + Fechar (modal) */}
+          <div className="flex items-center gap-1.5 shrink-0">
             {videoMatch && getSafeExternalUrl(videoMatch.url) && (
               <a
                 href={getSafeExternalUrl(videoMatch.url)}
@@ -423,190 +453,255 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                     } catch (_) {}
                   }
                 }}
-                className="group inline-flex items-center gap-1.5 text-[10px] font-black uppercase bg-sky-500/12 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 border border-sky-500/30 hover:border-sky-500/50 hover:shadow-xs active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 pl-1.5 pr-2 py-1 rounded-lg transition-all duration-200 cursor-pointer"
+                className="h-8 px-3 rounded-lg border border-sky-500/30 bg-sky-500/[0.08] hover:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 title={`Ir para ${videoMatch.lessonTitle} (${videoMatch.topicLabel || videoMatch.mmss})`}
               >
-                <span className="w-4 h-4 rounded-full bg-sky-500/20 text-sky-600 dark:text-sky-300 group-hover:bg-sky-600 dark:group-hover:bg-sky-400 group-hover:text-white dark:group-hover:text-slate-950 group-hover:scale-110 flex items-center justify-center shrink-0 transition-all duration-200">
-                  <Video className="w-2.5 h-2.5" />
+                <Video className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-mono tabular-nums">
+                  {videoMatch.seconds > 0 ? `Aula · ${videoMatch.mmss}` : 'Rever aula'}
                 </span>
-                <span className="group-hover:translate-x-0.5 transition-transform duration-200">
-                  {videoMatch.seconds > 0 ? `Aula · ${videoMatch.mmss}` : 'Rever na Aula'}
-                </span>
-                <ArrowUpRight className="w-3 h-3 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-200" />
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-75 shrink-0" />
               </a>
             )}
-            {qData.mirrorProven && (
-              <span
-                className="text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-1 rounded-lg"
-                title={qData.mirrorQuestionId ? `Questão-espelho ${qData.mirrorQuestionId} superada` : 'Questão-espelho superada'}
-              >
-                🪞 Espelho {qData.mirrorQuestionId || '✓'}
-              </span>
-            )}
-          </div>
 
-          {!inline && onClose && (
-            <button
-              onClick={onClose}
-              className="text-slate-400 hover:text-white text-sm p-1 rounded-lg transition-colors cursor-pointer"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-
-        {/* Trilha do Assunto */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <p className="text-xs font-normal normal-case text-slate-500 dark:text-slate-400">
-            📂 {qData.subject} {qData.topic && qData.topic !== qData.subject ? `➔ ${qData.topic}` : ''}
-          </p>
-          {!hasSupport && !isEditingSupport && (
-            <button
-              type="button"
-              onClick={() => {
-                setSupportTextDraft(qData.supportingContent || '');
-                setSupportImageUrlDraft(safeSupportImages.join('\n'));
-                setIsEditingSupport(true);
-              }}
-              className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline shrink-0 cursor-pointer"
-            >
-              + Adicionar texto/imagem de apoio
-            </button>
-          )}
-        </div>
-
-        {/* #11 Radar de Questão Desatualizada */}
-        {outdatedRisk && (
-          <div
-            data-testid="outdated-law-banner"
-            className="mb-4 border-l-2 border-amber-500 pl-3 py-1.5 bg-amber-500/[0.06] rounded-r-lg text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-          >
-            <div className="flex items-start gap-2 min-w-0">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-0.5 min-w-0">
-                <p className="font-semibold text-amber-800 dark:text-amber-200">
-                  Possível questão desatualizada ({outdatedRisk.lawLabel}
-                  {outdatedRisk.year ? ` · ${outdatedRisk.year}` : ''})
-                </p>
-                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">{outdatedRisk.summary}</p>
-              </div>
-            </div>
-            {qData.id && (
+            {!inline && onClose && (
               <button
                 type="button"
-                data-testid="btn-confirm-law-status"
-                onClick={() => updateCaveiraQuestion(qData.id, { lawStatusConfirmed: true })}
-                className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:underline shrink-0 cursor-pointer"
+                onClick={onClose}
+                aria-label="Fechar revisão"
+                className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
               >
-                ✓ Marcar como conferida
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
-        )}
+        </div>
+      </div>
 
-        {/* Texto / Conteúdo de Apoio */}
-        {isEditingSupport ? (
-          <div className="mb-4 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-850 border border-sky-500/40 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-sky-600 dark:text-sky-300 flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5" /> Texto / Conteúdo de Apoio
+      {/* BLOCO 2: PALCO DE LEITURA UNIFICADO ("CADERNO DE PROVA") */}
+      <div
+        className={`rounded-2xl border bg-slate-50/85 dark:bg-[#0B0F17] overflow-hidden transition-colors ${
+          hasSubmitted
+            ? isHit
+              ? 'border-emerald-500/35'
+              : 'border-red-500/35'
+            : 'border-slate-200/90 dark:border-slate-800'
+        }`}
+      >
+        {/* Corpo Principal do Enunciado com controles integrados */}
+        <div className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <BookOpen className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                <span>Enunciado</span>
               </span>
+
+              {hasSupport && !isEditingSupport && (
+                <>
+                  <span aria-hidden="true" className="h-3.5 w-px bg-slate-200 dark:bg-slate-700/80" />
+                  <button
+                    type="button"
+                    onClick={() => setIsSupportOpen((v) => !v)}
+                    className={`h-7 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      isSupportOpen
+                        ? 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/30'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 border border-transparent'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Texto de apoio
+                      {safeSupportImages.length > 0 ? ` (${safeSupportImages.length} img)` : ''}
+                    </span>
+                    {isSupportOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5 opacity-75" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 opacity-75" />
+                    )}
+                  </button>
+                </>
+              )}
             </div>
-            <textarea
-              rows={4}
-              autoFocus
-              value={supportTextDraft}
-              onChange={(e) => setSupportTextDraft(e.target.value)}
-              placeholder="Cole o texto de apoio da questão (ou abra a questão no Projeto Caveira com a extensão v3.6.5 para capturar automaticamente)..."
-              className="w-full bg-white dark:bg-black/40 border border-slate-200 dark:border-sky-500/30 rounded-xl p-2.5 text-xs text-slate-800 dark:text-white outline-none resize-y"
-            />
-            <textarea
-              rows={2}
-              value={supportImageUrlDraft}
-              onChange={(e) => setSupportImageUrlDraft(e.target.value)}
-              placeholder="URL(s) da imagem/gráfico de apoio (https://..., uma por linha, opcional)"
-              className="w-full bg-white dark:bg-black/40 border border-slate-200 dark:border-sky-500/30 rounded-xl p-2.5 text-xs font-mono text-slate-800 dark:text-white outline-none resize-y"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditingSupport(false)}
-                className="text-xs font-bold text-slate-400 hover:text-slate-700 dark:hover:text-white px-3 py-1.5 rounded-lg cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveSupport}
-                className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" /> Salvar Apoio
-              </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {isCebraspeStyle && !hasSubmitted && selectedChoice === 'E' && statementClauses.length >= 2 && (
+                <button
+                  type="button"
+                  data-testid="btn-toggle-error-hunt"
+                  onClick={() => {
+                    setErrorHuntEnabled((v) => !v);
+                    setErrorHuntPickedIndex(null);
+                  }}
+                  className={`h-7 px-2.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                    errorHuntEnabled
+                      ? 'bg-amber-500 text-slate-950 border-amber-500'
+                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 hover:border-amber-400'
+                  }`}
+                >
+                  <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                  <span>{errorHuntEnabled ? 'Caça ao Erro ativa' : 'Caça ao Erro'}</span>
+                </button>
+              )}
+
+              {!isEditingSupport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupportTextDraft(qData.supportingContent || '');
+                    setSupportImageUrlDraft(safeSupportImages.join('\n'));
+                    setIsEditingSupport(true);
+                  }}
+                  className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  {hasSupport ? (
+                    <span>Editar apoio</span>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Apoio</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
-        ) : hasSupport ? (
-          <div className="mb-4 rounded-2xl border border-sky-500/25 bg-sky-500/[0.04] dark:bg-slate-850/90 overflow-hidden">
-            <div className="px-4 py-2.5 flex items-center justify-between gap-2 border-b border-sky-500/15">
-              <button
-                type="button"
-                onClick={() => setIsSupportOpen((v) => !v)}
-                className="flex items-center gap-2 text-xs font-bold text-sky-700 dark:text-sky-300 cursor-pointer"
+
+          {hasSubmitted && (
+            <div
+              className={`rounded-lg px-3 py-2 border flex items-center justify-between gap-2 flex-wrap ${
+                isHit
+                  ? 'border-emerald-500/25 bg-emerald-500/[0.08]'
+                  : 'border-red-500/25 bg-red-500/[0.08]'
+              }`}
+            >
+              <div
+                className={`inline-flex items-center gap-1.5 font-semibold text-xs ${
+                  isHit ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'
+                }`}
               >
-                <FileText className="w-3.5 h-3.5 shrink-0" />
-                <span>Texto / Conteúdo de Apoio</span>
-                {safeSupportImages.length > 0 && (
-                  <span className="text-[11px] font-mono opacity-75">
-                    ({safeSupportImages.length} {safeSupportImages.length === 1 ? 'imagem' : 'imagens'})
-                  </span>
-                )}
-                {isSupportOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSupportTextDraft(qData.supportingContent || '');
-                  setSupportImageUrlDraft(safeSupportImages.join('\n'));
-                  setIsEditingSupport(true);
-                }}
-                className="text-[11px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-300 hover:underline cursor-pointer"
-              >
-                Editar
-              </button>
-            </div>
-            {isSupportOpen && (
-              <div className="p-4 space-y-3">
-                {qData.supportingContent && (
-                  <div className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
-                    {qData.supportingContent}
-                  </div>
-                )}
-                {safeSupportImages.length > 0 && (
-                  <div className="flex flex-wrap gap-3">
-                    {safeSupportImages.map((imgUrl, idx) => (
-                      <button
-                        key={`${imgUrl}-${idx}`}
-                        type="button"
-                        onClick={() => setZoomedImageUrl(imgUrl)}
-                        className="bg-white rounded-xl p-2.5 border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full"
-                        title="Clique para ampliar gráfico/imagem"
-                      >
-                        <img
-                          src={imgUrl}
-                          alt={`Conteúdo de apoio ${idx + 1}`}
-                          loading="lazy"
-                          className="max-h-80 max-w-full object-contain mx-auto rounded-lg"
-                        />
-                      </button>
-                    ))}
-                  </div>
+                {isHit ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Você acertou na revisão</span>
+                  </>
+                ) : (
+                  <>
+                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Você errou novamente</span>
+                  </>
                 )}
               </div>
-            )}
-          </div>
-        ) : null}
+              <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                Gabarito <strong className="text-slate-900 dark:text-white">{correctChoice}</strong> · Marcou{' '}
+                <strong className={isHit ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                  {selectedChoice}
+                </strong>
+              </span>
+            </div>
+          )}
 
-        {/* Enunciado da Questão (ou #8 Modo Caça ao Erro) */}
-        <div className="text-[15px] sm:text-[16px] font-medium text-slate-800 dark:text-slate-100 leading-[1.65] bg-slate-50/90 dark:bg-slate-800/35 p-4 sm:p-5 rounded-2xl mb-5 space-y-3">
+          {/* #11 Radar de Questão Desatualizada integrado ao palco */}
+          {outdatedRisk && (
+            <div
+              data-testid="outdated-law-banner"
+              className="rounded-lg px-3 py-2.5 bg-amber-500/[0.08] border border-amber-500/20 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-semibold text-amber-800 dark:text-amber-200">
+                    Possível desatualização legislativa ({outdatedRisk.lawLabel}
+                    {outdatedRisk.year ? ` · ${outdatedRisk.year}` : ''})
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-snug">
+                    {outdatedRisk.summary}
+                  </p>
+                </div>
+              </div>
+              {qData.id && (
+                <button
+                  type="button"
+                  data-testid="btn-confirm-law-status"
+                  onClick={() => updateCaveiraQuestion(qData.id, { lawStatusConfirmed: true })}
+                  className="text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Marcar como conferida
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Gaveta de Texto de Apoio (Edição ou Leitura expansível) */}
+          {isEditingSupport ? (
+            <div className="rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 space-y-2.5">
+              <span className="text-xs font-semibold text-sky-700 dark:text-sky-300 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5" />
+                <span>Editar texto / conteúdo de apoio</span>
+              </span>
+              <textarea
+                rows={4}
+                autoFocus
+                value={supportTextDraft}
+                onChange={(e) => setSupportTextDraft(e.target.value)}
+                placeholder="Cole o texto de apoio da questão (ou abra no Projeto Caveira com a extensão para capturar automaticamente)..."
+                className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:border-sky-500 rounded-lg p-2.5 text-xs text-slate-800 dark:text-slate-100 outline-none resize-y"
+              />
+              <textarea
+                rows={2}
+                value={supportImageUrlDraft}
+                onChange={(e) => setSupportImageUrlDraft(e.target.value)}
+                placeholder="URL(s) da imagem/gráfico de apoio (https://..., uma por linha, opcional)"
+                className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:border-sky-500 rounded-lg p-2.5 text-xs font-mono text-slate-800 dark:text-slate-100 outline-none resize-y"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingSupport(false)}
+                  className="h-8 px-3 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveSupport}
+                  className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Salvar apoio</span>
+                </button>
+              </div>
+            </div>
+          ) : hasSupport && isSupportOpen ? (
+            <div className="rounded-xl px-3.5 py-3 border border-slate-200/80 dark:border-slate-800 bg-sky-500/[0.03] dark:bg-slate-900/50 space-y-3">
+              {qData.supportingContent && (
+                <div className="text-[13.5px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto custom-scrollbar pr-1">
+                  {qData.supportingContent}
+                </div>
+              )}
+              {safeSupportImages.length > 0 && (
+                <div className="flex flex-wrap gap-2.5">
+                  {safeSupportImages.map((imgUrl, idx) => (
+                    <button
+                      key={`${imgUrl}-${idx}`}
+                      type="button"
+                      onClick={() => setZoomedImageUrl(imgUrl)}
+                      className="bg-white rounded-lg p-2 border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full"
+                      title="Clique para ampliar imagem de apoio"
+                    >
+                      <img
+                        src={imgUrl}
+                        alt={`Conteúdo de apoio ${idx + 1}`}
+                        loading="lazy"
+                        className="max-h-64 max-w-full object-contain mx-auto rounded-md"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+
           {errorHuntEnabled && statementClauses.length >= 2 ? (
             <FsrsErrorHuntMode
               clauses={statementClauses}
@@ -616,515 +711,611 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
               evaluation={errorHuntEvaluation}
             />
           ) : (
-            <div className="whitespace-pre-line">
+            <div className="text-[15px] sm:text-[15.5px] font-normal text-slate-900 dark:text-slate-100 leading-[1.75] whitespace-pre-line">
               {qData.content || 'Sem texto de enunciado cadastrado.'}
             </div>
           )}
 
-          {isCebraspeStyle && !hasSubmitted && selectedChoice === 'E' && statementClauses.length >= 2 && (
-            <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-              <button
-                type="button"
-                data-testid="btn-toggle-error-hunt"
-                onClick={() => {
-                  setErrorHuntEnabled((v) => !v);
-                  setErrorHuntPickedIndex(null);
-                }}
-                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                  errorHuntEnabled
-                    ? 'bg-amber-500 text-slate-950 border-amber-400'
-                    : 'bg-amber-500/12 text-amber-300 border-amber-500/35 hover:border-amber-400'
-                }`}
-              >
-                <Crosshair className="w-3.5 h-3.5" />
-                <span>
-                  {errorHuntEnabled
-                    ? 'Modo Caça ao Erro ativo (clique no trecho falso acima)'
-                    : '🎯 Caça ao Erro: apontar o trecho falso antes de confirmar'}
-                </span>
-              </button>
-            </div>
-          )}
           {safeContentImages.length > 0 && (
-            <div className="flex flex-wrap gap-3 pt-1">
+            <div className="flex flex-wrap gap-2.5 pt-1">
               {safeContentImages.map((imgUrl, idx) => (
                 <button
                   key={`${imgUrl}-${idx}`}
                   type="button"
                   onClick={() => setZoomedImageUrl(imgUrl)}
-                  className="bg-white rounded-xl p-2.5 border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full"
+                  className="bg-white rounded-lg p-2 border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full"
                   title="Clique para ampliar imagem"
                 >
                   <img
                     src={imgUrl}
                     alt={`Imagem da questão ${idx + 1}`}
                     loading="lazy"
-                    className="max-h-80 max-w-full object-contain mx-auto rounded-lg"
+                    className="max-h-72 max-w-full object-contain mx-auto rounded-md"
                   />
                 </button>
               ))}
             </div>
           )}
         </div>
+      </div>
 
-        {/* Alternativas Interativas */}
-        <div className="space-y-2.5 mb-6">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-            Selecione a alternativa correta:
-          </p>
-
-          {isCebraspeStyle ? (
-            /* Estilo Cebraspe: Certo / Errado */
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { letter: 'C', label: 'Certo' },
-                { letter: 'E', label: 'Errado' }
-              ].map(opt => {
-                const isSelected = selectedChoice === opt.letter;
-                let btnStyle = 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-850 hover:border-slate-400';
-
-                if (hasSubmitted) {
-                  if (opt.letter === correctChoice) {
-                    btnStyle = 'border-emerald-500 bg-emerald-500/20 text-emerald-300 ring-2 ring-emerald-500/40';
-                  } else if (isSelected && !isHit) {
-                    btnStyle = 'border-red-500 bg-red-500/20 text-red-300 ring-2 ring-red-500/40';
-                  }
-                } else if (isSelected) {
-                  btnStyle = 'border-purple-500 bg-purple-500/20 text-white ring-2 ring-purple-500/40';
-                }
-
-                return (
-                  <button
-                    key={opt.letter}
-                    disabled={hasSubmitted}
-                    onClick={() => setSelectedChoice(opt.letter)}
-                    className={`p-4 rounded-xl border text-center font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2 ${btnStyle}`}
-                  >
-                    <span className="w-6 h-6 rounded-md bg-black/20 flex items-center justify-center font-mono text-xs">
-                      {opt.letter}
-                    </span>
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : hasFullAlternatives ? (
-            /* Estilo Múltipla Escolha com Texto Completo (A, B, C, D, E) */
-            <div className="space-y-2">
-              {qData.alternatives.map(alt => {
-                const isSelected = selectedChoice === alt.letter;
-                let btnStyle = 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-850 hover:border-slate-400 text-slate-700 dark:text-slate-200';
-
-                if (hasSubmitted) {
-                  if (alt.letter === correctChoice) {
-                    btnStyle = 'border-emerald-500 bg-emerald-500/20 text-emerald-300 ring-2 ring-emerald-500/40';
-                  } else if (isSelected && !isHit) {
-                    btnStyle = 'border-red-500 bg-red-500/20 text-red-300 ring-2 ring-red-500/40';
-                  }
-                } else if (isSelected) {
-                  btnStyle = 'border-purple-500 bg-purple-500/20 text-white ring-2 ring-purple-500/40';
-                }
-
-                return (
-                  <button
-                    key={alt.letter}
-                    disabled={hasSubmitted}
-                    onClick={() => setSelectedChoice(alt.letter)}
-                    className={`w-full p-3 sm:p-3.5 rounded-xl border text-left text-xs sm:text-sm font-medium transition-all cursor-pointer flex items-start gap-3 ${btnStyle}`}
-                  >
-                    <span className="w-6 h-6 rounded-md bg-black/20 shrink-0 flex items-center justify-center font-mono font-bold text-xs mt-0.5">
-                      {alt.letter}
-                    </span>
-                    <span className="leading-snug">{cleanAlternativeText(alt.text || alt.label || alt.letter, alt.letter)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            /* Estilo Múltipla Escolha (Botões A, B, C, D, E para questões sem texto das alternativas salvo) */
-            <div className="grid grid-cols-5 gap-2.5">
-              {['A', 'B', 'C', 'D', 'E'].map(letter => {
-                const isSelected = selectedChoice === letter;
-                let btnStyle = 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-850 hover:border-slate-400 text-slate-700 dark:text-slate-200';
-
-                if (hasSubmitted) {
-                  if (letter === correctChoice) {
-                    btnStyle = 'border-emerald-500 bg-emerald-500/20 text-emerald-300 ring-2 ring-emerald-500/40';
-                  } else if (isSelected && !isHit) {
-                    btnStyle = 'border-red-500 bg-red-500/20 text-red-300 ring-2 ring-red-500/40';
-                  }
-                } else if (isSelected) {
-                  btnStyle = 'border-purple-500 bg-purple-500/20 text-white ring-2 ring-purple-500/40';
-                }
-
-                return (
-                  <button
-                    key={letter}
-                    disabled={hasSubmitted}
-                    onClick={() => setSelectedChoice(letter)}
-                    className={`p-3.5 rounded-xl border text-center font-mono font-black text-sm transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${btnStyle}`}
-                  >
-                    <span>{letter}</span>
-                  </button>
-                );
-              })}
-            </div>
+      {/* BLOCO 3: DECK TÁTIL DE JULGAMENTO / ALTERNATIVAS */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-slate-700 dark:text-slate-300">
+            Julgamento do item
+          </span>
+          {!hasSubmitted && (
+            <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+              {isCebraspeStyle ? 'Atalho: C ou E' : 'Atalho: A–E'}
+            </span>
           )}
         </div>
 
-        {/* Feedback Imediato pós-resposta (design editorial plano, sem caixas aninhadas) */}
-        <AnimatePresence>
-          {hasSubmitted && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              className="border-t border-slate-200 dark:border-slate-800 pt-4 mb-5 divide-y divide-slate-200/70 dark:divide-slate-800/80"
-            >
-              {/* Faixa 1: Resultado + Métricas FSRS em linha limpa */}
-              <div className="pb-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className={`flex items-center gap-2 font-bold text-sm ${
-                    isHit ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
-                  }`}>
-                    {isHit ? (
-                      <>
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>Você acertou na revisão</span>
-                      </>
-                    ) : (
-                      <>
-                        <XCircle className="w-4 h-4 shrink-0" />
-                        <span>Você errou novamente</span>
-                      </>
-                    )}
+        {isCebraspeStyle ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            {[
+              { letter: 'C', label: 'Certo' },
+              { letter: 'E', label: 'Errado' }
+            ].map((opt) => {
+              const isSelected = selectedChoice === opt.letter;
+              const isCorrectOpt = hasSubmitted && opt.letter === correctChoice;
+
+              let cardStyle =
+                'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/70 dark:hover:bg-slate-850/70';
+              let keyStyle =
+                'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700';
+              let radioStyle = 'border-slate-300 dark:border-slate-700';
+
+              if (isCorrectOpt) {
+                cardStyle =
+                  'border-emerald-500 bg-emerald-500/[0.1] text-emerald-900 dark:text-emerald-100 ring-1 ring-emerald-500/35';
+                keyStyle = 'bg-emerald-500 text-white dark:text-slate-950 border-emerald-500';
+                radioStyle = 'border-emerald-500 bg-emerald-500 text-white dark:text-slate-950';
+              } else if (hasSubmitted) {
+                cardStyle =
+                  'border-slate-200/60 dark:border-slate-800/60 bg-transparent text-slate-400 dark:text-slate-500 opacity-60';
+              } else if (isSelected) {
+                cardStyle =
+                  'border-sky-500 bg-sky-500/[0.09] text-slate-900 dark:text-white ring-1 ring-sky-500/40';
+                keyStyle = 'bg-sky-600 dark:bg-sky-500 text-white dark:text-slate-950 border-sky-500';
+                radioStyle = 'border-sky-500 bg-sky-500 text-white dark:text-slate-950';
+              }
+
+              return (
+                <button
+                  key={opt.letter}
+                  type="button"
+                  disabled={hasSubmitted}
+                  onClick={() => setSelectedChoice(opt.letter)}
+                  className={`p-3 sm:p-3.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 ${
+                    hasSubmitted ? 'cursor-default' : 'cursor-pointer'
+                  } ${cardStyle}`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center font-mono text-xs font-bold shrink-0 transition-colors ${keyStyle}`}
+                    >
+                      {opt.letter}
+                    </span>
+                    <div className="min-w-0">
+                      <span className="block text-sm font-bold leading-tight">{opt.label}</span>
+                    </div>
                   </div>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                    Gabarito <strong className="text-slate-900 dark:text-white">{correctChoice}</strong> · Marcou{' '}
-                    <strong className={isHit ? 'text-emerald-500 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'}>
-                      {selectedChoice}
-                    </strong>
+                  <span
+                    className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${radioStyle}`}
+                  >
+                    {((!hasSubmitted && isSelected) || isCorrectOpt) && (
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : hasFullAlternatives ? (
+          <div className="space-y-2">
+            {qData.alternatives.map((alt) => {
+              const isSelected = selectedChoice === alt.letter;
+              const isCorrectOpt = hasSubmitted && alt.letter === correctChoice;
+
+              let btnStyle =
+                'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700';
+              let keyStyle =
+                'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700';
+
+              if (isCorrectOpt) {
+                btnStyle =
+                  'border-emerald-500 bg-emerald-500/[0.1] text-emerald-900 dark:text-emerald-100 ring-1 ring-emerald-500/35';
+                keyStyle = 'bg-emerald-500 text-white dark:text-slate-950 border-emerald-500';
+              } else if (hasSubmitted) {
+                btnStyle =
+                  'border-slate-200/60 dark:border-slate-800/60 bg-transparent text-slate-400 dark:text-slate-500 opacity-65';
+              } else if (isSelected) {
+                btnStyle =
+                  'border-sky-500 bg-sky-500/[0.09] text-slate-900 dark:text-white ring-1 ring-sky-500/40';
+                keyStyle = 'bg-sky-600 dark:bg-sky-500 text-white dark:text-slate-950 border-sky-500';
+              }
+
+              return (
+                <button
+                  key={alt.letter}
+                  type="button"
+                  disabled={hasSubmitted}
+                  onClick={() => setSelectedChoice(alt.letter)}
+                  className={`w-full p-3 sm:p-3.5 rounded-xl border text-left text-[13.5px] font-medium transition-colors flex items-start gap-3 ${
+                    hasSubmitted ? 'cursor-default' : 'cursor-pointer'
+                  } ${btnStyle}`}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-md border shrink-0 flex items-center justify-center font-mono font-bold text-xs mt-0.5 transition-colors ${keyStyle}`}
+                  >
+                    {alt.letter}
+                  </span>
+                  <span className="leading-snug flex-1">
+                    {cleanAlternativeText(alt.text || alt.label || alt.letter, alt.letter)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-5 gap-2">
+            {['A', 'B', 'C', 'D', 'E'].map((letter) => {
+              const isSelected = selectedChoice === letter;
+              const isCorrectOpt = hasSubmitted && letter === correctChoice;
+
+              let btnStyle =
+                'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700';
+              if (isCorrectOpt) {
+                btnStyle =
+                  'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 ring-1 ring-emerald-500/40';
+              } else if (hasSubmitted) {
+                btnStyle =
+                  'border-slate-200/60 dark:border-slate-800/60 bg-transparent text-slate-400 dark:text-slate-500 opacity-60';
+              } else if (isSelected) {
+                btnStyle =
+                  'border-sky-500 bg-sky-500/12 text-sky-800 dark:text-sky-200 ring-1 ring-sky-500/40';
+              }
+
+              return (
+                <button
+                  key={letter}
+                  type="button"
+                  disabled={hasSubmitted}
+                  onClick={() => setSelectedChoice(letter)}
+                  className={`h-11 rounded-xl border text-center font-mono font-bold text-sm transition-colors flex items-center justify-center ${
+                    hasSubmitted ? 'cursor-default' : 'cursor-pointer'
+                  } ${btnStyle}`}
+                >
+                  <span>{letter}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* BLOCO 4: DOSSIÊ PÓS-RESPOSTA COM ABAS (ZERO SCROLL INFINITO) */}
+      <AnimatePresence>
+        {hasSubmitted && (
+          <motion.div
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-3.5"
+          >
+            {/* #21 Detector de Acerto por Sorte (itens Cebraspe gabarito Errado) */}
+            {isCebraspeStyle && correctChoice === 'E' && isHit && luckyAuditAnalysis && (
+              <div
+                data-testid="lucky-hit-detector-box"
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/60 p-3.5 text-xs space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    Onde estava o erro da assertiva?
+                  </span>
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Auditoria anti-chute
                   </span>
                 </div>
 
-                {fsrsPreview && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                    <div className="flex items-center gap-3 font-mono tabular-nums flex-wrap">
-                      <span>
-                        Dif <strong className="text-slate-700 dark:text-slate-200">{typeof fsrsPreview?.difficulty === 'number' ? fsrsPreview.difficulty.toFixed(1) : '—'}</strong>
+                <div className="flex flex-wrap gap-1.5">
+                  {luckyAuditAnalysis.chips.map((chip) => {
+                    const active = pickedErrorAxis === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        data-testid={`lucky-chip-${chip.id}`}
+                        onClick={() => {
+                          setPickedErrorAxis(chip.id);
+                          setLuckyAuditOverride(false);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                          active
+                            ? 'bg-sky-600 dark:bg-sky-500 text-white dark:text-slate-950 border-sky-600 dark:border-sky-500 font-semibold'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        <span>{chip.shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    data-testid="lucky-chip-unsure"
+                    onClick={() => {
+                      setPickedErrorAxis('unsure');
+                      setLuckyAuditOverride(false);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                      pickedErrorAxis === 'unsure'
+                        ? 'bg-amber-600 text-white border-amber-600 font-semibold'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-300 hover:border-amber-400/60'
+                    }`}
+                  >
+                    <span>Não lembro o motivo</span>
+                  </button>
+                </div>
+
+                {luckyAuditResult && (
+                  <div
+                    data-testid="lucky-hit-audit-result"
+                    className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${
+                      isLuckyHitFlagged
+                        ? 'border-amber-500/30 bg-amber-500/[0.08] text-amber-800 dark:text-amber-200'
+                        : 'border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-800 dark:text-emerald-200'
+                    }`}
+                  >
+                    <div className="font-semibold flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5">
+                        {isLuckyHitFlagged ? (
+                          <>
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <span>Acerto por sorte detectado</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <span>Motivo confirmado</span>
+                          </>
+                        )}
                       </span>
-                      <span>·</span>
-                      <span>
-                        Est <strong className="text-emerald-600 dark:text-emerald-400">{typeof fsrsPreview?.stability === 'number' ? fsrsPreview.stability.toFixed(1) + 'd' : '—'}</strong>
-                      </span>
-                      <span>·</span>
-                      <span>
-                        Intervalo <strong className="text-sky-600 dark:text-sky-400">+{fsrsPreview.nextInterval}d</strong>
-                      </span>
-                      {fsrsPreview.calibrationMultiplier && fsrsPreview.calibrationMultiplier !== 1 && (
-                        <>
-                          <span>·</span>
-                          <span
-                            className={fsrsPreview.calibrationMultiplier < 1 ? 'text-amber-500 dark:text-amber-300' : 'text-emerald-500 dark:text-emerald-300'}
-                            title={`Auto-Calibração FSRS em ${fsrsPreview.subjectLabel}: multiplicador ${fsrsPreview.calibrationMultiplier.toFixed(2)}x`}
-                          >
-                            🎛️ {fsrsPreview.calibrationMultiplier.toFixed(2)}x
-                          </span>
-                        </>
+                      {isLuckyHitFlagged && (
+                        <button
+                          type="button"
+                          onClick={() => setLuckyAuditOverride(true)}
+                          className="text-[11px] font-medium underline hover:opacity-80 cursor-pointer"
+                        >
+                          Eu sabia o motivo real (usar FSRS normal)
+                        </button>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
-                      <Calendar className="w-3.5 h-3.5 text-purple-400" />
-                      <span>Próxima: <strong>{fsrsPreview.formattedDate}</strong></span>
-                    </div>
+                    <p className="mt-1 text-slate-600 dark:text-slate-300">{luckyAuditResult.reason}</p>
+                    {isLuckyHitFlagged && luckyAuditResult.evidenceSnippet && (
+                      <p className="mt-1 text-[11px] italic text-amber-700 dark:text-amber-200/85">
+                        Trecho do gabarito: &ldquo;{luckyAuditResult.evidenceSnippet}&rdquo;
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
+            )}
 
-              {/* #21 Detector de Acerto por Sorte (itens Cebraspe gabarito Errado) */}
-              {isCebraspeStyle && correctChoice === 'E' && isHit && luckyAuditAnalysis && (
-                <div
-                  data-testid="lucky-hit-detector-box"
-                  className="py-3.5 text-xs space-y-2"
+            {/* Dossiê em Abas: Gabarito & Bizu | Cirurgia IA | Precedentes */}
+            <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">
+              <div
+                role="tablist"
+                aria-label="Dossiê da questão"
+                className="flex items-center gap-1 p-1.5 bg-slate-50/90 dark:bg-slate-950/70 border-b border-slate-200/80 dark:border-slate-800 overflow-x-auto no-scrollbar"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveDossierTab === 'gabarito'}
+                  onClick={() => setDossierTab('gabarito')}
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    effectiveDossierTab === 'gabarito'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200/90 dark:border-slate-700 shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 border border-transparent'
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      🧨 Onde estava o erro da assertiva?
-                    </span>
-                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                      1 clique · anti-acerto por sorte
-                    </span>
-                  </div>
+                  <GraduationCap className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                  <span>Gabarito & Bizu</span>
+                </button>
 
-                  <div className="flex flex-wrap gap-1.5">
-                    {luckyAuditAnalysis.chips.map((chip) => {
-                      const active = pickedErrorAxis === chip.id;
-                      return (
-                        <button
-                          key={chip.id}
-                          type="button"
-                          data-testid={`lucky-chip-${chip.id}`}
-                          onClick={() => {
-                            setPickedErrorAxis(chip.id);
-                            setLuckyAuditOverride(false);
-                          }}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 ${
-                            active
-                              ? 'bg-purple-600 text-white'
-                              : 'bg-slate-100 dark:bg-slate-800/75 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          <span>{chip.icon}</span>
-                          <span>{chip.shortLabel}</span>
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      data-testid="lucky-chip-unsure"
-                      onClick={() => {
-                        setPickedErrorAxis('unsure');
-                        setLuckyAuditOverride(false);
-                      }}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 ${
-                        pickedErrorAxis === 'unsure'
-                          ? 'bg-amber-600 text-white'
-                          : 'bg-slate-100 dark:bg-slate-800/75 text-amber-700 dark:text-amber-200/85 hover:bg-slate-200 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span>🎲</span>
-                      <span>Não lembro o motivo</span>
-                    </button>
-                  </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveDossierTab === 'cirurgia'}
+                  onClick={() => setDossierTab('cirurgia')}
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    effectiveDossierTab === 'cirurgia'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200/90 dark:border-slate-700 shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  <Microscope className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                  <span>Cirurgia IA</span>
+                </button>
 
-                  {luckyAuditResult && (
-                    <div
-                      data-testid="lucky-hit-audit-result"
-                      className={`border-l-2 pl-3 py-0.5 text-[11px] leading-relaxed ${
-                        isLuckyHitFlagged
-                          ? 'border-amber-400 text-amber-700 dark:text-amber-200'
-                          : 'border-emerald-400 text-emerald-700 dark:text-emerald-200'
-                      }`}
-                    >
-                      <div className="font-semibold flex items-center justify-between gap-2 flex-wrap">
-                        <span>
-                          {isLuckyHitFlagged ? '⚠️ Acerto por sorte detectado!' : '✅ Motivo confirmado!'}
-                        </span>
-                        {isLuckyHitFlagged && (
+                {hitPrecedents.length > 0 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveDossierTab === 'precedentes'}
+                    onClick={() => setDossierTab('precedentes')}
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      effectiveDossierTab === 'precedentes'
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200/90 dark:border-slate-700 shadow-2xs'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    <Link2 className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
+                    <span>Precedentes ({hitPrecedents.length})</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="p-3.5 sm:p-4">
+                {effectiveDossierTab === 'gabarito' && (
+                  <div className="space-y-3.5">
+                    {/* Comentário do Professor / Charlie IA / Comunidade */}
+                    {!isEditingTeacherComment ? (
+                      <div className="space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                            {qData.commentSource === 'charlie' ? (
+                              <>
+                                <Bot className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                                <span>Explicação Charlie IA</span>
+                              </>
+                            ) : qData.commentSource === 'aluno' ? (
+                              <>
+                                <MessageSquare className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                                <span>Comentário da comunidade</span>
+                              </>
+                            ) : (
+                              <>
+                                <GraduationCap className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                                <span>Comentário do professor</span>
+                              </>
+                            )}
+                          </span>
                           <button
                             type="button"
-                            onClick={() => setLuckyAuditOverride(true)}
-                            className="text-[10px] underline hover:opacity-80 cursor-pointer"
+                            onClick={() => {
+                              setTeacherCommentDraft(qData.teacherComment || '');
+                              setIsEditingTeacherComment(true);
+                            }}
+                            className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline shrink-0 cursor-pointer"
                           >
-                            Eu sabia o motivo real (usar FSRS normal)
+                            {qData.teacherComment ? 'Editar' : '+ Colar comentário'}
                           </button>
+                        </div>
+                        {qData.teacherComment ? (
+                          <div className="text-[13.5px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto custom-scrollbar pr-1">
+                            {qData.teacherComment}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-400 dark:text-slate-500">
+                            Nenhum comentário salvo ainda. Abra o gabarito comentado no Projeto Caveira para capturar pela extensão ou cole manualmente acima.
+                          </p>
                         )}
                       </div>
-                      <p className="mt-0.5 text-slate-600 dark:text-slate-300">{luckyAuditResult.reason}</p>
-                      {isLuckyHitFlagged && luckyAuditResult.evidenceSnippet && (
-                        <p className="mt-1 text-[10px] italic text-amber-600 dark:text-amber-200/80">
-                          Trecho do gabarito: &ldquo;{luckyAuditResult.evidenceSnippet}&rdquo;
-                        </p>
+                    ) : (
+                      <div className="space-y-2">
+                        <textarea
+                          rows={4}
+                          autoFocus
+                          value={teacherCommentDraft}
+                          onChange={(e) => setTeacherCommentDraft(e.target.value)}
+                          placeholder="Cole ou digite aqui o comentário do professor / fundamentação legal do gabarito..."
+                          className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500 resize-y"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingTeacherComment(false)}
+                            className="h-8 px-3 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSaveTeacherComment}
+                            className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>Salvar</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Seu Bizu Tático */}
+                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                      {!isEditingBizu ? (
+                        <div className="rounded-lg bg-amber-500/[0.06] border border-amber-500/20 px-3 py-2.5 text-xs flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-2 min-w-0">
+                            <Lightbulb className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <span className="font-semibold text-amber-800 dark:text-amber-200 block text-[11px]">
+                                Seu bizu tático
+                              </span>
+                              <p className="text-slate-700 dark:text-slate-200 leading-relaxed mt-0.5">
+                                {qData.userNote || (
+                                  <span className="text-slate-400 dark:text-slate-500">
+                                    Anote a palavra-chave ou artigo de lei para fixar na próxima revisão.
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBizuDraft(qData.userNote || '');
+                              setIsEditingBizu(true);
+                            }}
+                            className="text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            {qData.userNote ? 'Editar' : '+ Anotar'}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={bizuDraft}
+                            onChange={(e) => setBizuDraft(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && handleSaveBizu()}
+                            placeholder="Anote a pegadinha ou artigo da lei para a próxima revisão..."
+                            className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-amber-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleSaveBizu}
+                            className="h-9 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>Salvar</span>
+                          </button>
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
 
-              {/* #17 Detetive de Precedentes (100% Local) */}
-              <FsrsPrecedentCard precedents={hitPrecedents} currentHit={isHit} />
-
-              {/* #1 Mutador · #7 Raio-X do Erro · #9 Advogado do Diabo · #14 Ocorrência na BR */}
-              <FsrsAiSurgeryPanel
-                qData={qData}
-                isHit={isHit}
-                activeTool={activeAiTool}
-                onActiveToolChange={setActiveAiTool}
-                onXrayReady={setXrayData}
-                onSaveBizuText={(text) => {
-                  if (qData.id && text) {
-                    updateCaveiraQuestion(qData.id, { userNote: text.trim() });
-                  }
-                }}
-              />
-
-              {/* Comentário do Professor / Gabarito Comentado */}
-              {!isEditingTeacherComment ? (
-                <div className="py-3.5 text-xs space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                      {qData.commentSource === 'charlie'
-                        ? '🤖 Explicação Charlie IA'
-                        : qData.commentSource === 'aluno'
-                        ? '💬 Comentário da Comunidade'
-                        : '🎓 Comentário do Professor'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTeacherCommentDraft(qData.teacherComment || '');
-                        setIsEditingTeacherComment(true);
+                {effectiveDossierTab === 'cirurgia' && (
+                  <div className="-my-3.5">
+                    <FsrsAiSurgeryPanel
+                      qData={qData}
+                      isHit={isHit}
+                      activeTool={activeAiTool}
+                      onActiveToolChange={setActiveAiTool}
+                      onXrayReady={setXrayData}
+                      onSaveBizuText={(text) => {
+                        if (qData.id && text) {
+                          updateCaveiraQuestion(qData.id, { userNote: text.trim() });
+                        }
                       }}
-                      className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline shrink-0 cursor-pointer"
-                    >
-                      {qData.teacherComment ? 'Editar' : '+ Colar comentário'}
-                    </button>
+                    />
                   </div>
-                  {qData.teacherComment ? (
-                    <div className="text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                      {qData.teacherComment}
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-400 italic">
-                      Nenhum comentário salvo ainda. Ao abrir a aba &ldquo;Comentário do Professor&rdquo; no Projeto Caveira, a extensão captura automaticamente — ou clique em &ldquo;+ Colar comentário&rdquo;.
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="py-3.5 space-y-2">
-                  <textarea
-                    rows={4}
-                    autoFocus
-                    value={teacherCommentDraft}
-                    onChange={(e) => setTeacherCommentDraft(e.target.value)}
-                    placeholder="Cole ou digite aqui o comentário do professor / fundamentação legal do gabarito..."
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500 resize-y"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsEditingTeacherComment(false)}
-                      className="text-xs font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-white px-3 py-1.5 rounded-lg cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveTeacherComment}
-                      className="bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
-                    >
-                      <Save className="w-3.5 h-3.5" /> Salvar
-                    </button>
+                )}
+
+                {effectiveDossierTab === 'precedentes' && hitPrecedents.length > 0 && (
+                  <div className="-my-3">
+                    <FsrsPrecedentCard precedents={hitPrecedents} currentHit={isHit} />
                   </div>
-                </div>
-              )}
-
-              {/* Seu Bizu Tático */}
-              {!isEditingBizu ? (
-                <div className="py-3 text-xs flex items-center justify-between gap-2">
-                  <span className="text-slate-600 dark:text-slate-300">
-                    💡 <strong className="text-slate-800 dark:text-slate-100">Seu Bizu:</strong>{' '}
-                    {qData.userNote || <em className="text-slate-400">Nenhum bizu salvo nesta questão.</em>}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBizuDraft(qData.userNote || '');
-                      setIsEditingBizu(true);
-                    }}
-                    className="text-[11px] font-semibold text-amber-600 dark:text-amber-300 hover:underline shrink-0 cursor-pointer"
-                  >
-                    {qData.userNote ? 'Editar' : '+ Adicionar'}
-                  </button>
-                </div>
-              ) : (
-                <div className="py-3 flex items-center gap-2">
-                  <input
-                    type="text"
-                    autoFocus
-                    value={bizuDraft}
-                    onChange={(e) => setBizuDraft(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSaveBizu()}
-                    placeholder="Anote a pegadinha ou artigo da lei para a próxima revisão..."
-                    className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-amber-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveBizu}
-                    className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-3 py-2 rounded-xl flex items-center gap-1 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" /> Salvar
-                  </button>
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Botão de Ação / Graduação FSRS */}
-        <div className="mt-auto pt-2">
-          {!hasSubmitted ? (
-            <button
-              disabled={!selectedChoice}
-              onClick={handleSubmitAnswer}
-              className="w-full py-3.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:grayscale text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all cursor-pointer"
-            >
-              Confirmar Resposta (Enter)
-            </button>
-          ) : isHit && isLuckyHitFlagged ? (
-            <button
-              type="button"
-              data-testid="btn-submit-lucky-hit"
-              onClick={() => handleFinishReview(0.0, { luckyHit: true })}
-              className="w-full py-3.5 font-black text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 bg-amber-600 hover:bg-amber-500 text-white"
-            >
-              <span>
-                ⚠️ Reagendar Curto (+1d) · Acerto por Sorte (Enter)
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          ) : isHit && fsrsOptions ? (
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center">
-                Avalie o grau de esforço desta questão para agendar no FSRS (Teclas 1, 2 ou 3):
-              </p>
-              <div className="grid grid-cols-3 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleFinishReview(0.65)}
-                  className="py-3 px-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 shadow-md"
-                >
-                  <span className="text-xs font-black uppercase tracking-wider">😓 Difícil (1)</span>
-                  <span className="text-[11px] font-bold text-amber-300">
-                    +{fsrsOptions[2].nextInterval}d ({fsrsOptions[2].shortDate})
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleFinishReview(0.85)}
-                  className="py-3 px-2 rounded-xl border border-emerald-500/50 bg-emerald-600 hover:bg-emerald-500 text-white transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 shadow-lg ring-2 ring-emerald-500/30"
-                >
-                  <span className="text-xs font-black uppercase tracking-wider">🎯 Bom (2 / Enter)</span>
-                  <span className="text-[11px] font-bold text-emerald-100">
-                    +{fsrsOptions[3].nextInterval}d ({fsrsOptions[3].shortDate})
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleFinishReview(1.0)}
-                  className="py-3 px-2 rounded-xl border border-blue-500/40 bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 shadow-md"
-                >
-                  <span className="text-xs font-black uppercase tracking-wider">⚡ Fácil (3)</span>
-                  <span className="text-[11px] font-bold text-blue-300">
-                    +{fsrsOptions[4].nextInterval}d ({fsrsOptions[4].shortDate})
-                  </span>
-                </button>
+                )}
               </div>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => handleFinishReview(0.0)}
-              className="w-full py-3.5 font-black text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 bg-red-600 hover:bg-red-500 text-white"
-            >
-              <span>
-                🔁 Reagendar para Amanhã (+{fsrsOptions?.[1]?.nextInterval || 1}d) e Ir para a Próxima (Enter)
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* BLOCO 5: DOCK DE AÇÃO / AGENDAMENTO FSRS */}
+      <div className="mt-auto pt-1">
+        {!hasSubmitted ? (
+          <button
+            type="button"
+            disabled={!selectedChoice}
+            onClick={handleSubmitAnswer}
+            className="w-full h-11 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 disabled:bg-slate-100 dark:disabled:bg-slate-850 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:border disabled:border-slate-200 dark:disabled:border-slate-800 text-white dark:text-slate-950 font-semibold text-sm transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-2.5"
+          >
+            <span>Confirmar resposta</span>
+            <kbd className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-black/10 dark:bg-black/20">
+              Enter
+            </kbd>
+          </button>
+        ) : isHit && isLuckyHitFlagged ? (
+          <button
+            type="button"
+            data-testid="btn-submit-lucky-hit"
+            onClick={() => handleFinishReview(0.0, { luckyHit: true })}
+            className="w-full h-11 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>Reagendar curto (+1d) · Acerto por sorte</span>
+            <ArrowRight className="w-4 h-4 shrink-0" />
+          </button>
+        ) : isHit && fsrsOptions ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                Agendar próxima revisão
               </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+              <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+                Teclas 1, 2 ou 3
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => handleFinishReview(0.65)}
+                className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.08] hover:bg-amber-500/[0.15] text-amber-800 dark:text-amber-200 transition-colors cursor-pointer text-left space-y-1"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold">Difícil</span>
+                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                    1
+                  </kbd>
+                </div>
+                <div className="font-mono text-[11px] font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                  +{fsrsOptions[2].nextInterval}d <span className="opacity-70">· {fsrsOptions[2].shortDate}</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleFinishReview(0.85)}
+                className="p-2.5 rounded-xl border border-emerald-600 dark:border-emerald-500 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 transition-colors cursor-pointer text-left space-y-1"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold">Bom</span>
+                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-black/15">
+                    2 · ↵
+                  </kbd>
+                </div>
+                <div className="font-mono text-[11px] font-semibold tabular-nums opacity-95">
+                  +{fsrsOptions[3].nextInterval}d <span className="opacity-80">· {fsrsOptions[3].shortDate}</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleFinishReview(1.0)}
+                className="p-2.5 rounded-xl border border-sky-500/30 bg-sky-500/[0.08] hover:bg-sky-500/[0.15] text-sky-800 dark:text-sky-200 transition-colors cursor-pointer text-left space-y-1"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold">Fácil</span>
+                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                    3
+                  </kbd>
+                </div>
+                <div className="font-mono text-[11px] font-semibold tabular-nums text-sky-700 dark:text-sky-300">
+                  +{fsrsOptions[4].nextInterval}d <span className="opacity-70">· {fsrsOptions[4].shortDate}</span>
+                </div>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => handleFinishReview(0.0)}
+            className="w-full h-11 px-4 rounded-xl bg-red-600 hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500 text-white font-semibold text-sm transition-colors cursor-pointer flex items-center justify-between"
+          >
+            <RotateCcw className="w-4 h-4 shrink-0" />
+            <span>Reagendar (+{fsrsOptions?.[1]?.nextInterval || 1}d) e próxima</span>
+            <kbd className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-black/20">
+              Enter
+            </kbd>
+          </button>
+        )}
+      </div>
     </motion.div>
   );
 

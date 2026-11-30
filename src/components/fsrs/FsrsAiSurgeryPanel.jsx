@@ -4,7 +4,6 @@ import {
   Dna,
   Flame,
   Siren,
-  KeyRound,
   RefreshCw,
   CheckCircle2,
   XCircle,
@@ -19,8 +18,6 @@ import {
   generateDevilsAdvocate,
   generateBrOccurrenceCase,
   isOccurrenceRecommended,
-  getStoredGeminiApiKey,
-  saveStoredGeminiApiKey,
 } from '../../lib/questionAiService';
 
 // Painel Cirúrgico pós-resposta do FSRS (design plano, sem caixas aninhadas):
@@ -41,9 +38,6 @@ export default function FsrsAiSurgeryPanel({
   const [mutationAnswers, setMutationAnswers] = useState({});
   const [devilPicked, setDevilPicked] = useState(null);
   const [occurrencePicked, setOccurrencePicked] = useState(null);
-  const [showKeyBox, setShowKeyBox] = useState(false);
-  const [apiKeyDraft, setApiKeyDraft] = useState(() => getStoredGeminiApiKey());
-  const [hasKey, setHasKey] = useState(() => Boolean(getStoredGeminiApiKey()));
   const [bizuSavedToast, setBizuSavedToast] = useState(false);
   const [trackedQuestionId, setTrackedQuestionId] = useState(qData?.id);
 
@@ -89,14 +83,6 @@ export default function FsrsAiSurgeryPanel({
       setLoadingTool(null);
     }
   };
-
-  const handleSaveKey = () => {
-    saveStoredGeminiApiKey(apiKeyDraft);
-    const clean = apiKeyDraft.trim();
-    setHasKey(Boolean(clean));
-    setShowKeyBox(false);
-  };
-
   const occurrenceHighlight = isOccurrenceRecommended(qData);
   const devilRecommended = isHit && (qData?.confidence === 'duvida' || qData?.confidence === 'chute');
   const activeResult = activeTool ? results[activeTool] : null;
@@ -172,44 +158,7 @@ export default function FsrsAiSurgeryPanel({
             );
           })}
         </div>
-
-        <button
-          type="button"
-          data-testid="btn-toggle-gemini-key"
-          onClick={() => setShowKeyBox((v) => !v)}
-          className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer inline-flex items-center gap-1.5"
-          title="Configurar chave Gemini IA (Google AI Studio)"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${hasKey ? 'bg-emerald-400' : 'bg-slate-400'}`} />
-          <KeyRound className="w-3 h-3" />
-          <span>{hasKey ? 'Gemini IA' : 'Chave Gemini'}</span>
-        </button>
       </div>
-
-      {/* Micro-painel de Chave Gemini */}
-      {showKeyBox && (
-        <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80 text-xs space-y-2">
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Cole sua chave gratuita do <strong>Google AI Studio</strong> (mesma do Scanner OCR). Sem chave, roda no motor local offline.
-          </p>
-          <div className="flex items-center gap-2">
-            <input
-              type="password"
-              value={apiKeyDraft}
-              onChange={(e) => setApiKeyDraft(e.target.value)}
-              placeholder="AIza..."
-              className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500"
-            />
-            <button
-              type="button"
-              onClick={handleSaveKey}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 font-bold text-[11px] cursor-pointer"
-            >
-              Salvar
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Conteúdo plano da ferramenta ativa (sem caixa externa pesada) */}
       {activeTool && (

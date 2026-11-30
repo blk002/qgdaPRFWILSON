@@ -893,12 +893,34 @@ export default function AbaHoje({ onGoToTab }) {
           data-tour="hoje-revisoes"
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-4 flex flex-col"
         >
-          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <BrainCircuit className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white truncate">
-                Fila de revisão
-              </h2>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pb-3.5 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <BrainCircuit className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white truncate">
+                  Fila de revisão
+                </h2>
+              </div>
+
+              <span
+                aria-hidden="true"
+                className="hidden sm:inline-block h-3.5 w-px bg-slate-200 dark:bg-slate-800 shrink-0"
+              />
+
+              {totalDueCount > 0 ? (
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400 min-w-0">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="leading-snug">
+                    Você tem <strong className="font-mono font-bold tabular-nums">{totalDueCount}</strong>{' '}
+                    {totalDueCount === 1 ? 'item agendado' : 'itens agendados'} para revisar hoje.
+                  </span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 min-w-0">
+                  <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="leading-snug">Nenhuma revisão pendente para hoje.</span>
+                </div>
+              )}
             </div>
 
             {dueReviews.length > 1 ? (
@@ -926,27 +948,11 @@ export default function AbaHoje({ onGoToTab }) {
                 </button>
               </div>
             ) : (
-              <span className={`text-xs font-medium ${totalDueCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              <span className={`text-xs font-medium shrink-0 ${totalDueCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                 {totalDueCount > 0 ? `${totalDueCount} ${totalDueCount === 1 ? 'pendente' : 'pendentes'}` : 'Em dia'}
               </span>
             )}
           </div>
-
-          {/* Status de pendências */}
-          {totalDueCount > 0 ? (
-            <div className="px-3.5 py-2.5 rounded-lg bg-red-500/10 border border-red-500/25 flex items-center gap-2 text-xs font-medium text-red-600 dark:text-red-400">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                Você tem <strong className="font-mono font-bold tabular-nums">{totalDueCount}</strong>{' '}
-                {totalDueCount === 1 ? 'item agendado' : 'itens agendados'} para revisar hoje.
-              </span>
-            </div>
-          ) : (
-            <div className="px-3.5 py-2.5 rounded-lg bg-emerald-500/8 border border-emerald-500/20 flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              <CheckCircle className="w-4 h-4 shrink-0" />
-              <span>Nenhuma revisão pendente para hoje.</span>
-            </div>
-          )}
 
           {dueProgressiveReviews.length > 0 && (
             <div className="space-y-2.5">
@@ -981,6 +987,7 @@ export default function AbaHoje({ onGoToTab }) {
                 key={activeReview.id}
                 review={activeReview}
                 inline={true}
+                embedded={true}
                 onClose={() => {}}
                 onCompleted={() => setReviewIdx(0)}
               />

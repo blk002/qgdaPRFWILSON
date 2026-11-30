@@ -1,13 +1,21 @@
 import React from 'react';
-import { Crosshair, CalendarClock, Trash2, Trophy, CheckCircle2, Clock } from 'lucide-react';
+import { Crosshair, CalendarClock, Trash2, Trophy, Clock } from 'lucide-react';
 import { CAVEIRA_DIFFICULTY_LEVELS } from '../lib/caveiraDifficulty';
 
-const STEP_TONES = {
-  emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-  sky: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
-  amber: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
-  orange: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30',
-  rose: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+const STEP_BAR_COLORS = {
+  emerald: 'bg-emerald-500',
+  sky: 'bg-sky-500',
+  amber: 'bg-amber-500',
+  orange: 'bg-orange-500',
+  rose: 'bg-rose-500',
+};
+
+const STEP_TEXT_COLORS = {
+  emerald: 'text-emerald-600 dark:text-emerald-400',
+  sky: 'text-sky-600 dark:text-sky-400',
+  amber: 'text-amber-600 dark:text-amber-400',
+  orange: 'text-orange-600 dark:text-orange-400',
+  rose: 'text-rose-600 dark:text-rose-400',
 };
 
 export default function ProgressiveReviewCard({
@@ -51,13 +59,16 @@ export default function ProgressiveReviewCard({
 
   return (
     <div
-      className={`bg-white dark:bg-slate-900 rounded-xl border border-slate-200/85 dark:border-slate-800 ${
-        compact ? 'p-3.5 space-y-2.5' : 'p-4 sm:p-5 space-y-3.5'
+      className={`rounded-xl border border-slate-200/85 dark:border-slate-800 ${
+        compact
+          ? 'bg-slate-50/75 dark:bg-slate-850/55 p-3.5 space-y-3'
+          : 'bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3.5'
       }`}
     >
-      <div className="flex items-start justify-between gap-2.5">
+      {/* Linha 1: Identidade + Nível atual */}
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
-          <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-1.5 flex-wrap text-xs text-slate-500 dark:text-slate-400">
             <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
             <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
               {review.subjectName || 'Disciplina'}
@@ -69,68 +80,83 @@ export default function ProgressiveReviewCard({
               </>
             )}
           </div>
-          <h3 className={`${compact ? 'text-sm' : 'text-base'} font-bold text-slate-900 dark:text-white leading-snug`}>
+          <h3 className={`${compact ? 'text-sm' : 'text-base'} font-semibold text-slate-900 dark:text-white leading-snug`}>
             {review.title || review.topicName}
           </h3>
         </div>
 
-        {review.mastered ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold shrink-0">
-            <Trophy className="w-3 h-3" />
-            <span>Blindado</span>
-          </span>
-        ) : (
-          <span
-            className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 ${
-              STEP_TONES[currentLevel.tone] || STEP_TONES.sky
-            }`}
-          >
-            {currentLevel.label}
-          </span>
-        )}
-      </div>
-
-      {/* Escada de Maestria (5 níveis oficiais do Caveira) */}
-      <div className="flex flex-wrap items-center gap-1">
-        {CAVEIRA_DIFFICULTY_LEVELS.map((lvl) => {
-          const isDone = review.mastered || lvl.id < currentId;
-          const isCurrent = !review.mastered && lvl.id === currentId;
-          return (
+        <div className="flex items-center gap-1.5 shrink-0">
+          {review.mastered ? (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+              <Trophy className="w-3.5 h-3.5" />
+              <span>Blindado</span>
+            </span>
+          ) : (
             <span
-              key={lvl.id}
-              title={`${lvl.label} (${lvl.rateLabel})`}
-              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border inline-flex items-center gap-1 ${
-                isDone
-                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
-                  : isCurrent
-                    ? STEP_TONES[lvl.tone] || STEP_TONES.sky
-                    : 'bg-slate-50 dark:bg-slate-850 text-slate-400 dark:text-slate-500 border-slate-200/80 dark:border-slate-800'
+              className={`text-xs font-semibold whitespace-nowrap ${
+                STEP_TEXT_COLORS[currentLevel.tone] || STEP_TEXT_COLORS.sky
               }`}
             >
-              {isDone && <CheckCircle2 className="w-2.5 h-2.5" />}
-              <span>{lvl.shortLabel}</span>
+              {currentLevel.label}
             </span>
-          );
-        })}
+          )}
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-medium text-slate-600 dark:text-slate-300">
-            {targetQuestions} questões inéditas · 100% para subir
+      {/* Linha 2: Escada de Maestria em barra segmentada limpa (5 níveis oficiais do Caveira) */}
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-5 gap-1.5" aria-label="Progresso de dificuldade">
+          {CAVEIRA_DIFFICULTY_LEVELS.map((lvl) => {
+            const isDone = review.mastered || lvl.id < currentId;
+            const isCurrent = !review.mastered && lvl.id === currentId;
+            return (
+              <div key={lvl.id} title={`${lvl.label} (${lvl.rateLabel})`} className="space-y-1">
+                <div
+                  className={`h-1.5 rounded-full transition-colors ${
+                    isDone
+                      ? 'bg-emerald-500'
+                      : isCurrent
+                        ? STEP_BAR_COLORS[lvl.tone] || 'bg-sky-500'
+                        : 'bg-slate-200 dark:bg-slate-800'
+                  }`}
+                />
+                <span
+                  className={`block text-[10px] leading-none truncate ${
+                    isCurrent
+                      ? `font-semibold ${STEP_TEXT_COLORS[lvl.tone] || STEP_TEXT_COLORS.sky}`
+                      : isDone
+                        ? 'font-medium text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {lvl.shortLabel}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Linha 3: Metadados limpos + Ações */}
+      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-x-2 gap-y-1 flex-wrap tabular-nums">
+          <span className="font-medium text-slate-700 dark:text-slate-300">
+            {targetQuestions} questões inéditas
           </span>
+          <span aria-hidden="true">·</span>
+          <span>100% para subir</span>
           {lastAttempt && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                Última: {lastAttempt.hits}/{lastAttempt.total}
+              <span className="font-mono">
+                Última {lastAttempt.hits}/{lastAttempt.total}
               </span>
             </>
           )}
           {review.nextDateStr && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+              <span className="inline-flex items-center gap-1 font-mono">
                 <Clock className="w-3 h-3 text-slate-400" />
                 {review.nextDateStr.split('-').reverse().slice(0, 2).join('/')}
               </span>
@@ -138,12 +164,12 @@ export default function ProgressiveReviewCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {isFuture && typeof onAdvanceToToday === 'function' && (
             <button
               type="button"
               onClick={() => onAdvanceToToday(review.id)}
-              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               title="Adiantar revisão para hoje"
             >
               <CalendarClock className="w-3.5 h-3.5 text-sky-500" />
@@ -153,7 +179,7 @@ export default function ProgressiveReviewCard({
           <button
             type="button"
             onClick={handleStart}
-            className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Crosshair className="w-3.5 h-3.5" />
             <span>
@@ -166,7 +192,7 @@ export default function ProgressiveReviewCard({
               onClick={() => onDelete(review.id)}
               aria-label="Remover revisão de aula"
               title="Remover revisão de aula"
-              className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
