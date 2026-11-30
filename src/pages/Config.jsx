@@ -53,7 +53,7 @@ import {
   formatMinutesToFriendly,
   calculateLessonsForGoal
 } from '../lib/durationHelpers';
-import { extractCourseIdFromUrl } from '../lib/caveiraLessonLinks';
+import { extractCourseIdFromUrl, extractModuleIdFromUrl, extractVideoIdFromUrl, isCourseRootUrl } from '../lib/caveiraLessonLinks';
 import { APP_VERSION } from '../version';
 import CaveiraDifficultySelector from '../components/CaveiraDifficultySelector';
 import { DEFAULT_CAVEIRA_QUESTION_PREFS } from '../lib/caveiraDifficulty';
@@ -1923,20 +1923,49 @@ export default function Config({
                     onChange={(e) => {
                       const val = e.target.value.trim();
                       const cid = extractCourseIdFromUrl(val);
+                      const isRoot = isCourseRootUrl(val);
                       setDraftSubject((prev) => ({
                         ...prev,
                         caveiraModuleUrl: val,
                         caveiraCourseId: cid || '',
+                        topics: (prev.topics || []).map((t) => {
+                          const tCid = extractCourseIdFromUrl(t?.caveiraModuleUrl || t?.caveiraCourseId);
+                          const tConflictCourse = Boolean(cid && tCid && tCid !== cid);
+                          const tStaleSubmodule = Boolean(isRoot && tCid === cid && extractModuleIdFromUrl(t?.caveiraModuleUrl));
+                          const cleanLessons = (t.lessons || []).map((l) => {
+                            const lUrl = String(l?.caveiraUrl || l?.url || '');
+                            const lCid = extractCourseIdFromUrl(lUrl);
+                            const lConflict = Boolean(cid && lCid && lCid !== cid);
+                            const lGenericSubmod = Boolean(isRoot && lCid === cid && extractModuleIdFromUrl(lUrl) && !extractVideoIdFromUrl(lUrl));
+                            if (!lConflict && !lGenericSubmod) return l;
+                            const nl = { ...l };
+                            delete nl.caveiraUrl;
+                            delete nl.url;
+                            delete nl.caveiraVideoId;
+                            if (lConflict) {
+                              delete nl.caveiraCourseId;
+                              delete nl.caveiraCourseName;
+                            }
+                            return nl;
+                          });
+                          return {
+                            ...t,
+                            ...(tConflictCourse || tStaleSubmodule
+                              ? { caveiraModuleUrl: val, caveiraCourseId: cid || '' }
+                              : {}),
+                            lessons: cleanLessons,
+                          };
+                        }),
                       }));
                     }}
-                    placeholder="URL padrão do curso/módulo (opcional)"
+                    placeholder="URL padrão do curso/módulo (ex.: https://app.caveira.com/courses/197)"
                     className="w-full h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
                   />
                   <input
                     type="text"
                     value={draftSubject.caveiraCourseName || ''}
                     onChange={(e) => setDraftSubject((prev) => ({ ...prev, caveiraCourseName: e.target.value }))}
-                    placeholder="Nome do curso (ex.: Português para Iniciantes - Parte 1)"
+                    placeholder="Nome do curso (ex.: Português do Zero)"
                     className="w-full h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
                   />
                 </div>

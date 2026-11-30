@@ -5,7 +5,7 @@ import { PATENTES, MEDALHAS } from '../hooks/useGamification';
 import { PET_FOODS, PET_LEVELS } from '../data/petConstants';
 import { parseDurationToSeconds, calculateLessonsForGoal } from '../lib/durationHelpers';
 import { normalizeCourseLookupKey } from '../lib/courseIndexParser';
-import { extractCourseIdFromUrl, scoreLessonTitleMatch } from '../lib/caveiraLessonLinks';
+import { extractCourseIdFromUrl, extractModuleIdFromUrl, extractVideoIdFromUrl, normalizePortuguesCaveiraBinding, scoreLessonTitleMatch } from '../lib/caveiraLessonLinks';
 import { applySubjectDaysToSchedule } from '../lib/calendarBulkOps';
 import { normalizeErrorReason, getErrorCauseMeta } from '../lib/errorAutopsy';
 import { decodeHtmlEntities, hasHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
@@ -356,6 +356,11 @@ const normalizeHydratedState = (raw, currentCaveira = []) => {
       mastered: Array.isArray(cleanData.discursivaData.mastered) ? cleanData.discursivaData.mastered : [],
       customRepertorios: Array.isArray(cleanData.discursivaData.customRepertorios) ? cleanData.discursivaData.customRepertorios : []
     };
+  }
+
+  // Normaliza vínculo de Português para Português do Zero (curso 197 raiz)
+  if (cleanData.subjects && typeof cleanData.subjects === 'object') {
+    cleanData.subjects = normalizePortuguesCaveiraBinding(cleanData.subjects);
   }
 
   // Mescla caveiraQuestions preservando dados da nuvem e locais
@@ -5619,9 +5624,12 @@ export const useStore = create(
                 );
                 if (!belongsToAnotherCourse) {
                   const incHasVerifiedVideo = Boolean(les.verifiedVideoUrl && les.url && String(les.url).includes('course_video_id='));
-                  const resolvedUrl = (!curHasSpecificVideo || incHasVerifiedVideo || (les.url && curHasSpecificVideo))
-                    ? (les.url || cur.caveiraUrl)
-                    : cur.caveiraUrl;
+                  const incIsGenericModuleUrl = Boolean(les.url && extractModuleIdFromUrl(les.url) && !extractVideoIdFromUrl(les.url));
+                  const resolvedUrl = incIsGenericModuleUrl && !curHasSpecificVideo
+                    ? cur.caveiraUrl
+                    : (!curHasSpecificVideo || incHasVerifiedVideo || (les.url && curHasSpecificVideo))
+                      ? (les.url || cur.caveiraUrl)
+                      : cur.caveiraUrl;
                   bestTopic.lessons[bestIdx] = {
                     ...cur,
                     ...(resolvedUrl ? { caveiraUrl: resolvedUrl } : {}),
@@ -5666,12 +5674,15 @@ export const useStore = create(
 
           const existingSubCourseId = String(subObj.caveiraCourseId || extractCourseIdFromUrl(subObj.caveiraModuleUrl) || '');
           const canUpdateSubjectBinding = !existingSubCourseId || !incomingCourseId || existingSubCourseId === incomingCourseId;
+          const preferredSubjectUrl = incomingCourseId
+            ? `https://app.caveira.com/courses/${incomingCourseId}`
+            : mod.moduleUrl;
 
           nextSubjects[subId] = {
             ...subObj,
             ...(canUpdateSubjectBinding && incomingCourseId ? { caveiraCourseId: incomingCourseId } : {}),
             ...(canUpdateSubjectBinding && incomingCourseName ? { caveiraCourseName: incomingCourseName } : {}),
-            ...(canUpdateSubjectBinding && mod.moduleUrl ? { caveiraModuleUrl: mod.moduleUrl } : {}),
+            ...(canUpdateSubjectBinding && preferredSubjectUrl ? { caveiraModuleUrl: preferredSubjectUrl } : {}),
             topics
           };
         });

@@ -2890,7 +2890,7 @@ ${EXTRA_SHADOW_CSS}`;
   // extensao-src/entries/content.entry.js
   (function() {
     if (isExcludedCaveiraHost(window.location.hostname)) return;
-    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.6.7";
+    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.6.8";
     console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
     try {
       window.dispatchEvent(new CustomEvent("qg-caveira-teardown"));
@@ -5123,14 +5123,16 @@ ${EXTRA_SHADOW_CSS}`;
             }
             return;
           }
-          if (!isCoursePlaygroundPage() && attempts >= 8 && bestFallbackModuleUrl && navigatedToModuleUrl !== bestFallbackModuleUrl && bestFallbackModuleUrl !== window.location.href.split("#")[0]) {
+          const canSwitchModuleByUrl = (!isCoursePlaygroundPage() && attempts >= 8 || isCoursePlaygroundPage() && attempts >= 10) && bestFallbackModuleUrl && navigatedToModuleUrl !== bestFallbackModuleUrl && bestFallbackModuleUrl.split("#")[0] !== window.location.href.split("#")[0];
+          if (canSwitchModuleByUrl) {
             finished = true;
             navigatedToModuleUrl = bestFallbackModuleUrl;
             if (targetLessonPollTimer) {
               clearInterval(targetLessonPollTimer);
               targetLessonPollTimer = null;
             }
-            window.location.href = bestFallbackModuleUrl;
+            const curHash = window.location.hash || "";
+            window.location.href = curHash && !bestFallbackModuleUrl.includes("#") ? `${bestFallbackModuleUrl}${curHash}` : bestFallbackModuleUrl;
             return;
           }
         }

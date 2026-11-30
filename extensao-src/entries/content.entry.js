@@ -98,7 +98,7 @@ import {
 
 (function() {
   if (isExcludedCaveiraHost(window.location.hostname)) return;
-  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.6.7';
+  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.6.8';
   console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
 
   // Encerra eventual instância anterior do content script (quando a extensão é recarregada)
@@ -2498,20 +2498,23 @@ import {
           return;
         }
 
-        if (
-          !isCoursePlaygroundPage() &&
-          attempts >= 8 &&
+        const canSwitchModuleByUrl =
+          ((!isCoursePlaygroundPage() && attempts >= 8) || (isCoursePlaygroundPage() && attempts >= 10)) &&
           bestFallbackModuleUrl &&
           navigatedToModuleUrl !== bestFallbackModuleUrl &&
-          bestFallbackModuleUrl !== window.location.href.split('#')[0]
-        ) {
+          bestFallbackModuleUrl.split('#')[0] !== window.location.href.split('#')[0];
+
+        if (canSwitchModuleByUrl) {
           finished = true;
           navigatedToModuleUrl = bestFallbackModuleUrl;
           if (targetLessonPollTimer) {
             clearInterval(targetLessonPollTimer);
             targetLessonPollTimer = null;
           }
-          window.location.href = bestFallbackModuleUrl;
+          const curHash = window.location.hash || '';
+          window.location.href = curHash && !bestFallbackModuleUrl.includes('#')
+            ? `${bestFallbackModuleUrl}${curHash}`
+            : bestFallbackModuleUrl;
           return;
         }
       }
