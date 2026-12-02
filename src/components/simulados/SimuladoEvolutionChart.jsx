@@ -18,7 +18,7 @@ const SERIES_CONFIG = {
     cutoffLabel: 'Corte PRF (75)',
     minLine: NOTA_MINIMA_GERAL,
     minLineLabel: 'Mín. 50',
-    stroke: '#0284c7',
+    stroke: 'var(--theme-sky-500, #0ea5e9)',
     fillId: 'simChartFillGeral',
     hasVal: (sim) => isFiniteNum(sim?.liquida),
     getVal: (sim) => Number(sim.liquida) || 0,

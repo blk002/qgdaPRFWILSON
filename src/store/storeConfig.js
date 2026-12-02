@@ -1,3 +1,5 @@
+import { DEFAULT_THEME_ID, THEME_DEFINITIONS, THEME_LIST } from '../lib/themes';
+
 export function cleanAlternativeText(rawText, letter) {
   if (!rawText || typeof rawText !== 'string') return '';
   let clean = rawText.trim();
@@ -14,93 +16,7 @@ export function cleanAlternativeText(rawText, letter) {
 
 export const cleanAltText = cleanAlternativeText;
 
-export const THEME_DEFINITIONS = {
-  blue: {
-    name: 'Dark Blue (Padrão)',
-    colors: {
-      50: '#eff6ff',
-      100: '#dbeafe',
-      200: '#bfdbfe',
-      300: '#93c5fd',
-      400: '#60a5fa',
-      500: '#3b82f6',
-      600: '#2563eb',
-      700: '#1d4ed8',
-      800: '#1e40af',
-      900: '#1e3a8a',
-      950: '#172554',
-      '500-glow': 'rgba(59, 130, 246, 0.15)'
-    }
-  },
-  forest: {
-    name: 'Forest Green',
-    colors: {
-      50: '#f0fdf4',
-      100: '#dcfce7',
-      200: '#bbf7d0',
-      300: '#86efac',
-      400: '#4ade80',
-      500: '#22c55e',
-      600: '#16a34a',
-      700: '#15803d',
-      800: '#166534',
-      900: '#14532d',
-      950: '#052e16',
-      '500-glow': 'rgba(34, 197, 94, 0.15)'
-    }
-  },
-  purple: {
-    name: 'Cyber Purple',
-    colors: {
-      50: '#faf5ff',
-      100: '#f3e8ff',
-      200: '#e9d5ff',
-      300: '#d8b4fe',
-      400: '#c084fc',
-      500: '#a855f7',
-      600: '#9333ea',
-      700: '#7e22ce',
-      800: '#6b21a8',
-      900: '#581c87',
-      950: '#3b0764',
-      '500-glow': 'rgba(168, 85, 247, 0.15)'
-    }
-  },
-  gold: {
-    name: 'Obsidian Gold',
-    colors: {
-      50: '#fffbeb',
-      100: '#fef3c7',
-      200: '#fde68a',
-      300: '#fcd34d',
-      400: '#fbbf24',
-      500: '#f59e0b',
-      600: '#d97706',
-      700: '#b45309',
-      800: '#92400e',
-      900: '#78350f',
-      950: '#451a03',
-      '500-glow': 'rgba(245, 158, 11, 0.15)'
-    }
-  },
-  crimson: {
-    name: 'Crimson Red',
-    colors: {
-      50: '#fef2f2',
-      100: '#fee2e2',
-      200: '#fecaca',
-      300: '#fca5a5',
-      400: '#f87171',
-      500: '#ef4444',
-      600: '#dc2626',
-      700: '#b91c1c',
-      800: '#991b1b',
-      900: '#7f1d1d',
-      950: '#450a0a',
-      '500-glow': 'rgba(239, 68, 68, 0.15)'
-    }
-  }
-};
+export { THEME_DEFINITIONS, THEME_LIST };
 
 export const getCleanInitialState = () => ({
   subjects: {},
@@ -152,8 +68,8 @@ export const getCleanInitialState = () => ({
   activeBoosts: { xpBoostActions: 0, streakShieldActive: false },
   dailyReviewStats: {},
   syntaxLevel: 0,
-  activeTheme: 'blue',
-  unlockedThemes: ['blue'],
+  activeTheme: DEFAULT_THEME_ID,
+  unlockedThemes: THEME_LIST.map((t) => t.id),
   dailyGoalMinutes: 240,
   subjectGoals: {},
   subjectTimeGoal: {},

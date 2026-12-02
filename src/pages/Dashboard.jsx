@@ -30,11 +30,12 @@ function XpSparkline({ xpHistory }) {
   const slotW = (W - padX * 2) / 7;
   const barW = slotW - 10;
 
-  const emptyBarColor = isDarkMode ? '#1d2536' : '#e2e8f0';
-  const filledBarColor = isDarkMode ? '#334155' : '#cbd5e1';
-  const todayBarColor = '#0ea5e9';
-  const labelColor = isDarkMode ? '#94a3b8' : '#64748b';
-  const valueColor = isDarkMode ? '#cbd5e1' : '#334155';
+  const emptyBarColor = isDarkMode ? 'var(--theme-slate-800, #222A3B)' : 'var(--theme-slate-200, #e2e8f0)';
+  const filledBarColor = isDarkMode ? 'var(--theme-slate-700, #313C52)' : 'var(--theme-slate-300, #cbd5e1)';
+  const todayBarColor = isDarkMode ? 'var(--theme-sky-500, #0ea5e9)' : 'var(--theme-sky-600, #0369a1)';
+  const todayLabelColor = isDarkMode ? 'var(--theme-sky-400, #38bdf8)' : 'var(--theme-sky-600, #0369a1)';
+  const labelColor = isDarkMode ? 'var(--theme-slate-400, #94a3b8)' : 'var(--theme-slate-500, #64748b)';
+  const valueColor = isDarkMode ? 'var(--theme-slate-300, #cbd5e1)' : 'var(--theme-slate-700, #334155)';
 
   return (
     <div className="w-full">
@@ -60,7 +61,7 @@ function XpSparkline({ xpHistory }) {
                   y={y - 3}
                   textAnchor="middle"
                   fontSize="7"
-                  fill={isToday ? '#38bdf8' : valueColor}
+                  fill={isToday ? todayLabelColor : valueColor}
                   fontWeight="600"
                 >
                   {day.xp}
@@ -71,7 +72,7 @@ function XpSparkline({ xpHistory }) {
                 y={H + 12}
                 textAnchor="middle"
                 fontSize="7.5"
-                fill={isToday ? '#38bdf8' : labelColor}
+                fill={isToday ? todayLabelColor : labelColor}
                 fontWeight={isToday ? '700' : '500'}
               >
                 {day.label}
@@ -773,7 +774,7 @@ export default function Dashboard() {
                       <button
                         type="button"
                         onClick={() => claimMissionReward(mission.id)}
-                        className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                        className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                       >
                         Resgatar
                       </button>
@@ -1010,7 +1011,7 @@ export default function Dashboard() {
                               e.stopPropagation();
                               selectAvatar(avatar.path);
                             }}
-                            className="w-full h-8 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                            className="w-full h-8 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-xs font-semibold transition-colors cursor-pointer"
                           >
                             Equipar
                           </button>

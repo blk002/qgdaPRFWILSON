@@ -298,8 +298,8 @@ export default function TreinoTAF() {
                   >
                     <defs>
                       <linearGradient id="chartFillTaf" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#0284c7" stopOpacity="0.22" />
-                        <stop offset="100%" stopColor="#0284c7" stopOpacity="0" />
+                        <stop offset="0%" stopColor="var(--theme-sky-500, #0ea5e9)" stopOpacity="0.22" />
+                        <stop offset="100%" stopColor="var(--theme-sky-500, #0ea5e9)" stopOpacity="0" />
                       </linearGradient>
                     </defs>
 
@@ -307,7 +307,7 @@ export default function TreinoTAF() {
                     <path
                       d={chartData.line}
                       fill="none"
-                      stroke="#0284c7"
+                      stroke="var(--theme-sky-500, #0ea5e9)"
                       strokeWidth="3"
                       strokeLinejoin="round"
                       strokeLinecap="round"
@@ -319,8 +319,8 @@ export default function TreinoTAF() {
                           cx={p.x}
                           cy={p.y}
                           r="5"
-                          fill={isDarkMode ? '#0f172a' : '#ffffff'}
-                          stroke="#0284c7"
+                          fill={isDarkMode ? 'var(--theme-slate-900, #131822)' : '#ffffff'}
+                          stroke="var(--theme-sky-500, #0ea5e9)"
                           strokeWidth="2.5"
                           className="cursor-pointer transition-all"
                           onMouseEnter={() => setHoveredPoint({ ...p, index })}
@@ -381,7 +381,7 @@ export default function TreinoTAF() {
 
               {totalSimuladosTaf >= 2 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 border-t border-slate-100 dark:border-slate-800 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800">
-                  {renderMetricSparkline('Barra fixa', 'barra', '#0284c7', 15)}
+                  {renderMetricSparkline('Barra fixa', 'barra', 'var(--theme-sky-500, #0ea5e9)', 15)}
                   {renderMetricSparkline('Abdominal', 'abdominal', '#8b5cf6', 60)}
                   {renderMetricSparkline('Impulsão (m)', 'impulsao', '#10b981', 3)}
                   {renderMetricSparkline('Corrida (m)', 'corrida', '#f59e0b', 3200)}

@@ -425,7 +425,7 @@ export default function K9RodoviaRun({
           <div className="flex gap-3">
             <button
               onClick={(e) => { e.stopPropagation(); startGame(); }}
-              className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white font-black px-6 py-3 rounded-2xl shadow-lg transition-all active:scale-95 cursor-pointer uppercase text-xs"
+              className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400 text-white dark:text-slate-950 font-black px-6 py-3 rounded-2xl shadow-lg transition-all active:scale-95 cursor-pointer uppercase text-xs"
             >
               <RefreshCw className="w-4 h-4" /> Jogar Novamente
             </button>

@@ -41,18 +41,13 @@ const REWARDS = [
   { id: 9, title: 'Boost de XP (2x)', desc: 'Próximas 5 ações rendem XP dobrado.', cost: 500, icon: '⚡', category: 'bonus', rarity: 'rare', isGameplay: true },
   { id: 10, title: 'Escudo de Streak', desc: 'Protege sua ofensiva por 1 dia.', cost: 600, icon: '🛡️', category: 'bonus', rarity: 'rare', isGameplay: true },
 
-  // Customização (Avatares & Temas)
+  // Customização (Avatares)
   { id: 20, title: 'Guerreiro Phoenix', desc: 'Avatar lendário Phoenix da inteligência.', cost: 800, icon: '🔥', category: 'customizacao', rarity: 'legendary', avatarPath: '/assets/gamification/phoenix.png' },
   { id: 21, title: 'Atirador Sniper', desc: 'Avatar do grupo de atiradores de elite.', cost: 500, icon: '🎯', category: 'customizacao', rarity: 'epic', avatarPath: '/assets/gamification/sniper.png' },
   { id: 22, title: 'Muralha Operacional', desc: 'Avatar com escudo tático pesado.', cost: 300, icon: '🛡️', category: 'customizacao', rarity: 'rare', avatarPath: '/assets/gamification/wall.png' },
   { id: 23, title: 'Investidor PRF', desc: 'Avatar exclusivo da divisão financeira.', cost: 400, icon: '💼', category: 'customizacao', rarity: 'rare', avatarPath: '/assets/gamification/investor.png' },
   { id: 24, title: 'Agente de Ferro', desc: 'Avatar especial blindado com exoesqueleto.', cost: 1000, icon: '🤖', category: 'customizacao', rarity: 'legendary', avatarPath: '/assets/gamification/ironman.png' },
   { id: 25, title: 'Diretor Geral', desc: 'Avatar máximo do comando central da PRF.', cost: 1500, icon: '🦁', category: 'customizacao', rarity: 'legendary', avatarPath: '/assets/gamification/diretor_geral.png' },
-  { id: 30, title: 'Tema Forest Green', desc: 'Customização visual verde floresta.', cost: 300, icon: '🌲', category: 'customizacao', rarity: 'uncommon', isTheme: true, themeId: 'forest' },
-  { id: 31, title: 'Tema Cyber Purple', desc: 'Customização visual roxa cibernética.', cost: 400, icon: '🔮', category: 'customizacao', rarity: 'rare', isTheme: true, themeId: 'purple' },
-  { id: 32, title: 'Tema Obsidian Gold', desc: 'Customização visual ouro obsidiana.', cost: 600, icon: '🔱', category: 'customizacao', rarity: 'epic', isTheme: true, themeId: 'gold' },
-  { id: 33, title: 'Tema Crimson Red', desc: 'Customização visual vermelha carmesim.', cost: 500, icon: '🩸', category: 'customizacao', rarity: 'rare', isTheme: true, themeId: 'crimson' },
-  { id: 34, title: 'Tema Dark Blue', desc: 'Customização visual padrão azul marinho PRF.', cost: 0, icon: '🔵', category: 'customizacao', rarity: 'common', isTheme: true, themeId: 'blue' },
 
   // Premium
   { id: 11, title: 'Jantar Especial', desc: 'Restaurante ou delivery premium.', cost: 1500, icon: '🥂', category: 'premium', rarity: 'epic' },
@@ -73,11 +68,7 @@ export default function Loja() {
     activeBoosts = { xpBoostActions: 0, streakShieldActive: false },
     setGlobalModal,
     unlockedAvatars = [],
-    unlockedThemes = [],
-    activeTheme,
     buyReward,
-    unlockTheme,
-    selectTheme
   } = useStore();
   const [activeCategory, setActiveCategory] = useState('all');
   const { setTriggerConfetti, ConfettiCanvas } = useConfetti();
@@ -87,24 +78,6 @@ export default function Loja() {
     : REWARDS.filter(r => r.category === activeCategory);
 
   const handlePurchase = (rew) => {
-    if (rew.isTheme) {
-      const success = unlockTheme(rew.themeId, rew.cost);
-      if (success) {
-        setTriggerConfetti(true);
-        setGlobalModal({
-          title: 'Tema adquirido',
-          message: `Você desbloqueou o tema "${rew.title}". Já pode equipá-lo quando quiser.`,
-          isAlert: true
-        });
-      } else {
-        setGlobalModal({
-          title: 'Saldo insuficiente',
-          message: `Você precisa de mais ${rew.cost - coins} moedas para resgatar "${rew.title}".`,
-          isAlert: true
-        });
-      }
-      return;
-    }
 
     const success = buyReward(rew);
     if (success) {
@@ -132,7 +105,7 @@ export default function Loja() {
             Loja de Recompensas
           </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Troque suas moedas por recompensas de lazer, bônus de estudo, avatares e temas visuais.
+            Troque suas moedas por recompensas de lazer, bônus de estudo e avatares exclusivos. Todos os temas visuais já estão liberados em Ajustes.
           </p>
         </div>
 
@@ -177,12 +150,8 @@ export default function Loja() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredRewards.map(rew => {
           const rarity = RARITY_STYLES[rew.rarity];
-          const isTheme = rew.isTheme;
-          const isUnlocked = isTheme
-            ? unlockedThemes.includes(rew.themeId)
-            : (rew.avatarPath ? unlockedAvatars.includes(rew.avatarPath) : false);
-          const isEquipped = isTheme ? activeTheme === rew.themeId : false;
-          const isUnlockedAvatar = Boolean(rew.avatarPath && unlockedAvatars.includes(rew.avatarPath));
+          const isUnlocked = Boolean(rew.avatarPath && unlockedAvatars.includes(rew.avatarPath));
+          const isUnlockedAvatar = isUnlocked;
           const canAfford = coins >= rew.cost;
 
           return (
@@ -244,20 +213,6 @@ export default function Loja() {
                   </span>
                 </div>
 
-                {isTheme && isUnlocked ? (
-                  <button
-                    type="button"
-                    onClick={() => selectTheme(rew.themeId)}
-                    className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                      isEquipped
-                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
-                        : 'bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950'
-                    }`}
-                  >
-                    {isEquipped && <Check className="w-3.5 h-3.5" />}
-                    <span>{isEquipped ? 'Equipado' : 'Equipar'}</span>
-                  </button>
-                ) : (
                   <button
                     type="button"
                     disabled={isUnlockedAvatar || !canAfford}
@@ -287,7 +242,6 @@ export default function Loja() {
                       </>
                     )}
                   </button>
-                )}
               </div>
             </div>
           );

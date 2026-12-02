@@ -55,9 +55,14 @@ import {
   cleanAlternativeText,
   cleanAltText,
   THEME_DEFINITIONS,
+  THEME_LIST,
   getCleanInitialState,
   PERSISTED_KEYS
 } from './storeConfig';
+import {
+  applyThemeToDocument,
+  DEFAULT_THEME_ID,
+} from '../lib/themes';
 import {
   saveLocalRestorePoint,
   listLocalRestorePoints,
@@ -74,6 +79,7 @@ export {
   cleanAlternativeText,
   cleanAltText,
   THEME_DEFINITIONS,
+  THEME_LIST,
   getCleanInitialState,
   PERSISTED_KEYS
 };
@@ -313,8 +319,10 @@ const normalizeHydratedState = (raw, currentCaveira = []) => {
   if (cleanData.streakData && cleanData.streakData.hasHadBreak === undefined) {
     cleanData.streakData.hasHadBreak = false;
   }
-  if (!cleanData.activeTheme) cleanData.activeTheme = 'blue';
-  if (!cleanData.unlockedThemes) cleanData.unlockedThemes = ['blue'];
+  if (!cleanData.activeTheme || !THEME_DEFINITIONS[cleanData.activeTheme]) {
+    cleanData.activeTheme = DEFAULT_THEME_ID;
+  }
+  cleanData.unlockedThemes = THEME_LIST.map((t) => t.id);
   if (cleanData.dailyGoalMinutes === undefined) cleanData.dailyGoalMinutes = 240;
   if (!cleanData.subjectGoals) cleanData.subjectGoals = {};
   if (!cleanData.subjectTimeGoal) cleanData.subjectTimeGoal = {};
@@ -3440,8 +3448,8 @@ export const useStore = create(
         set((state) => ({
           ...clean,
           isDarkMode: state.isDarkMode,
-          activeTheme: state.activeTheme || 'blue',
-          unlockedThemes: state.unlockedThemes || ['blue'],
+          activeTheme: THEME_DEFINITIONS[state.activeTheme] ? state.activeTheme : DEFAULT_THEME_ID,
+          unlockedThemes: THEME_LIST.map((t) => t.id),
           unlockedAvatars: state.unlockedAvatars || clean.unlockedAvatars,
           enableSounds: state.enableSounds ?? true,
           targetExamDate: state.targetExamDate || clean.targetExamDate,
@@ -3649,8 +3657,8 @@ export const useStore = create(
         // 7. Resetar as moedas e recompensas
         if (coinsRewards) {
           changes.coins = 250;
-          changes.unlockedThemes = ['blue'];
-          changes.activeTheme = 'blue';
+          changes.unlockedThemes = THEME_LIST.map((t) => t.id);
+          changes.activeTheme = DEFAULT_THEME_ID;
           changes.unlockedAvatars = [
             '/assets/gamification/avatar_male.png',
             '/assets/gamification/avatar_female.png'
@@ -4507,43 +4515,26 @@ export const useStore = create(
       setSyntaxLevel: (syntaxLevel) => set({ syntaxLevel }),
 
       applyTheme: (themeId) => {
-        const theme = THEME_DEFINITIONS[themeId] || THEME_DEFINITIONS['blue'];
-        const root = document.documentElement;
-        Object.keys(theme.colors).forEach(shade => {
-          root.style.setProperty(`--theme-blue-${shade}`, theme.colors[shade]);
-        });
-        if (get().activeTheme !== themeId) {
-          set({ activeTheme: themeId });
+        const applied = applyThemeToDocument(themeId, Boolean(get().isDarkMode));
+        if (get().activeTheme !== applied.id) {
+          set({ activeTheme: applied.id });
         }
       },
 
-      unlockTheme: (themeId, cost) => {
-        const { coins, unlockedThemes, setCoins } = get();
-        if (coins < cost) {
-          toast.error("Moedas insuficientes para desbloquear este tema!");
-          return false;
-        }
-        if (unlockedThemes.includes(themeId)) {
-          toast.error("Tema já desbloqueado!");
-          return false;
-        }
-        setCoins(c => c - cost);
-        set(state => ({
-          unlockedThemes: [...state.unlockedThemes, themeId]
-        }));
-        toast.success("Tema de cores desbloqueado com sucesso! 🎨");
-        get().playSound('levelUp');
+      unlockTheme: (themeId) => {
+        const targetId = THEME_DEFINITIONS[themeId] ? themeId : DEFAULT_THEME_ID;
+        set({ unlockedThemes: THEME_LIST.map((t) => t.id) });
+        get().applyTheme(targetId);
         return true;
       },
 
-      selectTheme: (themeId) => {
-        const { unlockedThemes, applyTheme } = get();
-        if (!unlockedThemes.includes(themeId)) {
-          toast.error("Você precisa desbloquear este tema antes de equipá-lo!");
-          return false;
+      selectTheme: (themeId, options = {}) => {
+        const target = THEME_DEFINITIONS[themeId] ? themeId : DEFAULT_THEME_ID;
+        get().applyTheme(target);
+        if (!options.silent) {
+          const themeObj = THEME_DEFINITIONS[target];
+          toast.success(`Tema "${themeObj.name}" ativado!`);
         }
-        applyTheme(themeId);
-        toast.success("Tema de cores equipado com sucesso!");
         return true;
       },
 

@@ -73,17 +73,11 @@ export default function App() {
     if (promotionModal) setTriggerConfetti(true);
   }, [promotionModal, setTriggerConfetti]);
 
-  // Sincronizar o tema escuro no elemento raiz (suporta Portais)
+  // Sincronizar o tema escuro e a paleta de cores ativa
   useEffect(() => {
     document.documentElement.classList.toggle('dark', Boolean(isDarkMode));
-  }, [isDarkMode]);
-
-  // Sincronizar o tema de cores ativo
-  useEffect(() => {
-    if (activeTheme) {
-      useStore.getState().applyTheme(activeTheme);
-    }
-  }, [activeTheme]);
+    useStore.getState().applyTheme(activeTheme || 'blue');
+  }, [isDarkMode, activeTheme]);
 
   // Lembrete diário de estudos
   useEffect(() => {

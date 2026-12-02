@@ -14,6 +14,8 @@ import {
   Trash2,
   Calendar,
   Sun,
+  Moon,
+  Palette,
   X,
   Save,
   User,
@@ -58,6 +60,7 @@ import { APP_VERSION } from '../version';
 import { getSubjectDotColorClass } from '../lib/subjectColors';
 import CaveiraDifficultySelector from '../components/CaveiraDifficultySelector';
 import { DEFAULT_CAVEIRA_QUESTION_PREFS } from '../lib/caveiraDifficulty';
+import { THEME_LIST } from '../lib/themes';
 
 // Lazy-loaded heavy modals (isolates tesseract.js OCR engine from Config bundle)
 const ImportOCR = lazy(() => import('../components/ImportOCR'));
@@ -119,6 +122,10 @@ export default function Config({
     userStats,
     enableSounds,
     setEnableSounds,
+    isDarkMode,
+    setIsDarkMode,
+    activeTheme,
+    selectTheme,
     dailyGoalMinutes,
     setDailyGoalMinutes,
     subjectGoals,
@@ -239,7 +246,7 @@ export default function Config({
           {[
             { id: 'disciplinas', label: 'Disciplinas & Edital', icon: BookOpen },
             { id: 'ritmo', label: 'Ritmo & Metas', icon: Target },
-            { id: 'perfil', label: 'Perfil & Alertas', icon: User },
+            { id: 'perfil', label: 'Aparência & Perfil', icon: Palette },
             { id: 'sistema', label: 'Backup & Sistema', icon: Shield }
           ].map((tabItem) => {
             const TabIcon = tabItem.icon;
@@ -1053,9 +1060,125 @@ export default function Config({
         </div>
       )}
 
-      {/* ABA 3: PERFIL & ALERTAS */}
+      {/* ABA 3: APARÊNCIA & PERFIL */}
       {activeConfigTab === 'perfil' && (
         <div className="space-y-6">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+              <div>
+                <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Palette className="w-4 h-4 text-sky-500" />
+                  <span>Aparência e temas completos</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Personalize fundo, cartões, bordas e cores de destaque. Todos os temas estão liberados gratuitamente.
+                </p>
+              </div>
+
+              <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-800 self-start sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDarkMode(false)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    !isDarkMode
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Claro</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDarkMode(true)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    isDarkMode
+                      ? 'bg-slate-900 text-white border border-slate-700'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <Moon className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Escuro</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {THEME_LIST.map((theme) => {
+                const isSelected = (activeTheme || 'blue') === theme.id;
+                const pBg = isDarkMode ? theme.slate[950] : theme.slate[50];
+                const pCard = isDarkMode ? theme.slate[900] : '#ffffff';
+                const pBorder = isDarkMode ? theme.slate[800] : theme.slate[200];
+                const pMuted = isDarkMode ? theme.slate[700] : theme.slate[300];
+                const pText = isDarkMode ? theme.slate[100] : theme.slate[900];
+                const pAccent = isDarkMode ? theme.sky[500] : theme.sky[600];
+                const pAccentSoft = isDarkMode ? theme.sky[400] : theme.sky[600];
+
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    onClick={() => selectTheme(theme.id)}
+                    className={`group rounded-xl border p-3 text-left transition-colors cursor-pointer flex flex-col justify-between gap-3 ${
+                      isSelected
+                        ? 'border-sky-500 bg-sky-500/[0.06] ring-1 ring-sky-500/30'
+                        : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-850/40'
+                    }`}
+                  >
+                    <div
+                      className="w-full h-20 rounded-lg p-2.5 border flex flex-col justify-between transition-transform group-hover:scale-[1.01]"
+                      style={{ backgroundColor: pBg, borderColor: pBorder }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: pAccentSoft }} />
+                          <span className="w-10 h-1.5 rounded-full" style={{ backgroundColor: pText, opacity: 0.75 }} />
+                        </div>
+                        <span className="w-6 h-1.5 rounded-full" style={{ backgroundColor: pMuted }} />
+                      </div>
+
+                      <div
+                        className="rounded-md p-2 border flex items-center justify-between gap-2"
+                        style={{ backgroundColor: pCard, borderColor: pBorder }}
+                      >
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <div className="w-3/4 h-1.5 rounded-full" style={{ backgroundColor: pText, opacity: 0.85 }} />
+                          <div className="w-1/2 h-1 rounded-full" style={{ backgroundColor: pMuted }} />
+                        </div>
+                        <span
+                          className="w-6 h-3 rounded-sm shrink-0"
+                          style={{ backgroundColor: pAccent }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {theme.name}
+                        </span>
+                        {isSelected ? (
+                          <span className="w-4 h-4 rounded-full bg-sky-600 dark:bg-sky-500 text-white dark:text-slate-950 flex items-center justify-center shrink-0">
+                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 shrink-0">
+                            <span className="w-2 h-2 rounded-full border border-slate-400/40" style={{ backgroundColor: theme.slate[950] }} />
+                            <span className="w-2 h-2 rounded-full border border-slate-400/40" style={{ backgroundColor: theme.slate[800] }} />
+                            <span className="w-2 h-2 rounded-full border border-slate-400/40" style={{ backgroundColor: theme.sky[400] }} />
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-2">
+                        {theme.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5 sm:p-6">
             <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-5">
               <User className="w-4 h-4 text-sky-500" />

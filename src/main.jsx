@@ -5,6 +5,9 @@ import './index.css'
 import App from './App.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { APP_VERSION } from './version'
+import { applyThemeToDocument, getStoredThemeId } from './lib/themes'
+
+applyThemeToDocument(getStoredThemeId());
 
 // Auto-recuperação contra chunk cache antigo (Failed to fetch dynamically imported module)
 window.addEventListener('vite:preloadError', (event) => {

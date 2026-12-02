@@ -174,7 +174,7 @@ export default function Estatisticas() {
 
       {/* KPI Strip — 3 Colunas */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {renderCircularChart(overallProgress, 'Avanço geral', `${overallProgress}%`, 'Edital verticalizado', '#0ea5e9')}
+        {renderCircularChart(overallProgress, 'Avanço geral', `${overallProgress}%`, 'Edital verticalizado', 'var(--theme-sky-500, #0ea5e9)')}
         {renderCircularChart(overallProgress, 'Aulas concluídas', `${completedEdital}`, `de ${totalEdital} teóricas`, '#14b8a6')}
         {renderCircularChart(subjectsPercent, 'Disciplinas fechadas', `${subjectsFinished}`, `de ${stats.length} matérias`, '#f59e0b')}
       </div>
@@ -194,13 +194,13 @@ export default function Estatisticas() {
             <div className="w-full h-[210px]">
               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1} initialDimension={{ width: 400, height: 210 }}>
                 <RadarChart cx="50%" cy="50%" outerRadius="74%" data={radarData}>
-                  <PolarGrid stroke={isDarkMode ? '#1e293b' : '#e2e8f0'} />
+                  <PolarGrid stroke={isDarkMode ? 'var(--theme-slate-800, #222A3B)' : 'var(--theme-slate-200, #e2e8f0)'} />
                   <PolarAngleAxis
                     dataKey="subject"
-                    tick={{ fill: isDarkMode ? '#94a3b8' : '#64748b', fontSize: 11, fontWeight: 600 }}
+                    tick={{ fill: isDarkMode ? 'var(--theme-slate-400, #94a3b8)' : 'var(--theme-slate-500, #64748b)', fontSize: 11, fontWeight: 600 }}
                   />
                   <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
-                  <Radar name="Evolução" dataKey="A" stroke="#0ea5e9" fill="#0ea5e9" fillOpacity={0.3} />
+                  <Radar name="Evolução" dataKey="A" stroke="var(--theme-sky-500, #0ea5e9)" fill="var(--theme-sky-500, #0ea5e9)" fillOpacity={0.3} />
                 </RadarChart>
               </ResponsiveContainer>
             </div>
@@ -269,7 +269,7 @@ export default function Estatisticas() {
                   cx="50"
                   cy="50"
                   r="40"
-                  stroke="#0ea5e9"
+                  stroke="var(--theme-sky-500, #0ea5e9)"
                   strokeWidth="7"
                   fill="transparent"
                   strokeDasharray={2 * Math.PI * 40}
@@ -324,21 +324,21 @@ export default function Estatisticas() {
             <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
               <defs>
                 <linearGradient id="chartMinutesGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#0ea5e9" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#0ea5e9" stopOpacity={0.0} />
+                  <stop offset="5%" stopColor="var(--theme-sky-500, #0ea5e9)" stopOpacity={0.3} />
+                  <stop offset="95%" stopColor="var(--theme-sky-500, #0ea5e9)" stopOpacity={0.0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? '#1e293b' : '#e2e8f0'} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? 'var(--theme-slate-800, #222A3B)' : 'var(--theme-slate-200, #e2e8f0)'} />
               <XAxis
                 dataKey="label"
                 tickLine={false}
                 axisLine={false}
-                tick={{ fill: isDarkMode ? '#94a3b8' : '#64748b', fontSize: 11 }}
+                tick={{ fill: isDarkMode ? 'var(--theme-slate-400, #94a3b8)' : 'var(--theme-slate-500, #64748b)', fontSize: 11 }}
               />
               <YAxis
                 tickLine={false}
                 axisLine={false}
-                tick={{ fill: isDarkMode ? '#94a3b8' : '#64748b', fontSize: 11 }}
+                tick={{ fill: isDarkMode ? 'var(--theme-slate-400, #94a3b8)' : 'var(--theme-slate-500, #64748b)', fontSize: 11 }}
                 unit="m"
               />
               <Tooltip
@@ -360,7 +360,7 @@ export default function Estatisticas() {
               <Area
                 type="monotone"
                 dataKey="minutes"
-                stroke="#0ea5e9"
+                stroke="var(--theme-sky-500, #0ea5e9)"
                 strokeWidth={2.5}
                 fillOpacity={1}
                 fill="url(#chartMinutesGrad)"

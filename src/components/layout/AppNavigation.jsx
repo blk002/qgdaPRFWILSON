@@ -5,12 +5,14 @@ import { toast } from 'sonner';
 import {
   Library, Award, BrainCircuit, BarChart2, BookOpen, Dumbbell, Crosshair,
   Dog, Store, Settings, Shield, RefreshCw, Clock, HelpCircle,
-  Coins, Sun, Moon, LogOut, LayoutGrid, X, ChevronDown, Target, Sparkles
+  Coins, Sun, Moon, LogOut, LayoutGrid, X, ChevronDown, Target, Sparkles,
+  Palette, Check
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import RankBadge from '../RankBadge';
 import { startInteractiveTour } from '../../lib/interactiveTour';
 import { APP_VERSION } from '../../version';
+import { THEME_LIST } from '../../lib/themes';
 import prfBrasaoOficial from '../../assets/images/prf-brasao-oficial.png';
 
 const MOBILE_SECONDARY_IDS = new Set(['/estatisticas', '/taf', '/duelo', '/pet', '/loja', '/config']);
@@ -21,7 +23,9 @@ export default function AppNavigation({
 }) {
   const location = useLocation();
   const desktopNavRef = useRef(null);
+  const themeMenuRef = useRef(null);
   const [openDropdown, setOpenDropdown] = useState(null);
+  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
 
   const coins = useStore((s) => s.coins);
   const userStats = useStore((s) => s.userStats);
@@ -30,6 +34,8 @@ export default function AppNavigation({
   const getEstimatedCompletionDate = useStore((s) => s.getEstimatedCompletionDate);
   const isDarkMode = useStore((s) => s.isDarkMode);
   const setIsDarkMode = useStore((s) => s.setIsDarkMode);
+  const activeTheme = useStore((s) => s.activeTheme);
+  const selectTheme = useStore((s) => s.selectTheme);
   const isSyncing = useStore((s) => s.isSyncing);
   const reviews = useStore((s) => s.reviews);
   const progressiveReviews = useStore((s) => s.progressiveReviews);
@@ -64,17 +70,21 @@ export default function AppNavigation({
   const examDateConfigured = Boolean(targetExamDate && targetExamDate !== '2026-08-15');
 
   useEffect(() => {
-    if (!openDropdown) return undefined;
+    if (!openDropdown && !isThemeMenuOpen) return undefined;
 
     const handlePointerDown = (event) => {
       if (desktopNavRef.current && !desktopNavRef.current.contains(event.target)) {
         setOpenDropdown(null);
+      }
+      if (themeMenuRef.current && !themeMenuRef.current.contains(event.target)) {
+        setIsThemeMenuOpen(false);
       }
     };
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         setOpenDropdown(null);
+        setIsThemeMenuOpen(false);
       }
     };
 
@@ -84,7 +94,7 @@ export default function AppNavigation({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [openDropdown]);
+  }, [openDropdown, isThemeMenuOpen]);
 
   const navGroups = useMemo(
     () => [
@@ -439,6 +449,99 @@ export default function AppNavigation({
               <span className="hidden 2xl:inline font-mono text-xs">{APP_VERSION}</span>
             </button>
 
+            <div ref={themeMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenDropdown(null);
+                  setIsThemeMenuOpen((prev) => !prev);
+                }}
+                title="Escolher tema de cores"
+                aria-label="Escolher tema de cores"
+                aria-expanded={isThemeMenuOpen}
+                className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  isThemeMenuOpen
+                    ? 'bg-slate-100 dark:bg-slate-800 text-sky-600 dark:text-sky-400'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-sky-600 dark:hover:text-sky-400'
+                }`}
+              >
+                <Palette className="w-4 h-4" />
+              </button>
+
+              {isThemeMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg p-3 z-50">
+                  <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      Tema e Aparência
+                    </span>
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setIsDarkMode(false)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                          !isDarkMode
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                        }`}
+                      >
+                        <Sun className="w-3 h-3 text-amber-500" />
+                        <span>Claro</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsDarkMode(true)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                          isDarkMode
+                            ? 'bg-slate-900 text-white border border-slate-700'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        <Moon className="w-3 h-3 text-sky-400" />
+                        <span>Escuro</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {THEME_LIST.map((theme) => {
+                      const isSelected = (activeTheme || 'blue') === theme.id;
+                      const previewBg = isDarkMode ? theme.slate[950] : theme.slate[50];
+                      const previewCard = isDarkMode ? theme.slate[900] : '#ffffff';
+                      const previewAccent = isDarkMode ? theme.sky[400] : theme.sky[600];
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          onClick={() => {
+                            selectTheme(theme.id);
+                          }}
+                          className={`flex items-center justify-between gap-2 p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'border-sky-500 bg-sky-500/10 text-slate-900 dark:text-white'
+                              : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-5 h-5 rounded-md border border-slate-300/60 dark:border-slate-700 shrink-0 flex items-center justify-center relative overflow-hidden"
+                              style={{ backgroundColor: previewBg }}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full"
+                                style={{ backgroundColor: previewAccent, boxShadow: `0 0 0 2px ${previewCard}` }}
+                              />
+                            </span>
+                            <span className="text-[11px] font-semibold truncate">{theme.shortName}</span>
+                          </div>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => setIsDarkMode(!isDarkMode)}
@@ -633,6 +736,45 @@ export default function AppNavigation({
                       <span className="truncate">{tab.label}</span>
                     </NavLink>
                   ))}
+              </div>
+
+              <div className="mb-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-850/70 border border-slate-200/80 dark:border-slate-800">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
+                    <Palette className="w-3.5 h-3.5 text-sky-500" />
+                    Tema visual
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {isDarkMode ? 'Modo escuro' : 'Modo claro'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {THEME_LIST.map((theme) => {
+                    const isSelected = (activeTheme || 'blue') === theme.id;
+                    const bg = isDarkMode ? theme.slate[950] : theme.slate[50];
+                    const accent = isDarkMode ? theme.sky[400] : theme.sky[600];
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => selectTheme(theme.id)}
+                        className={`py-1.5 px-1 rounded-lg border flex flex-col items-center gap-1 transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-sky-500 bg-sky-500/10 text-slate-900 dark:text-white'
+                            : 'border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <span
+                          className="w-5 h-5 rounded-full border border-slate-300/60 dark:border-slate-700 flex items-center justify-center"
+                          style={{ backgroundColor: bg }}
+                        >
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: accent }} />
+                        </span>
+                        <span className="text-[10px] font-medium truncate max-w-full">{theme.shortName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
