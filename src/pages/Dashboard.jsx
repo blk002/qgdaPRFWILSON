@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore';
 import { PATENTES, MEDALHAS } from '../hooks/useGamification';
 import RankBadge from '../components/RankBadge';
 import { assetUrl } from '../lib/assets';
+import { getSubjectDotColorClass } from '../lib/subjectColors';
 import {
   Activity, Trophy, Clock, AlertTriangle, CheckCircle, Coins,
   Flame, ShieldCheck, Target, Pencil, Check as CheckIcon,
@@ -108,6 +109,7 @@ export default function Dashboard() {
 
   const {
     userStats, coins, user,
+    targetExamDate,
     getCurrentPatente, getEstimatedCompletionDate,
     weeklyMissions = [], claimMissionReward,
     dailyMissions = [], claimDailyMissionReward,
@@ -545,7 +547,7 @@ export default function Dashboard() {
                       {b.completed ? (
                         <CheckCircle className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
                       ) : (
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${b.color || 'bg-sky-500'}`} />
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${getSubjectDotColorClass(b.color)}`} />
                       )}
                       <span className="truncate max-w-[140px]">{b.name}</span>
                     </span>
@@ -836,27 +838,48 @@ export default function Dashboard() {
           </button>
 
           {/* STATUS DO EDITAL */}
-          <section className={`glass-card rounded-xl p-5 ${estimatedDate.isLate ? 'border-amber-500/40' : ''}`}>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Previsão de edital</span>
-              {estimatedDate.isLate ? (
-                <AlertTriangle className="w-4 h-4 text-amber-500" />
-              ) : (
-                <Clock className="w-4 h-4 text-sky-500" />
-              )}
-            </div>
-            <p className={`font-display text-xl font-bold leading-snug ${estimatedDate.isLate ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}`}>
-              {estimatedDate.full}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
-              Data alvo da prova: <strong className="font-mono text-slate-700 dark:text-slate-200">{estimatedDate.examDateFormatted}</strong>
-            </p>
-            {estimatedDate.isLate && (
-              <p className="text-xs font-medium text-amber-600 dark:text-amber-400 mt-2">
-                Ritmo atual ultrapassa a data da prova — ajuste seu ciclo ou meta diária.
-              </p>
-            )}
-          </section>
+          {(() => {
+            const examDateConfigured = Boolean(targetExamDate && targetExamDate !== '2026-08-15');
+            const showLateWarning = examDateConfigured && estimatedDate.isLate;
+            return (
+              <section className={`glass-card rounded-xl p-5 ${showLateWarning ? 'border-amber-500/40' : ''}`}>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Previsão de edital</span>
+                  {showLateWarning ? (
+                    <AlertTriangle className="w-4 h-4 text-amber-500" />
+                  ) : (
+                    <Clock className="w-4 h-4 text-sky-500" />
+                  )}
+                </div>
+                <p className={`font-display text-xl font-bold leading-snug ${showLateWarning ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}`}>
+                  {estimatedDate.full}
+                </p>
+                {examDateConfigured ? (
+                  <>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                      Data alvo da prova: <strong className="font-mono text-slate-700 dark:text-slate-200">{estimatedDate.examDateFormatted}</strong>
+                    </p>
+                    {estimatedDate.isLate && (
+                      <p className="text-xs font-medium text-amber-600 dark:text-amber-400 mt-2">
+                        Ritmo atual ultrapassa a data da prova — ajuste seu ciclo ou meta diária.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-1.5">
+                    <span>Data da prova não definida.</span>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/config?tab=metas')}
+                      className="font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                    >
+                      Definir em Ajustes →
+                    </button>
+                  </p>
+                )}
+              </section>
+            );
+          })()}
 
           {/* VITRINE DE HONRA */}
           <section className="glass-card rounded-xl p-5">

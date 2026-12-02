@@ -172,7 +172,7 @@ export default function TacticalCountdownBanner() {
   return (
     <>
       {/* WIDGET FIXO NO CANTO INFERIOR DIREITO */}
-      <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 pointer-events-auto select-none">
+      <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-40 pointer-events-auto select-none">
         {!config.isCollapsed ? (
             /* PAINEL EXPANDIDO FLUTUANTE */
             <motion.div

@@ -1,4 +1,4 @@
-import { PERSISTED_KEYS } from '../store/storeConfig';
+import { PERSISTED_KEYS } from '../store/storeConfig.js';
 
 export const BACKUPS_STORAGE_KEY = 'prf_qg_backups';
 const MAX_LOCAL_BACKUPS = 8;
@@ -48,6 +48,30 @@ export function computeBackupSummary(data) {
   return { subjectsCount, reviewsCount, xp, completedLessons };
 }
 
+export function computeBackupFingerprint(data) {
+  const summary = computeBackupSummary(data);
+  const caveiraCount = Array.isArray(data?.caveiraQuestions) ? data.caveiraQuestions.length : 0;
+  const simuladosCount = Array.isArray(data?.simulados) ? data.simulados.length : 0;
+  const tafCount = Array.isArray(data?.tafHistory) ? data.tafHistory.length : 0;
+  const coins = Number(data?.coins) || 0;
+  const studyMinutes = Object.values(data?.studyHistory || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
+  const cycleSlots = Array.isArray(data?.cycle)
+    ? data.cycle.reduce((acc, d) => acc + (Array.isArray(d) ? d.length : 0), 0)
+    : 0;
+  return [
+    summary.subjectsCount,
+    summary.completedLessons,
+    summary.reviewsCount,
+    summary.xp,
+    coins,
+    caveiraCount,
+    simuladosCount,
+    tafCount,
+    studyMinutes,
+    cycleSlots,
+  ].join('|');
+}
+
 export function formatBackupReasonLabel(reason, customLabel = '') {
   if (customLabel && String(customLabel).trim()) return String(customLabel).trim();
   return REASON_LABELS[reason] || 'Ponto de restauração';
@@ -82,13 +106,15 @@ export function saveLocalRestorePoint(data, { reason = 'auto', label = '', userI
   if (!force && !hasMeaningfulBackupData(data)) return null;
   try {
     const existing = readRawLocalBackups();
-    // Avoid flooding with consecutive identical cloud_sync backups within 5 minutes
+    // Avoid flooding with consecutive identical or rapid cloud_sync backups
     if (reason === 'cloud_sync' && existing.length > 0) {
       const latest = existing[0];
+      const sameUser = (latest?.userId || null) === (userId || null);
       if (
         latest?.reason === 'cloud_sync' &&
-        latest?.userId === (userId || null) &&
-        Date.now() - (Number(latest.timestamp) || 0) < 5 * 60 * 1000
+        sameUser &&
+        (Date.now() - (Number(latest.timestamp) || 0) < 5 * 60 * 1000 ||
+          computeBackupFingerprint(latest.data) === computeBackupFingerprint(data))
       ) {
         return latest;
       }

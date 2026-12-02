@@ -19,7 +19,10 @@ const INTRO_PREFIX_AT_START_RX = /^(?:introducao|apresentacao|saudac|boas[\s-]+v
 const DOMAIN_WEAK_TOKENS = new Set([
   'publico', 'publica', 'federal', 'nacional', 'sistema',
   'texto', 'frase', 'palavra', 'palavras', 'oracao', 'oracoes',
-  'conceito', 'conceitos', 'geral', 'basico', 'basicos'
+  'conceito', 'conceitos', 'geral', 'basico', 'basicos',
+  'aplicacao', 'aplica', 'aplicar', 'tratamento', 'trata',
+  'realizado', 'previsto', 'dispoe', 'pessoas', 'pessoais',
+  'meios', 'forma', 'casos', 'total'
 ]);
 
 const tokenize = (str) =>
@@ -81,15 +84,16 @@ function inferSubjectFamily(rawStr = '') {
   const s = normalizeCourseLookupKey(rawStr);
   if (!s) return '';
   if (/\b(?:transito|ctb|contran|9503)\b/.test(s)) return 'transito';
+  if (/\b(?:legislacao institucional|codigo penitenciario|policia penal|estatuto dos servidores)\b/.test(s)) return 'legislacao_institucional';
+  if (/\b(?:legislacao penal e processual penal especial|legislacao especial|legislacao extravagante|leis especiais|lgpd|13709|13 709|protecao de dados|eca|desarmamento|drogas|abuso de autoridade|maria da penha|tortura|hediondos|organizacoes criminosas)\b/.test(s)) return 'legislacao_especial';
   if (/\b(?:processo penal|processual penal|cpp|inquerito policial|prisao)\b/.test(s)) return 'processual_penal';
   if (/\b(?:direito penal|codigo penal|teoria do crime|crimes contra)\b/.test(s)) return 'penal';
   if (/\b(?:constitucional|constituicao federal)\b/.test(s)) return 'constitucional';
   if (/\b(?:administrativo|administracao publica|improbidade|licitac|poderes administrativos|atos administrativos)\b/.test(s)) return 'administrativo';
   if (/\b(?:direitos humanos|pacto de san jose|dudh)\b/.test(s)) return 'direitos_humanos';
-  if (/\b(?:legislacao especial|legislacao extravagante|leis especiais|eca|desarmamento|drogas|abuso de autoridade|maria da penha|tortura)\b/.test(s)) return 'legislacao_especial';
   if (/\b(?:portugues|lingua portuguesa|gramatica|sintaxe|morfologia|interpretacao de texto|redacao oficial|crase|regencia|concordancia)\b/.test(s)) return 'portugues';
   if (/\b(?:informatica|computador|redes|seguranca da informacao|linux|windows|malware|nuvem|internet)\b/.test(s)) return 'informatica';
-  if (/\b(?:raciocinio logico|rlm|matematica|logica|probabilidade|combinatoria)\b/.test(s)) return 'rlm';
+  if (/\b(?:raciocinio logico|rlm|matematica|logica|probabilidade|combinatoria|proporcao|regra de tres|porcentagem|equacao|funcao|juros|fracao|razao|geometria|estatistica|aritmetica|conjuntos|matriz|sequencia|progressao|mmc|mdc|potenciacao|radiciacao)\b/.test(s)) return 'rlm';
   if (/\b(?:fisica|cinematica|dinamica|energia mecanica|colisoes)\b/.test(s)) return 'fisica';
   if (/\b(?:etica|1171|cidadania)\b/.test(s)) return 'etica';
   if (/\b(?:geopolitica|geografia)\b/.test(s)) return 'geopolitica';
@@ -101,10 +105,13 @@ function inferSubjectFamily(rawStr = '') {
 function tokenMatchesTarget(tok, targetSet) {
   if (!tok || !targetSet || targetSet.size === 0) return false;
   if (targetSet.has(tok)) return true;
-  if (tok.length >= 6) {
-    const stem = tok.slice(0, 6);
+  if (targetSet.has(`${tok}s`) || (tok.endsWith('s') && targetSet.has(tok.slice(0, -1)))) return true;
+  if (tok.length >= 7) {
+    const stem = tok.slice(0, 7);
     for (const candidate of targetSet) {
-      if (candidate.length >= 6 && candidate.startsWith(stem)) return true;
+      if (candidate.length >= 7 && Math.abs(candidate.length - tok.length) <= 3 && candidate.startsWith(stem)) {
+        return true;
+      }
     }
   }
   return false;
@@ -351,14 +358,17 @@ export function findCourseVideoMatch(question, caveiraCourseIndexMap = {}, subje
         const labelStrongMatch = collectTokenMatches(strongTopicTokens, tLabelTokenSet);
         const contentMatchOnLabel = collectTokenMatches(contentTokens, tLabelTokenSet);
 
+        const hasStrongContext = Boolean(sameDiscipline || sharedContran || sharedLawNum || labelPhraseMatch || titlePhraseMatch);
+        if (qFamily && !entryFamily && !hasStrongContext) return;
+
         let qualified = false;
         if (strongTopicTokens.length > 0) {
           qualified = Boolean(
             labelPhraseMatch ||
             (titlePhraseMatch && (labelStrongMatch.hits >= 1 || contentMatchOnLabel.hits >= 2)) ||
             (sameDiscipline && entryTitleStrongMatch.hits >= 1 && contentMatchOnLabel.hits >= 2) ||
-            labelStrongMatch.hits >= 2 ||
-            (labelStrongMatch.hits === 1 && (labelMatch.hits >= 2 || entryTitleMatch.hits >= 1 || contentMatchOnLabel.hits >= 1))
+            (hasStrongContext && labelStrongMatch.hits >= 2) ||
+            (hasStrongContext && labelStrongMatch.hits === 1 && (labelMatch.hits >= 2 || entryTitleMatch.hits >= 1 || contentMatchOnLabel.hits >= 1))
           );
         } else {
           const weakCoverage = specificTopicWordTokens.length > 0 ? (labelMatch.hits / specificTopicWordTokens.length) : 0;

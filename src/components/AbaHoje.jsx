@@ -861,7 +861,7 @@ export default function AbaHoje({ onGoToTab }) {
                               title={
                                 activeDiffSummary
                                   ? `Padrão ativo no QG: ${activeDiffSummary}`
-                                  : 'Abrir prática de questões desta aula no Caveira'
+                                  : 'Praticar questões selecionadas desta aula no QG'
                               }
                               className="h-10 px-3.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200/80 text-slate-800 border border-slate-200 dark:bg-slate-850 dark:hover:bg-slate-800 dark:text-slate-100 dark:border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer min-w-0"
                             >

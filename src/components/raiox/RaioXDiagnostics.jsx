@@ -138,7 +138,7 @@ export default function RaioXDiagnostics({
                   )}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono text-[10px] font-semibold text-slate-400 shrink-0 w-6">
+                      <span className="font-mono text-[10px] font-semibold text-slate-400 shrink-0 w-8 whitespace-nowrap">
                         {bMeta.short}
                       </span>
                       <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
@@ -173,7 +173,7 @@ export default function RaioXDiagnostics({
                     </div>
                     <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
                       <span>
-                        {sub.hits}C / {sub.errors}E · {sub.topicsList.length} assuntos
+                        {sub.hits}C / {sub.errors}E · {sub.topicsList.length} {sub.topicsList.length === 1 ? 'assunto' : 'assuntos'}
                       </span>
                       <span>{sub.avgTime}s/q</span>
                     </div>

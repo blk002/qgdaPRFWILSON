@@ -596,9 +596,9 @@ export default function DueloFPS() {
       }`}
     >
       {/* BARRA SUPERIOR DO JOGO (HEADER FPS) */}
-      <header className="flex items-center justify-between gap-4 px-5 py-3 bg-zinc-950 border-b border-zinc-800/80 z-30 shrink-0">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 bg-zinc-950 border-b border-zinc-800/80 z-30 shrink-0">
         {/* Título & Logo */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <div className="p-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
             <Crosshair className="w-5 h-5 animate-pulse" />
           </div>
@@ -614,7 +614,7 @@ export default function DueloFPS() {
         </div>
 
         {/* Navegação entre Abas */}
-        <nav className="hidden sm:flex items-center gap-3.5 lg:gap-5 text-xs font-bold uppercase tracking-wider text-zinc-400 overflow-x-auto no-scrollbar">
+        <nav className="hidden sm:flex items-center gap-3 lg:gap-4 text-xs font-bold uppercase tracking-wider text-zinc-400 min-w-0 flex-wrap">
           <button
             type="button"
             onClick={() => setActiveTab('arena')}
@@ -632,7 +632,7 @@ export default function DueloFPS() {
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>Guia PRF (Mais Cobrados)</span>
+            <span>Guia PRF</span>
           </button>
           <button
             type="button"
@@ -642,7 +642,7 @@ export default function DueloFPS() {
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-            <span>Raio-X de Assuntos</span>
+            <span>Raio-X</span>
           </button>
           <button
             type="button"

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
+import { getSubjectDotColorClass } from '../lib/subjectColors';
 import {
   BookOpen, Search, X, Settings, CheckCircle, ChevronUp, ChevronDown, Clock, Plus
 } from 'lucide-react';
@@ -207,7 +208,7 @@ export default function Edital() {
                 );
                 const subPct = subTotal > 0 ? Math.round((subDone / subTotal) * 100) : 0;
                 const isExpanded = Boolean(expandedSubjects[sub.id]) || Boolean(searchQuery.trim());
-                const dotClass = String(sub.color || '').split(' ')[0] || 'bg-sky-500';
+                const dotClass = getSubjectDotColorClass(sub.color);
 
                 return (
                   <div

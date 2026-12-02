@@ -64,6 +64,11 @@ import {
   removeLocalRestorePoint,
   extractPersistedData,
 } from '../lib/backupManager';
+import { arePlainValuesEqual } from '../lib/plainEqual';
+import {
+  sanitizeCaveiraBanca,
+  sanitizeCaveiraQuestionRecord,
+} from '../lib/caveiraQuestionSanitizer';
 
 export {
   cleanAlternativeText,
@@ -207,7 +212,7 @@ const enrichCaveiraQuestionPayload = (prev = null, incoming = {}) => {
     ? Number(incoming.communityErrorPct)
     : (communityCorrectPct !== null ? Math.max(0, Math.min(100, Math.round(100 - communityCorrectPct))) : (prev?.communityErrorPct ?? null));
   const hitVal = Boolean(merged.hit);
-  return {
+  return sanitizeCaveiraQuestionRecord({
     ...merged,
     ...(content ? { content } : {}),
     ...(supportingContent ? { supportingContent } : {}),
@@ -225,7 +230,7 @@ const enrichCaveiraQuestionPayload = (prev = null, incoming = {}) => {
     ...(incoming.courseTimestampSec !== undefined || prev?.courseTimestampSec !== undefined
       ? { courseTimestampSec: incoming.courseTimestampSec ?? prev?.courseTimestampSec }
       : {})
-  };
+  });
 };
 
 const getInitialLocalCaveiraQuestions = () => {
@@ -380,8 +385,12 @@ const normalizeHydratedState = (raw, currentCaveira = []) => {
   // Mescla caveiraQuestions preservando dados da nuvem e locais
   const incomingCaveira = Array.isArray(cleanData.caveiraQuestions) ? cleanData.caveiraQuestions : [];
   const mergedMap = new Map();
-  (currentCaveira || []).forEach(q => { if (q && q.id) mergedMap.set(q.id, q); });
-  incomingCaveira.forEach(q => { if (q && q.id) mergedMap.set(q.id, { ...(mergedMap.get(q.id) || {}), ...q }); });
+  (currentCaveira || []).forEach(q => { if (q && q.id) mergedMap.set(q.id, sanitizeCaveiraQuestionRecord(q)); });
+  incomingCaveira.forEach(q => {
+    if (q && q.id) {
+      mergedMap.set(q.id, sanitizeCaveiraQuestionRecord({ ...(mergedMap.get(q.id) || {}), ...q }));
+    }
+  });
   cleanData.caveiraQuestions = Array.from(mergedMap.values());
 
   return cleanData;
@@ -1678,7 +1687,11 @@ export const useStore = create(
       setReviews: (reviews) => set((state) => ({ reviews: typeof reviews === 'function' ? reviews(state.reviews) : reviews })),
       setReviewStats: (reviewStats) => set((state) => ({ reviewStats: typeof reviewStats === 'function' ? reviewStats(state.reviewStats) : reviewStats })),
       setSimulados: (simulados) => set((state) => ({ simulados: typeof simulados === 'function' ? simulados(state.simulados) : simulados })),
-      setLifeRoutine: (lifeRoutine) => set((state) => ({ lifeRoutine: typeof lifeRoutine === 'function' ? lifeRoutine(state.lifeRoutine) : lifeRoutine })),
+      setLifeRoutine: (lifeRoutine) => set((state) => {
+        const next = typeof lifeRoutine === 'function' ? lifeRoutine(state.lifeRoutine) : lifeRoutine;
+        if (arePlainValuesEqual(state.lifeRoutine, next)) return state;
+        return { lifeRoutine: next };
+      }),
       setDiscursivaData: (discursivaData) => set((state) => ({ discursivaData: typeof discursivaData === 'function' ? discursivaData(state.discursivaData) : discursivaData })),
       setTafHistory: (tafHistory) => set((state) => ({ tafHistory: typeof tafHistory === 'function' ? tafHistory(state.tafHistory) : tafHistory })),
       setTafTrainingStatus: (tafTrainingStatus) => set({ tafTrainingStatus }),
@@ -1691,7 +1704,10 @@ export const useStore = create(
       },
       setTargetExamDate: (targetExamDate) => set({ targetExamDate }),
       setActiveTab: (activeTab) => set({ activeTab }),
-      setCurrentDayIndex: (currentDayIndex) => set({ currentDayIndex }),
+      setCurrentDayIndex: (currentDayIndex) => {
+        if (get().currentDayIndex === currentDayIndex) return;
+        set({ currentDayIndex });
+      },
       setCompletedToday: (completedToday) => set((state) => {
         const today = state.getLocalDateStr();
         // Se a data guardada não é hoje, o valor anterior é de outro dia e nunca deve ser considerado.
@@ -1729,6 +1745,12 @@ export const useStore = create(
             cycle = [],
             cycleWeekStart = 'sunday'
           } = state;
+
+          const todayDOW = new Date().getDay();
+          const expectedWeekIdx = cycleWeekStart === 'monday' ? (todayDOW + 6) % 7 : todayDOW;
+          if (state.currentDayIndex !== expectedWeekIdx) {
+            patch.currentDayIndex = expectedWeekIdx;
+          }
 
           const formatLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
           const [ty, tm, td] = today.split('-').map(Number);
@@ -2090,6 +2112,8 @@ export const useStore = create(
           canonical = 'Direitos Humanos';
         } else if (s.includes('direito penal')) {
           canonical = 'Direito Penal';
+        } else if (s.includes('legislacao institucional') || s.includes('policia penal') || s.includes('codigo penitenciario')) {
+          canonical = 'Legislação Institucional';
         } else if (s.includes('legislacao aplicada') || s.includes('policia civil') || s.includes('estatuto')) {
           canonical = rawSub.length > 32 ? 'Legislação Institucional' : rawSub;
         } else if (!canonical) {
@@ -2600,7 +2624,7 @@ export const useStore = create(
             subject: matchedQ?.subject || rev.questionData?.subject || fallbackSub,
             topic: matchedQ?.topic || rev.questionData?.topic || fallbackTop,
             canonicalSubject: customSubjectName,
-            banca: matchedQ?.banca || rev.questionData?.banca || '',
+            banca: sanitizeCaveiraBanca(matchedQ?.banca || rev.questionData?.banca || ''),
             ano: matchedQ?.ano || rev.questionData?.ano || '',
             hit: matchedQ ? Boolean(matchedQ.hit) : Boolean(rev.questionData?.hit),
             confidence: matchedQ?.confidence || rev.questionData?.confidence || 'sabia',
@@ -2616,7 +2640,10 @@ export const useStore = create(
           const topicLabel = mergedQuestionData.topic && mergedQuestionData.topic !== mergedQuestionData.subject
             ? `${customSubjectName} ➔ ${mergedQuestionData.topic}`
             : (mergedQuestionData.topic || customSubjectName);
-          const expectedTopicName = `[Caveira ${qId}] ${topicLabel}`;
+          const isFpsQuestion = String(qId || '').toLowerCase().startsWith('fps-');
+          const expectedTopicName = isFpsQuestion
+            ? `[Duelo FPS] ${topicLabel}`
+            : `[Caveira ${qId}] ${topicLabel}`;
 
           const isMirrorProven = Boolean(mergedQuestionData.mirrorProven);
           const needsMirrorDowngrade = Boolean(isMirrorProven && !rev.lastReviewDate && !rev.mirrorDowngraded);
@@ -2656,6 +2683,7 @@ export const useStore = create(
             rev.createdAt !== resolvedTimestamp ||
             !rev.questionData ||
             rev.questionData.content !== mergedQuestionData.content ||
+            (rev.questionData.banca || '') !== (mergedQuestionData.banca || '') ||
             (rev.questionData.supportingContent || '') !== (mergedQuestionData.supportingContent || '') ||
             JSON.stringify(rev.questionData.supportingImages || []) !== JSON.stringify(mergedQuestionData.supportingImages || []) ||
             JSON.stringify(rev.questionData.contentImages || []) !== JSON.stringify(mergedQuestionData.contentImages || []) ||
@@ -2687,8 +2715,11 @@ export const useStore = create(
         }
 
         // Agora garante que toda questão errada (!q.hit) em caveiraQuestions tenha seu card FSRS e alternativas limpas
-        const updatedCaveiraQuestions = caveiraQuestions.map(rawQ => {
-          if (!rawQ || !rawQ.id) return rawQ;
+        const updatedCaveiraQuestions = caveiraQuestions.map(origQ => {
+          if (!origQ || !origQ.id) return origQ;
+
+          const rawQ = sanitizeCaveiraQuestionRecord(origQ);
+          const sanitizedRecordChanged = rawQ !== origQ;
 
           const decodedContentQ = decodeHtmlEntities(rawQ.content || '');
           const decodedSupportQ = decodeHtmlEntities(rawQ.supportingContent || '');
@@ -2716,7 +2747,7 @@ export const useStore = create(
               return { ...a, text: clean };
             });
           }
-          if (qAltsChanged || textDecodedChanged) {
+          if (qAltsChanged || textDecodedChanged || sanitizedRecordChanged) {
             questionsChanged = true;
           }
 
@@ -2744,6 +2775,7 @@ export const useStore = create(
               ? addDaysToLocalDateStr(todayStr, 3)
               : (minDueDate > todayStr ? minDueDate : todayStr);
 
+            const isFpsNew = String(q.id || '').toLowerCase().startsWith('fps-');
             repairedReviews.push({
               id: 'rev_caveira_' + q.id,
               caveiraQuestionId: q.id,
@@ -2751,7 +2783,7 @@ export const useStore = create(
               customSubjectName,
               createdAt: q.timestamp || null,
               subjectId,
-              topicName: `[Caveira ${q.id}] ${topicLabel}`,
+              topicName: isFpsNew ? `[Duelo FPS] ${topicLabel}` : `[Caveira ${q.id}] ${topicLabel}`,
               questionData: {
                 id: q.id,
                 content: q.content || '',
@@ -3914,10 +3946,32 @@ export const useStore = create(
 
       // --- HELPERS ---
       getThermometer: (perf) => {
-        if (perf === undefined) return { label: 'Inédito', color: 'bg-slate-100 text-slate-400', icon: '❄️' };
-        if (perf >= 0.9) return { label: 'Blindado', color: 'bg-emerald-100 text-emerald-600 border-emerald-200', icon: '🔋' };
-        if (perf >= 0.7) return { label: 'Estável', color: 'bg-blue-100 text-blue-600 border-blue-200', icon: '📡' };
-        return { label: 'Crítico', color: 'bg-red-100 text-red-600 border-red-200', icon: '⚠️' };
+        if (perf === undefined) {
+          return {
+            label: 'Inédito',
+            color: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+            icon: '❄️',
+          };
+        }
+        if (perf >= 0.9) {
+          return {
+            label: 'Blindado',
+            color: 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+            icon: '🔋',
+          };
+        }
+        if (perf >= 0.7) {
+          return {
+            label: 'Estável',
+            color: 'bg-sky-100 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+            icon: '📡',
+          };
+        }
+        return {
+          label: 'Crítico',
+          color: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800',
+          icon: '⚠️',
+        };
       },
 
       getActiveTopic: (subjectId) => {
@@ -4212,13 +4266,20 @@ export const useStore = create(
 
         Object.values(subjects).forEach(sub => {
           if (remainingClasses[sub.id] > 0) {
-            const daysToFinish = endDaysOffset[sub.id] !== undefined ? endDaysOffset[sub.id] : 999;
-            const completionDate = new Date(todayDateObj);
-            completionDate.setDate(completionDate.getDate() + daysToFinish);
+            const isScheduledInCycle = endDaysOffset[sub.id] !== undefined;
+            let completionDate = null;
+            let dateStr = 'Fora da grade';
 
-            const mesesNomesShort = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-            const dia = String(completionDate.getDate()).padStart(2, '0');
-            const ano = completionDate.getFullYear();
+            if (isScheduledInCycle) {
+              const daysToFinish = endDaysOffset[sub.id];
+              completionDate = new Date(todayDateObj);
+              completionDate.setDate(completionDate.getDate() + daysToFinish);
+
+              const mesesNomesShort = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+              const dia = String(completionDate.getDate()).padStart(2, '0');
+              const ano = completionDate.getFullYear();
+              dateStr = `${dia}/${mesesNomesShort[completionDate.getMonth()]}/${ano}`;
+            }
 
             if (!estimates.some(e => e.id === sub.id)) {
                estimates.push({
@@ -4229,9 +4290,9 @@ export const useStore = create(
                  remaining: remainingClasses[sub.id],
                  remainingMinutes: remainingMinutesDict[sub.id],
                  remainingAcceleratedMinutes: remainingAccelMinutesDict[sub.id],
-                 dateStr: `${dia}/${mesesNomesShort[completionDate.getMonth()]}/${ano}`,
+                 dateStr,
                  dateObj: completionDate,
-                 isScheduledInCycle: endDaysOffset[sub.id] !== undefined
+                 isScheduledInCycle
                });
             }
           }
@@ -4241,6 +4302,10 @@ export const useStore = create(
           if (a.remaining === 0 && b.remaining === 0) return 0;
           if (a.remaining === 0) return -1;
           if (b.remaining === 0) return 1;
+          const aScheduled = a.isScheduledInCycle !== false && a.dateObj instanceof Date;
+          const bScheduled = b.isScheduledInCycle !== false && b.dateObj instanceof Date;
+          if (aScheduled !== bScheduled) return aScheduled ? -1 : 1;
+          if (!aScheduled && !bScheduled) return a.remaining - b.remaining;
           return a.dateObj - b.dateObj;
         });
       },
@@ -4251,9 +4316,17 @@ export const useStore = create(
         const unfinished = subjectEstimates.filter(e => e.remaining > 0);
         if (unfinished.length === 0) return { short: "Concluído", full: "Edital Concluído", isLate: false };
 
-        const scheduledUnfinished = unfinished.filter(e => e.isScheduledInCycle !== false);
-        const targetList = scheduledUnfinished.length > 0 ? scheduledUnfinished : unfinished;
-        const lastSubject = targetList[targetList.length - 1];
+        const scheduledUnfinished = unfinished.filter(e => e.isScheduledInCycle !== false && e.dateObj instanceof Date);
+        if (scheduledUnfinished.length === 0) {
+          return {
+            short: 'Sem grade',
+            full: 'Defina sua grade semanal',
+            isLate: false,
+            daysDiff: 0,
+            examDateFormatted: '',
+          };
+        }
+        const lastSubject = scheduledUnfinished[scheduledUnfinished.length - 1];
         const completionDate = lastSubject.dateObj;
         const parsedExam = new Date(`${targetExamDate || '2026-08-15'}T00:00:00`);
         const examDateObj = isNaN(parsedExam.getTime()) ? new Date('2026-08-15T00:00:00') : parsedExam;
@@ -4287,9 +4360,14 @@ export const useStore = create(
         const now = new Date();
         const currentMonday = getStartOfWeek(now);
         const currentWeekStartStr = getLocalDateStr(currentMonday);
-        const sprintWeekStartStr = weeklySprint?.weekStart
-          ? getLocalDateStr(getStartOfWeek(new Date(weeklySprint.weekStart)))
-          : null;
+        const rawSprintStart = String(weeklySprint?.weekStart || '').trim();
+        const parsedSprintStart = /^\d{4}-\d{2}-\d{2}$/.test(rawSprintStart)
+          ? new Date(`${rawSprintStart}T12:00:00`)
+          : new Date(rawSprintStart);
+        const sprintWeekStartStr =
+          rawSprintStart && !Number.isNaN(parsedSprintStart.getTime())
+            ? getLocalDateStr(getStartOfWeek(parsedSprintStart))
+            : null;
 
         if (!sprintWeekStartStr || currentWeekStartStr !== sprintWeekStartStr) {
           set(state => ({
@@ -5150,9 +5228,7 @@ export const useStore = create(
         if (!memory || typeof memory !== 'object') return;
         const prev = get().caveiraFilterMemory || {};
         const merged = { ...prev, ...memory };
-        try {
-          if (JSON.stringify(prev) === JSON.stringify(merged)) return;
-        } catch (_) {}
+        if (arePlainValuesEqual(prev, merged)) return;
         set({ caveiraFilterMemory: merged });
       },
 
@@ -5305,7 +5381,29 @@ export const useStore = create(
             subtopics: Array.isArray(rawEntry.subtopics) ? rawEntry.subtopics : (prevScoped?.subtopics || []),
             updatedAt: rawEntry.updatedAt || prevScoped?.updatedAt || Date.now()
           };
-          if (JSON.stringify(next[scopedKey]) !== JSON.stringify(candidate)) {
+          const existingComparable = next[scopedKey]
+            ? {
+                url: next[scopedKey].url || '',
+                courseId: next[scopedKey].courseId || '',
+                courseName: next[scopedKey].courseName || '',
+                title: next[scopedKey].title || '',
+                subject: next[scopedKey].subject || '',
+                moduleName: next[scopedKey].moduleName || '',
+                topics: next[scopedKey].topics || [],
+                subtopics: next[scopedKey].subtopics || [],
+              }
+            : null;
+          const nextComparable = {
+            url: candidate.url || '',
+            courseId: candidate.courseId || '',
+            courseName: candidate.courseName || '',
+            title: candidate.title || '',
+            subject: candidate.subject || '',
+            moduleName: candidate.moduleName || '',
+            topics: candidate.topics || [],
+            subtopics: candidate.subtopics || [],
+          };
+          if (!arePlainValuesEqual(existingComparable, nextComparable)) {
             next[scopedKey] = candidate;
             changed = true;
           }

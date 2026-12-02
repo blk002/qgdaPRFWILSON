@@ -70,6 +70,7 @@ const RARITY_STYLES = {
 export default function Loja() {
   const {
     coins,
+    activeBoosts = { xpBoostActions: 0, streakShieldActive: false },
     setGlobalModal,
     unlockedAvatars = [],
     unlockedThemes = [],
@@ -192,12 +193,17 @@ export default function Loja() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className={`font-semibold ${rarity.text}`}>{rarity.label}</span>
-                  {rew.isGameplay && (
-                    <span className="inline-flex items-center gap-1 font-medium text-sky-600 dark:text-sky-400">
-                      <Zap className="w-3 h-3" />
-                      Bônus ativo
-                    </span>
-                  )}
+                  {rew.isGameplay && (() => {
+                    const isBoostActive =
+                      (rew.id === 9 && Number(activeBoosts?.xpBoostActions) > 0) ||
+                      (rew.id === 10 && Boolean(activeBoosts?.streakShieldActive));
+                    return (
+                      <span className={`inline-flex items-center gap-1 font-medium ${isBoostActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-sky-600 dark:text-sky-400'}`}>
+                        <Zap className="w-3 h-3" />
+                        {isBoostActive ? 'Ativo' : 'Bônus de jogo'}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex items-center gap-3.5">

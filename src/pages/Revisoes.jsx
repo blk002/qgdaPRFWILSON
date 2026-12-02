@@ -226,8 +226,9 @@ export default function Revisoes() {
   const totalNext7Days = next7DaysForecast.reduce((acc, f) => acc + f.total, 0);
 
   const cardsWithStability = reviews.filter((r) => Number(r.stability) > 0);
+  const hasMeasuredStability = cardsWithStability.length > 0;
   const avgStabilityDays =
-    cardsWithStability.length > 0
+    hasMeasuredStability
       ? cardsWithStability.reduce((acc, r) => acc + Number(r.stability || 0), 0) / cardsWithStability.length
       : 3.5;
 
@@ -680,11 +681,15 @@ export default function Revisoes() {
                 <span>Curva de retenção FSRS</span>
               </h2>
               <span className="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-                Estab. {typeof avgStabilityDays === 'number' && !isNaN(avgStabilityDays) ? avgStabilityDays.toFixed(1) : '0.0'}d
+                {hasMeasuredStability
+                  ? `Estab. ${typeof avgStabilityDays === 'number' && !isNaN(avgStabilityDays) ? avgStabilityDays.toFixed(1) : '0.0'}d`
+                  : 'Base 3.5d'}
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Projeção média de memória (gatilho de revisão em 90%).
+              {hasMeasuredStability
+                ? 'Projeção média de memória (gatilho de revisão em 90%).'
+                : 'Estimativa inicial até concluir sua 1ª revisão.'}
             </p>
           </div>
 

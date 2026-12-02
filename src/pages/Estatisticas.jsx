@@ -371,7 +371,7 @@ export default function Estatisticas() {
       </section>
 
       {/* Mapa de Consistência */}
-      <StudyConsistencyHeatmap />
+      <StudyConsistencyHeatmap fullWidth />
     </div>
   );
 }

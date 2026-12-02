@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useEffect } from 'react';
 import { useStore } from '../store/useStore';
 
 const MESES_ABREV = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -7,8 +7,16 @@ const MESES_NOMES = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
 ];
 
-export default function StudyConsistencyHeatmap() {
+export default function StudyConsistencyHeatmap({ fullWidth = false }) {
   const { studyHistory = {}, caveiraQuestions = [], getLocalDateStr } = useStore();
+  const scrollWrapRef = useRef(null);
+
+  useEffect(() => {
+    const el = scrollWrapRef.current;
+    if (el && el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = el.scrollWidth;
+    }
+  }, []);
 
   const questionsByDate = useMemo(() => {
     const map = {};
@@ -57,7 +65,7 @@ export default function StudyConsistencyHeatmap() {
   const nowRef = new Date();
 
   return (
-    <section className="w-fit max-w-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5">
+    <section className={`${fullWidth ? 'w-full' : 'w-fit max-w-full'} bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5`}>
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
         <div>
           <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
@@ -82,7 +90,7 @@ export default function StudyConsistencyHeatmap() {
         </div>
       </div>
 
-      <div className="overflow-x-auto no-scrollbar md:overflow-visible pt-3 pb-1">
+      <div ref={scrollWrapRef} className="overflow-x-auto no-scrollbar md:overflow-visible pt-3 pb-1">
         <div className="w-max">
           <div className="flex items-end mb-1.5 select-none">
             <div className="w-8 shrink-0 pr-2" />

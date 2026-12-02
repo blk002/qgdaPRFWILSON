@@ -12,7 +12,7 @@ import {
   ArrowUpRight,
   RotateCcw
 } from 'lucide-react';
-import { formatSecondsToFriendly, formatMinutesToFriendly } from '../../lib/durationHelpers';
+import { formatSecondsToFriendly } from '../../lib/durationHelpers';
 
 export default function CronogramaWeekGrid({
   shownDays,
@@ -66,7 +66,7 @@ export default function CronogramaWeekGrid({
                   <span className={`font-mono text-[11px] font-bold uppercase ${
                     isToday ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
                   }`}>
-                    {dateInfo.title} · {dateInfo.dateStr}
+                    {isToday ? dateInfo.dateStr : `${dateInfo.title} · ${dateInfo.dateStr}`}
                   </span>
                   {isToday && (
                     <span className="px-1.5 py-0.5 rounded bg-sky-600 dark:bg-sky-500 text-white dark:text-slate-950 font-mono text-[9px] font-bold uppercase">
@@ -158,7 +158,6 @@ export default function CronogramaWeekGrid({
                     displayTotalLessons,
                     remainingLessons,
                     blockTotalAccelSec,
-                    pastMinutes,
                     wasStudied,
                     pastActiveTopic
                   } = slot;
@@ -180,7 +179,7 @@ export default function CronogramaWeekGrid({
                           )}
                         </div>
                         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span>{wasStudied ? formatMinutesToFriendly(pastMinutes) : 'Não estudado'}</span>
+                          <span>{wasStudied ? 'Dia estudado' : 'Não estudado'}</span>
                           {pastActiveTopic && pastActiveTopic.completed < pastActiveTopic.total && (
                             <button
                               type="button"

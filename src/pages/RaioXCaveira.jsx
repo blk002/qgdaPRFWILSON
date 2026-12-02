@@ -69,6 +69,9 @@ function classifyPRFCategory(subject, topic, content) {
   if (s.includes('penal especial') || s.includes('legislação especial') || s.includes('leis especiais')) return { bloco: 'Bloco III', canonicalSubject: 'Legislação Penal Especial' };
   if (s.includes('direitos humanos')) return { bloco: 'Bloco III', canonicalSubject: 'Direitos Humanos' };
   if (s.includes('direito penal')) return { bloco: 'Bloco III', canonicalSubject: 'Direito Penal' };
+  if (s.includes('legislação institucional') || s.includes('legislacao institucional') || s.includes('código penitenciário') || s.includes('codigo penitenciario') || s.includes('polícia penal') || s.includes('policia penal')) {
+    return { bloco: 'Bloco III', canonicalSubject: 'Legislação Institucional' };
+  }
 
   // BLOCO II — Legislação de Trânsito por conteúdo (30 questões na PRF)
   if (
@@ -253,10 +256,11 @@ export default function RaioXCaveira() {
   const enrichedQuestions = useMemo(() => {
     return caveiraQuestions.map(q => {
       const classified = classifyPRFCategory(q.subject, q.topic, q.content);
+      const isGenericCanonical = !classified.canonicalSubject || classified.canonicalSubject === 'Outras Disciplinas';
       return {
         ...q,
-        bloco: q.bloco || classified.bloco,
-        canonicalSubject: q.canonicalSubject || classified.canonicalSubject
+        bloco: isGenericCanonical ? (q.bloco || classified.bloco) : classified.bloco,
+        canonicalSubject: isGenericCanonical ? (q.canonicalSubject || classified.canonicalSubject) : classified.canonicalSubject
       };
     });
   }, [caveiraQuestions]);

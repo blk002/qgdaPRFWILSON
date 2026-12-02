@@ -107,3 +107,8 @@ export function getSubjectAccentBarClass(colorClass) {
   const hue = extractHue(colorClass);
   return BAR_COLOR_BY_HUE[hue] || BAR_COLOR_BY_HUE.sky;
 }
+
+export function getSubjectDotColorClass(colorClass) {
+  const hue = extractHue(colorClass);
+  return BAR_COLOR_BY_HUE[hue] || 'bg-sky-500';
+}
