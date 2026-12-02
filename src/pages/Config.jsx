@@ -57,7 +57,6 @@ import {
 } from '../lib/durationHelpers';
 import { extractCourseIdFromUrl, extractModuleIdFromUrl, extractVideoIdFromUrl, isCourseRootUrl } from '../lib/caveiraLessonLinks';
 import { APP_VERSION } from '../version';
-import { getSubjectDotColorClass } from '../lib/subjectColors';
 import CaveiraDifficultySelector from '../components/CaveiraDifficultySelector';
 import { DEFAULT_CAVEIRA_QUESTION_PREFS } from '../lib/caveiraDifficulty';
 import { THEME_LIST } from '../lib/themes';
@@ -356,7 +355,7 @@ export default function Config({
                 const st = getSubjectVideoStats(sub);
                 const currentSpeed = Number(sub.speed) || 1;
                 const currentTimeGoal = Number(sub.timeGoalMinutes || subjectTimeGoal?.[sub.id]) || 0;
-                const dotColor = getSubjectDotColorClass(sub.color);
+                const dotColor = sub.color?.split(' ')[0] || 'bg-sky-500';
                 const completionBehavior =
                   sub.onCompleteAction === 'replace' && sub.replacementSubjectId && subjects[sub.replacementSubjectId]
                     ? `Substitui por ${subjects[sub.replacementSubjectId].name}`
@@ -651,7 +650,7 @@ export default function Config({
                 {subjectsList.map(sub => (
                   <div key={sub.id} className="px-5 py-2.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${getSubjectDotColorClass(sub.color)}`} />
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${sub.color?.split(' ')[0] || 'bg-slate-500'}`} />
                       <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">{sub.name}</span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -913,7 +912,7 @@ export default function Config({
                 const st = getSubjectVideoStats(sub);
                 const currentSpeed = Number(sub.speed) || 1;
                 const currentTimeGoal = Number(sub.timeGoalMinutes || subjectTimeGoal?.[sub.id]) || 0;
-                const dotColor = getSubjectDotColorClass(sub.color);
+                const dotColor = sub.color?.split(' ')[0] || 'bg-sky-500';
 
                 return (
                   <div key={sub.id} className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">

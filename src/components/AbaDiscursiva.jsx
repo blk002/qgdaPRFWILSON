@@ -1225,11 +1225,7 @@ export default function AbaDiscursiva() {
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-500 dark:text-slate-400">
                         <span className="inline-flex items-center gap-1.5">
                           <Scale className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                          <span>
-                            {item.dataReferencia
-                              ? String(item.fonte || '').replace(/\s*\(\d{4}-\d{2}-\d{2}\)\s*$/, '').trim()
-                              : item.fonte}
-                          </span>
+                          <span>{item.fonte}</span>
                         </span>
                         {item.dataReferencia && (
                           <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">

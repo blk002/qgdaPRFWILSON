@@ -407,7 +407,7 @@ export default function AppNavigation({
               className="h-9 px-2.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-850/60 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-2.5"
             >
               <RankBadge level={currentPatente.level} size={22} />
-              <div className="hidden 2xl:flex flex-col min-w-0 w-36">
+              <div className="hidden 2xl:flex flex-col min-w-0 w-28">
                 <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
                   {currentPatente.name}
                 </span>

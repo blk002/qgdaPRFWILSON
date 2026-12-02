@@ -22,7 +22,6 @@ import {
   CheckCircle,
   Check,
   Clock,
-  PlayCircle,
   Target,
   Calendar,
   ChevronLeft,
@@ -30,7 +29,8 @@ import {
   BrainCircuit,
   Zap,
   Pencil,
-  ArrowUpRight
+  ArrowUpRight,
+  ArrowRight
 } from 'lucide-react';
 
 const SHORT_WEEKDAYS = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
@@ -841,37 +841,25 @@ export default function AbaHoje({ onGoToTab }) {
                             })}
                           </div>
 
-                          {/* Ações primária e secundária */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          {/* Ação única para concluir a aula via exercícios de fixação */}
+                          <div className="pt-1">
                             <button
                               type="button"
                               onClick={() => openLessonModal(block, true)}
-                              className="h-10 px-3.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                            >
-                              <PlayCircle className="w-4 h-4 shrink-0" />
-                              <span className="truncate">
-                                {checkedCountInBlock > 0 && checkedCountInBlock < block.plannedLessons.length
-                                  ? `Concluir ${checkedCountInBlock} ${checkedCountInBlock === 1 ? 'selecionada' : 'selecionadas'}`
-                                  : 'Aula Assistida'}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openLessonModal(block, false)}
                               title={
                                 activeDiffSummary
-                                  ? `Padrão ativo no QG: ${activeDiffSummary}`
-                                  : 'Praticar questões selecionadas desta aula no QG'
+                                  ? `Fazer exercícios de fixação para concluir a aula (${activeDiffSummary})`
+                                  : 'Fazer exercícios de fixação para concluir a aula'
                               }
-                              className="h-10 px-3.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200/80 text-slate-800 border border-slate-200 dark:bg-slate-850 dark:hover:bg-slate-800 dark:text-slate-100 dark:border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer min-w-0"
+                              className="w-full h-10 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 flex items-center justify-center gap-2 transition-colors cursor-pointer min-w-0"
                             >
-                              <Target className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
-                              <span className="truncate">Exercícios da Aula</span>
-                              {activeDiffSummary && (
-                                <span className="hidden sm:inline-block shrink-0 px-1.5 py-0.5 rounded bg-sky-500/12 text-sky-700 dark:text-sky-300 text-[10px] font-semibold max-w-[96px] truncate">
-                                  {activeDiffSummary}
-                                </span>
-                              )}
+                              <Target className="w-4 h-4 shrink-0" />
+                              <span className="truncate">
+                                {checkedCountInBlock > 0 && checkedCountInBlock < block.plannedLessons.length
+                                  ? `Fazer exercícios de fixação para concluir (${checkedCountInBlock} ${checkedCountInBlock === 1 ? 'selecionada' : 'selecionadas'})`
+                                  : 'Fazer exercícios de fixação para concluir a aula'}
+                              </span>
+                              <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-85" />
                             </button>
                           </div>
                         </>
@@ -1058,7 +1046,7 @@ export default function AbaHoje({ onGoToTab }) {
                           if (setCaveiraDailyGoal) setCaveiraDailyGoal(qGoalDraft);
                           setIsEditingQGoal(false);
                         }}
-                        className="h-7 px-2.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
+                        className="h-7 px-2.5 rounded-md bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer"
                       >
                         Salvar
                       </button>

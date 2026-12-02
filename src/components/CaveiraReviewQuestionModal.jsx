@@ -396,11 +396,8 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
           <div className="min-w-0 space-y-1">
             {/* Eyebrow técnico limpo */}
             <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs">
-              <span
-                className="font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums"
-                title={String(qData.id || '').toLowerCase().startsWith('fps-') ? qData.id : undefined}
-              >
-                {String(qData.id || '').toLowerCase().startsWith('fps-') ? 'Duelo FPS' : (qData.id || review.id)}
+              <span className="font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+                {qData.id || review.id}
               </span>
               {(qData.banca || qData.ano) && (
                 <>

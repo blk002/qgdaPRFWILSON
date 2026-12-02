@@ -6,7 +6,6 @@ export const LEGISLATIVE_MILESTONES = [
     id: 'ctb_14071_2020',
     lawLabel: 'Lei 14.071/2020 (Nova Lei de Trânsito)',
     cutoffYear: 2020,
-    requireHighRiskMatch: true,
     domainRegex: /\b(?:tr[âa]nsito|\bctb\b|9\.?503|contran|cnh|habilita[çc][ãa]o|infra[çc][ãa]o|penalidade|pontua[çc][ãa]o)\b/i,
     highRiskRegex: /\b(?:cnh|validade|20\s*pontos|40\s*pontos|pontua[çc][ãa]o|suspens[ãa]o|cadeirinha|reten[çc][ãa]o|farol\s+baixo|luz\s+baixa|toxicol[óo]gico|recall|advert[êe]ncia\s+por\s+escrito|art\.?\s*(?:147|148|261|267|312-?b)|substitui[çc][ãa]o\s+por\s+pena\s+restritiva)\b/i,
     summary: 'Alterou validade da CNH (10/5/3 anos), pontuação escalonada (20/30/40 pts), farol em rodovia simples, cadeirinha, advertência obrigatória e vedação do art. 312-B.',
@@ -16,7 +15,6 @@ export const LEGISLATIVE_MILESTONES = [
     id: 'ctb_14599_2023',
     lawLabel: 'Leis 14.440/2022 e 14.599/2023 (CTB)',
     cutoffYear: 2022,
-    requireHighRiskMatch: true,
     domainRegex: /\b(?:tr[âa]nsito|\bctb\b|9\.?503|contran)\b/i,
     highRiskRegex: /\b(?:toxicol[óo]gico|165-?[bd]|art\.?\s*24\b|compet[êe]ncia\s+(?:dos?\s+)?[óo]rg[ãa]os?|ciclomotor|autopropelido|patinete|bicicleta\s+el[ée]trica)\b/i,
     summary: 'Reestruturou competências do art. 24 do CTB, exame toxicológico periódico (arts. 165-B/165-D) e regras de ciclomotores/autopropelidos.',
@@ -54,7 +52,6 @@ export const LEGISLATIVE_MILESTONES = [
     id: 'pacote_anticrime_13964_2019',
     lawLabel: 'Lei 13.964/2019 (Pacote Anticrime)',
     cutoffYear: 2019,
-    requireHighRiskMatch: true,
     domainRegex: /\b(?:penal|processo\s+penal|processual\s+penal|c[óo]digo\s+penal|\bcpp\b|execu[çc][ãa]o\s+penal|hediondos|8\.?072)\b/i,
     highRiskRegex: /\b(?:leg[íi]tima\s+defesa|estelionato|representa[çc][ãa]o|roubo|pris[ãa]o\s+preventiva|de\s+of[íi]cio|acordo\s+de\s+n[ãa]o\s+persecu[çc][ãa]o|anpp|cadeia\s+de\s+cust[óo]dia|juiz\s+das\s+garantias|progress[ãa]o\s+de\s+regime|30\s+anos|40\s+anos|hediondo)\b/i,
     summary: 'Alterou estelionato (regra ação condicionada), progressão de regime, limite de pena para 40 anos, cadeia de custódia, ANPP e vedação à preventiva de ofício.',
@@ -74,7 +71,6 @@ export const LEGISLATIVE_MILESTONES = [
     id: 'stf_drogas_2024',
     lawLabel: 'STF Tema 506 / RE 635.659 (2024)',
     cutoffYear: 2023,
-    requireHighRiskMatch: true,
     domainRegex: /\b(?:11\.?343|lei\s+de\s+drogas|entorpecente|maconha)\b/i,
     highRiskRegex: /\b(?:art\.?\s*28\b|consumo\s+pessoal|usu[áa]rio|porte\s+para\s+consumo|descriminaliza[çc]|40\s*g|seis\s+plantas)\b/i,
     summary: 'O STF (Tema 506, 2024) afastou natureza penal do porte de maconha para uso pessoal (até 40g / 6 plantas fêmeas), mantendo ilícito administrativo.',
@@ -84,7 +80,6 @@ export const LEGISLATIVE_MILESTONES = [
     id: 'ec104_policia_penal_2019',
     lawLabel: 'EC 104/2019 (Polícia Penal no Art. 144 CF)',
     cutoffYear: 2019,
-    requireHighRiskMatch: true,
     domainRegex: /\b(?:constitucional|constitui[çc][ãa]o|art\.?\s*144|seguran[çc]a\s+p[úu]blica)\b/i,
     highRiskRegex: /\b(?:art\.?\s*144|rol\s+(?:dos\s+)?[óo]rg[ãa]os|seguran[çc]a\s+p[úu]blica|pol[íi]cia\s+penal|agente\s+penitenci[áa]rio)\b/i,
     summary: 'A EC 104/2019 incluiu as Polícias Penais Federal, Estaduais e Distrital no rol do art. 144 da Constituição.',
@@ -94,7 +89,6 @@ export const LEGISLATIVE_MILESTONES = [
     id: 'maria_penha_feminicidio_2024',
     lawLabel: 'Leis 14.550/2023 e 14.994/2024 (Maria da Penha / Feminicídio)',
     cutoffYear: 2023,
-    requireHighRiskMatch: true,
     domainRegex: /\b(?:maria\s+da\s+penha|11\.?340|feminic[íi]dio|viol[êe]ncia\s+dom[ée]stica)\b/i,
     highRiskRegex: /\b(?:feminic[íi]dio|medida\s+protetiva|qualificadora|crime\s+aut[ôo]nomo|art\.?\s*121-?a)\b/i,
     summary: 'A Lei 14.994/2024 tornou o feminicídio crime autônomo (art. 121-A do CP, pena 20–40 anos) e a Lei 14.550/23 reforçou as medidas protetivas.',
@@ -128,7 +122,6 @@ export function detectOutdatedLawRisk(question, options = {}) {
     if (!alwaysMatched && !yearTriggers) continue;
 
     const isHighRisk = alwaysMatched || (m.highRiskRegex ? m.highRiskRegex.test(text) : false);
-    if (m.requireHighRiskMatch && !isHighRisk) continue;
     matches.push({
       milestoneId: m.id,
       lawLabel: m.lawLabel,

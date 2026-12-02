@@ -404,11 +404,8 @@ export default function RaioXNotebook({
 
                     <span className="text-slate-300 dark:text-slate-700">·</span>
 
-                    <span
-                      className="font-mono font-semibold text-slate-500 dark:text-slate-400"
-                      title={String(q.id || '').toLowerCase().startsWith('fps-') ? q.id : undefined}
-                    >
-                      {String(q.id || '').toLowerCase().startsWith('fps-') ? 'Duelo FPS' : q.id}
+                    <span className="font-mono font-semibold text-slate-500 dark:text-slate-400">
+                      {q.id}
                     </span>
 
                     <span className="text-slate-300 dark:text-slate-700">·</span>
@@ -472,22 +469,18 @@ export default function RaioXNotebook({
                   {/* Gabarito + Tempo + Ações */}
                   <div className="flex items-center gap-2 shrink-0 flex-wrap">
                     <div className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mr-1">
-                      {q.userChoice === '-' || (!q.userChoice && String(q.source || '').includes('FPS')) ? (
-                        <span className="text-red-600 dark:text-red-400 font-semibold">Tempo esgotado</span>
-                      ) : (
-                        <span>
-                          Marcou{' '}
-                          <strong
-                            className={
-                              q.hit
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-red-600 dark:text-red-400'
-                            }
-                          >
-                            {q.userChoice || '?'}
-                          </strong>
-                        </span>
-                      )}
+                      <span>
+                        Marcou{' '}
+                        <strong
+                          className={
+                            q.hit
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-red-600 dark:text-red-400'
+                          }
+                        >
+                          {q.userChoice || '?'}
+                        </strong>
+                      </span>
                       <span className="text-slate-300 dark:text-slate-700">|</span>
                       <span>
                         Gab{' '}

@@ -115,7 +115,7 @@ export default function CalendarioSubjectRail({
         </div>
       ) : (
         <div className="divide-y divide-slate-200/75 dark:divide-slate-800/80 max-h-[72vh] overflow-y-auto custom-scrollbar">
-          {orderedSubjects.map(({ sub, pct, isDone, isScheduled, displayDateStr }) => {
+          {orderedSubjects.map(({ sub, pct, isDone, displayDateStr }) => {
             const textColorClass = getSubjectTextColorClass(sub.color);
             const isSelected = highlightedSubjectId === sub.id;
             const currentSpeed = Number(sub.speed) || 1;
@@ -149,10 +149,6 @@ export default function CalendarioSubjectRail({
                     {isDone ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0 whitespace-nowrap">
                         <CheckCircle className="w-3 h-3" /> Concluída
-                      </span>
-                    ) : !isScheduled ? (
-                      <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0 whitespace-nowrap">
-                        Fora da grade
                       </span>
                     ) : (
                       <span className="text-[11px] font-mono font-bold tabular-nums text-slate-800 dark:text-slate-200 shrink-0 whitespace-nowrap">
