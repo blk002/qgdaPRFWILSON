@@ -265,8 +265,11 @@ export function extractResolvedExamPayload({
 
   const revQuestions = extractRevisionQuestions(revisionJson);
 
-  // Construir tópicos macro
-  const shouldUseMiniFallback = rawTopics.length <= 1 && revQuestions.length > 0;
+  // Construir tópicos macro (reconstruindo se vier colapsado em 1 item ou no nível da disciplina, ex.: exam 1037)
+  const hasCollapsedSubjectTopics = rawTopics.some(
+    (t) => t && (Number(t.id) === Number(t.subject_id) || splitPathParts(t.path).length < 2)
+  );
+  const shouldUseMiniFallback = (rawTopics.length <= 1 || hasCollapsedSubjectTopics) && revQuestions.length > 0;
   let topics = [];
 
   if (!shouldUseMiniFallback) {
@@ -430,7 +433,8 @@ export function extractResolvedExamPayload({
       0;
     const subtopicId = Number(rq.subtopic.id) || 0;
     const subName = String(rq.subtopic.name).trim();
-    const key = subtopicId > 0 ? `${parentTopicId}:${subtopicId}` : `${parentTopicId}:${normalizeText(subName)}`;
+    const fullPath = pathStr || `${subjectName} -> ${macroName} -> ${subName}`;
+    const key = subtopicId > 0 ? `id:${subtopicId}` : `path:${normalizeText(fullPath)}`;
 
     if (!subtopicMap.has(key)) {
       subtopicMap.set(key, {
@@ -441,7 +445,7 @@ export function extractResolvedExamPayload({
         subjectName,
         bloco: inferSimuladoBloco(subjectName),
         name: subName,
-        path: pathStr || `${subjectName} -> ${subName}`,
+        path: fullPath,
         hits: 0,
         errors: 0,
         blank: 0,
@@ -615,4 +619,158 @@ export function extractUnresolvedExamRecord({ teamId, teamName = '', examMeta = 
     subtopics: [],
     assuranceSummary: null,
   };
+}
+
+export function extractUnresolvedExamFromQuestions({
+  teamId,
+  teamName = '',
+  examMeta = null,
+  questionsJson = null,
+  fallbackDetailJson = null,
+} = {}) {
+  const pe = examMeta || fallbackDetailJson?.practice_exam || {};
+  const examId = Number(pe?.id) || 0;
+  const title = String(pe?.title || pe?.name || `Simulado ${examId}`).trim();
+  const rawQuestions = toArrayValues(questionsJson?.questions ?? questionsJson?.data);
+  const validQuestions = rawQuestions.filter(
+    (q) => q && typeof q === 'object' && Number(q.canceled) !== 1 && q.canceled !== true && q.subtopic?.name
+  );
+
+  if (validQuestions.length === 0) {
+    return extractUnresolvedExamRecord({
+      teamId,
+      teamName,
+      examMeta: pe,
+      examDetailJson: fallbackDetailJson,
+    });
+  }
+
+  const numberQuestions = Number(pe?.number_questions || pe?.total_questions) || validQuestions.length;
+  const examType = resolveExamType(pe, numberQuestions);
+  const releasedAt = resolveExamDateIso(pe?.date_release_download || pe?.date_release_performance || pe?.created_at);
+
+  const macroMap = new Map();
+  const subtopicMap = new Map();
+
+  validQuestions.forEach((q) => {
+    const pathStr = String(q.subtopic?.path || '').trim();
+    const pathParts = splitPathParts(pathStr);
+    const subjectName = pathParts[0] || 'Geral';
+    const macroName = pathParts[1] || q.subtopic.name || subjectName;
+    const bloco = inferSimuladoBloco(subjectName);
+
+    const macroKey = `${normalizeText(subjectName)}::${normalizeText(macroName)}`;
+    if (!macroMap.has(macroKey)) {
+      macroMap.set(macroKey, {
+        topicId: 0,
+        subjectId: 0,
+        subjectName,
+        bloco,
+        name: macroName,
+        total: 0,
+      });
+    }
+    macroMap.get(macroKey).total += 1;
+
+    const subtopicId = Number(q.subtopic?.id) || 0;
+    const subName = String(q.subtopic?.name || '').trim();
+    const fullPath = pathStr || `${subjectName} -> ${macroName} -> ${subName}`;
+    const subKey = subtopicId > 0 ? `id:${subtopicId}` : `path:${normalizeText(fullPath)}`;
+    if (!subtopicMap.has(subKey)) {
+      subtopicMap.set(subKey, {
+        subtopicId,
+        parentTopicId: 0,
+        parentTopicName: macroName,
+        subjectId: 0,
+        subjectName,
+        bloco,
+        name: subName,
+        path: fullPath,
+        hits: 0,
+        errors: 0,
+        blank: 0,
+        total: 0,
+        liquida: 0,
+        pct: null,
+      });
+    }
+    subtopicMap.get(subKey).total += 1;
+  });
+
+  return {
+    examId,
+    teamId: Number(teamId) || 0,
+    teamName: String(teamName || '').trim(),
+    title,
+    examType,
+    numberQuestions,
+    releasedAt,
+    resolved: false,
+    resolvedAt: null,
+    score: null,
+    pct: null,
+    topics: Array.from(macroMap.values()),
+    subtopics: Array.from(subtopicMap.values()),
+    assuranceSummary: null,
+  };
+}
+
+export function compactExamsWithSubtopicCatalog(examsMap = {}, existingCatalog = {}) {
+  const subtopicCatalog =
+    existingCatalog && typeof existingCatalog === 'object' ? { ...existingCatalog } : {};
+  const exams = {};
+
+  Object.entries(examsMap || {}).forEach(([eid, ex]) => {
+    if (!ex || typeof ex !== 'object') return;
+    if (Array.isArray(ex.subtopicTuples) && (!Array.isArray(ex.subtopics) || ex.subtopics.length === 0)) {
+      const rest = { ...ex };
+      delete rest.subtopics;
+      exams[String(eid)] = rest;
+      return;
+    }
+
+    const subList = Array.isArray(ex.subtopics) ? ex.subtopics : [];
+    const tuples = [];
+
+    subList.forEach((st) => {
+      if (!st || !st.name) return;
+      const fullPath = String(st.path || `${st.subjectName || ''} -> ${st.parentTopicName || ''} -> ${st.name}`).trim();
+      const subId = Number(st.subtopicId) || 0;
+      const subKey = subId > 0 ? String(subId) : `p_${normalizeText(fullPath)}`;
+
+      if (!subtopicCatalog[subKey]) {
+        subtopicCatalog[subKey] = [
+          String(st.subjectName || '').trim(),
+          String(st.parentTopicName || '').trim(),
+          String(st.name || '').trim(),
+          fullPath,
+        ];
+      }
+
+      if (ex.resolved) {
+        const a = st.assurance || {};
+        tuples.push([
+          subKey,
+          Number(st.total) || 0,
+          Number(st.hits) || 0,
+          Number(st.errors) || 0,
+          Number(st.blank) || 0,
+          Number(a.rH) || 0,
+          Number(a.rE) || 0,
+          Number(a.dH) || 0,
+          Number(a.dE) || 0,
+          Number(a.kH) || 0,
+          Number(a.kE) || 0,
+        ]);
+      } else {
+        tuples.push([subKey, Number(st.total) || 0]);
+      }
+    });
+
+    const compactExam = { ...ex, subtopicTuples: tuples };
+    delete compactExam.subtopics;
+    exams[String(eid)] = compactExam;
+  });
+
+  return { subtopicCatalog, exams };
 }

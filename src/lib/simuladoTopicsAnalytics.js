@@ -270,6 +270,116 @@ function classifyTacticalStatus({ resolvedQuestions, pct, liquida, blindSpotErro
   return 'dominado';
 }
 
+const GENERIC_LEAF_NAMES = new Set([
+  'conceito',
+  'conceitos',
+  'definicao',
+  'nocoes gerais',
+  'graficos',
+  'introducao',
+  'classificacao',
+  'exemplos',
+  'regras gerais',
+  'disposicoes gerais',
+  'caracteristicas',
+  'especies',
+  'aplicacao',
+  'principios gerais',
+  'aspectos gerais',
+]);
+
+const BROAD_CONTAINER_SEGMENTS = new Set([
+  'cinematica',
+  'dinamica',
+  'estatica',
+  'impulso, quantidade de movimento e colisoes',
+  'trabalho mecanico, potencia e energias',
+  'periodo',
+  'oracao',
+  'termos da oracao',
+  'sintaxe do periodo',
+  'tipos de forcas e aplicacoes nas leis de newton',
+  'movimentos verticais e horizontais no vacuo',
+]);
+
+function splitPathParts(pathStr = '') {
+  return String(pathStr || '')
+    .split(/\s*->\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+function formatSubtopicDisplayName(pathStr = '', leafName = '') {
+  const cleanLeaf = String(leafName || '').trim();
+  const normLeaf = normalizeCourseLookupKey(cleanLeaf);
+  if (!GENERIC_LEAF_NAMES.has(normLeaf)) return cleanLeaf;
+  const parts = splitPathParts(pathStr);
+  if (parts.length >= 2) {
+    const parent = parts[parts.length - 2];
+    if (parent && normalizeCourseLookupKey(parent) !== normLeaf) {
+      return `${parent} — ${cleanLeaf}`;
+    }
+  }
+  return cleanLeaf;
+}
+
+function resolveSubtopicGroupName(pathStr = '', macroName = '', leafName = '') {
+  const parts = splitPathParts(pathStr);
+  const afterMacro = parts.slice(2);
+  if (afterMacro.length === 0) return String(macroName || leafName || '').trim();
+  if (afterMacro.length === 1) return afterMacro[0];
+  const firstNorm = normalizeCourseLookupKey(afterMacro[0]);
+  const secondNorm = normalizeCourseLookupKey(afterMacro[1]);
+  if (BROAD_CONTAINER_SEGMENTS.has(firstNorm) && !GENERIC_LEAF_NAMES.has(secondNorm)) {
+    return afterMacro[1];
+  }
+  return afterMacro[0];
+}
+
+function decodeExamSubtopics(ex, subtopicCatalog = {}) {
+  if (!ex || typeof ex !== 'object') return [];
+  if (Array.isArray(ex.subtopicTuples) && ex.subtopicTuples.length > 0) {
+    return ex.subtopicTuples
+      .map((tp) => {
+        if (!Array.isArray(tp) || tp.length < 2) return null;
+        const subKey = String(tp[0]);
+        const meta = Array.isArray(subtopicCatalog?.[subKey]) ? subtopicCatalog[subKey] : null;
+        if (!meta || !meta[2]) return null;
+        const total = Number(tp[1]) || 0;
+        const hits = Number(tp[2]) || 0;
+        const errors = Number(tp[3]) || 0;
+        const blank = Number(tp[4]) || 0;
+        const assurance = {
+          rH: Number(tp[5]) || 0,
+          rE: Number(tp[6]) || 0,
+          dH: Number(tp[7]) || 0,
+          dE: Number(tp[8]) || 0,
+          kH: Number(tp[9]) || 0,
+          kE: Number(tp[10]) || 0,
+          b: blank,
+        };
+        const subNumId = /^\d+$/.test(subKey) ? Number(subKey) : 0;
+        return {
+          subtopicId: subNumId,
+          parentTopicId: 0,
+          subjectName: String(meta[0] || '').trim(),
+          parentTopicName: String(meta[1] || '').trim(),
+          name: String(meta[2] || '').trim(),
+          path: String(meta[3] || '').trim(),
+          total,
+          hits,
+          errors,
+          blank,
+          canceled: 0,
+          assurance,
+        };
+      })
+      .filter(Boolean);
+  }
+  if (Array.isArray(ex.subtopics)) return ex.subtopics;
+  return [];
+}
+
 export function aggregateSimuladoTopics(
   intel,
   {
@@ -287,6 +397,7 @@ export function aggregateSimuladoTopics(
   const totalExamsInScope = allExamsInScope.length;
   const resolvedExamsList = allExamsInScope.filter((e) => e.resolved);
   const unresolvedExamsList = allExamsInScope.filter((e) => !e.resolved);
+  const subtopicCatalog = intel?.subtopicCatalog && typeof intel.subtopicCatalog === 'object' ? intel.subtopicCatalog : {};
 
   const macroMap = new Map();
   const subjectsMap = new Map();
@@ -298,9 +409,11 @@ export function aggregateSimuladoTopics(
       mergeAssurance(globalAssuranceRaw, ex.assuranceSummary);
     }
 
+    const examSubtopics = decodeExamSubtopics(ex, subtopicCatalog);
+    const hasExamSubtopics = examSubtopics.length > 0;
     const subtopicsByParent = new Map();
-    if (ex.resolved && Array.isArray(ex.subtopics)) {
-      ex.subtopics.forEach((st) => {
+    if (hasExamSubtopics) {
+      examSubtopics.forEach((st) => {
         if (!st || !st.name) return;
         const pKey = Number(st.parentTopicId) > 0
           ? `id:${st.parentTopicId}`
@@ -327,6 +440,7 @@ export function aggregateSimuladoTopics(
           examIds: new Set(),
           resolvedExamIds: new Set(),
           unresolvedExamIds: new Set(),
+          examsMissingSubtopics: 0,
           totalQuestionsAll: 0,
           resolvedQuestions: 0,
           hits: 0,
@@ -346,6 +460,9 @@ export function aggregateSimuladoTopics(
       totalQuestionsIndexed += qTotal;
       acc.examIds.add(ex.examId);
       acc.totalQuestionsAll += qTotal;
+      if (!hasExamSubtopics) {
+        acc.examsMissingSubtopics += 1;
+      }
 
       if (ex.resolved) {
         acc.resolvedExamIds.add(ex.examId);
@@ -380,7 +497,7 @@ export function aggregateSimuladoTopics(
         pct: ex.resolved ? Number(t.pct) || 0 : null,
       });
 
-      if (ex.resolved) {
+      if (hasExamSubtopics) {
         const matchedSubs = [
           ...(Number(t.topicId) > 0 ? subtopicsByParent.get(`id:${t.topicId}`) || [] : []),
           ...(subtopicsByParent.get(`nm:${normalizeCourseLookupKey(t.name)}`) || []),
@@ -389,14 +506,18 @@ export function aggregateSimuladoTopics(
         matchedSubs.forEach((st) => {
           if (seenSubObj.has(st)) return;
           seenSubObj.add(st);
-          const sKey = normalizeCourseLookupKey(st.name);
+          const fullPath = String(st.path || `${subjectLabel} -> ${t.name} -> ${st.name}`).trim();
+          const sKey = normalizeCourseLookupKey(fullPath);
           if (!acc.subtopicMap.has(sKey)) {
             acc.subtopicMap.set(sKey, {
               key: sKey,
               subtopicId: Number(st.subtopicId) || 0,
               name: st.name,
-              path: st.path || `${subjectLabel} -> ${t.name} -> ${st.name}`,
+              displayName: formatSubtopicDisplayName(fullPath, st.name),
+              path: fullPath,
+              examIds: new Set(),
               total: 0,
+              resolvedTotal: 0,
               hits: 0,
               errors: 0,
               blank: 0,
@@ -405,12 +526,17 @@ export function aggregateSimuladoTopics(
             });
           }
           const subAcc = acc.subtopicMap.get(sKey);
-          subAcc.total += Number(st.total) || 0;
-          subAcc.hits += Number(st.hits) || 0;
-          subAcc.errors += Number(st.errors) || 0;
-          subAcc.blank += Number(st.blank) || 0;
-          subAcc.canceled += Number(st.canceled) || 0;
-          mergeAssurance(subAcc.assurance, st.assurance);
+          const subTotal = Number(st.total) || 0;
+          subAcc.examIds.add(ex.examId);
+          subAcc.total += subTotal;
+          if (ex.resolved) {
+            subAcc.resolvedTotal += subTotal;
+            subAcc.hits += Number(st.hits) || 0;
+            subAcc.errors += Number(st.errors) || 0;
+            subAcc.blank += Number(st.blank) || 0;
+            subAcc.canceled += Number(st.canceled) || 0;
+            mergeAssurance(subAcc.assurance, st.assurance);
+          }
         });
       }
     });
@@ -442,14 +568,80 @@ export function aggregateSimuladoTopics(
 
     const subtopics = Array.from(acc.subtopicMap.values())
       .map((st) => ({
-        ...st,
+        key: st.key,
+        subtopicId: st.subtopicId,
+        name: st.name,
+        displayName: st.displayName,
+        path: st.path,
+        examsCount: st.examIds.size,
+        total: st.total,
+        resolvedTotal: st.resolvedTotal,
+        hits: st.hits,
+        errors: st.errors,
+        blank: st.blank,
+        canceled: st.canceled,
+        assurance: st.assurance,
         liquida: st.hits - st.errors,
-        pct: st.total > 0 ? Math.round((st.hits / st.total) * 100) : 0,
+        pct: st.resolvedTotal > 0 ? Math.round((st.hits / st.resolvedTotal) * 100) : null,
         blindSpotErrors: st.assurance.rE,
         fragileHits: st.assurance.kH + st.assurance.dH,
       }))
       .sort((x, y) => y.total - x.total || y.errors - x.errors || x.liquida - y.liquida || x.name.localeCompare(y.name));
 
+    const groupedMap = new Map();
+    subtopics.forEach((st) => {
+      const groupName = resolveSubtopicGroupName(st.path, acc.name, st.name);
+      const gKey = normalizeCourseLookupKey(groupName);
+      if (!groupedMap.has(gKey)) {
+        groupedMap.set(gKey, {
+          key: gKey,
+          name: groupName,
+          displayName: groupName,
+          total: 0,
+          resolvedTotal: 0,
+          hits: 0,
+          errors: 0,
+          blank: 0,
+          canceled: 0,
+          assurance: emptyAssurance(),
+          children: [],
+        });
+      }
+      const gAcc = groupedMap.get(gKey);
+      gAcc.total += st.total;
+      gAcc.resolvedTotal += st.resolvedTotal;
+      gAcc.hits += st.hits;
+      gAcc.errors += st.errors;
+      gAcc.blank += st.blank;
+      gAcc.canceled += st.canceled;
+      mergeAssurance(gAcc.assurance, st.assurance);
+      gAcc.children.push({
+        key: st.key,
+        name: st.name,
+        displayName: st.displayName,
+        total: st.total,
+        resolvedTotal: st.resolvedTotal,
+        hits: st.hits,
+        errors: st.errors,
+        pct: st.pct,
+      });
+    });
+
+    const groupedSubtopics = Array.from(groupedMap.values())
+      .map((g) => {
+        const sortedChildren = [...g.children].sort((x, y) => y.total - x.total || y.errors - x.errors);
+        return {
+          ...g,
+          liquida: g.hits - g.errors,
+          pct: g.resolvedTotal > 0 ? Math.round((g.hits / g.resolvedTotal) * 100) : null,
+          blindSpotErrors: g.assurance.rE,
+          fragileHits: g.assurance.kH + g.assurance.dH,
+          children: sortedChildren,
+        };
+      })
+      .sort((x, y) => y.total - x.total || y.errors - x.errors || x.name.localeCompare(y.name));
+
+    const subtopicsCoveredQuestions = subtopics.reduce((sum, s) => sum + s.total, 0);
     const subtopicNames = subtopics.map((s) => s.name);
     const qgBankStats = findQgBankStats(acc.subjectName, acc.name, subtopicNames, qgIndexes);
     const editalProgress = findEditalProgress(acc.subjectName, acc.name, qgIndexes);
@@ -482,6 +674,8 @@ export function aggregateSimuladoTopics(
       avgQuestionsWhenPresent,
       resolvedExamsCount,
       unresolvedExamsCount,
+      examsMissingSubtopics: acc.examsMissingSubtopics,
+      subtopicsCoveredQuestions,
       resolvedQuestions: acc.resolvedQuestions,
       hits: acc.hits,
       errors: acc.errors,
@@ -502,6 +696,7 @@ export function aggregateSimuladoTopics(
       blindSpotErrors,
       fragileHits,
       subtopics,
+      groupedSubtopics,
       examAppearances: acc.examAppearances,
       qgBankStats,
       editalProgress,

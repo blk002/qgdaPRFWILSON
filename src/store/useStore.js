@@ -5516,23 +5516,79 @@ export const useStore = create(
           if (t && t.teamId) nextTeamsMap.set(Number(t.teamId), t);
         });
 
+        const nextCatalog = replace
+          ? { ...(incoming.subtopicCatalog || {}) }
+          : { ...(prev?.subtopicCatalog || {}), ...(incoming.subtopicCatalog || {}) };
+
+        const compactExamRecord = (ex) => {
+          if (Array.isArray(ex.subtopicTuples) && (!Array.isArray(ex.subtopics) || ex.subtopics.length === 0)) {
+            const rest = { ...ex };
+            delete rest.subtopics;
+            return rest;
+          }
+          const subList = Array.isArray(ex.subtopics) ? ex.subtopics : [];
+          if (subList.length === 0) {
+            const rest = { ...ex };
+            delete rest.subtopics;
+            return rest;
+          }
+          const tuples = [];
+          subList.forEach((st) => {
+            if (!st || !st.name) return;
+            const fullPath = String(st.path || `${st.subjectName || ''} -> ${st.parentTopicName || ''} -> ${st.name}`).trim();
+            const subId = Number(st.subtopicId) || 0;
+            const subKey = subId > 0 ? String(subId) : `p_${normalizeCourseLookupKey(fullPath)}`;
+            if (!nextCatalog[subKey]) {
+              nextCatalog[subKey] = [
+                String(st.subjectName || '').trim(),
+                String(st.parentTopicName || '').trim(),
+                String(st.name || '').trim(),
+                fullPath,
+              ];
+            }
+            if (ex.resolved) {
+              const a = st.assurance || {};
+              tuples.push([
+                subKey,
+                Number(st.total) || 0,
+                Number(st.hits) || 0,
+                Number(st.errors) || 0,
+                Number(st.blank) || 0,
+                Number(a.rH) || 0,
+                Number(a.rE) || 0,
+                Number(a.dH) || 0,
+                Number(a.dE) || 0,
+                Number(a.kH) || 0,
+                Number(a.kE) || 0,
+              ]);
+            } else {
+              tuples.push([subKey, Number(st.total) || 0]);
+            }
+          });
+          const rest = { ...ex, subtopicTuples: tuples };
+          delete rest.subtopics;
+          return rest;
+        };
+
         const nextExams = {};
         if (!replace && prev?.exams && typeof prev.exams === 'object') {
           Object.entries(prev.exams).forEach(([eid, ex]) => {
-            if (isFullRecord(ex)) nextExams[String(eid)] = ex;
+            if (isFullRecord(ex)) nextExams[String(eid)] = compactExamRecord(ex);
           });
         }
         if (incoming.exams && typeof incoming.exams === 'object') {
           Object.entries(incoming.exams).forEach(([eid, ex]) => {
             if (isFullRecord(ex)) {
-              nextExams[String(eid)] = ex;
+              nextExams[String(eid)] = compactExamRecord(ex);
             }
           });
         }
 
         const nextTeams = Array.from(nextTeamsMap.values());
-        const prevComparable = prev ? { teams: prev.teams || [], exams: prev.exams || {} } : null;
-        const nextComparable = { teams: nextTeams, exams: nextExams };
+        const prevComparable = prev
+          ? { teams: prev.teams || [], subtopicCatalog: prev.subtopicCatalog || {}, exams: prev.exams || {} }
+          : null;
+        const nextComparable = { teams: nextTeams, subtopicCatalog: nextCatalog, exams: nextExams };
         const isPlainEqual = (a, b) => {
           if (Object.is(a, b)) return true;
           if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -5551,9 +5607,10 @@ export const useStore = create(
 
         set({
           simuladoTopicsIntel: {
-            version: 1,
+            version: 2,
             syncedAt: incoming.syncedAt || new Date().toISOString(),
             teams: nextTeams,
+            subtopicCatalog: nextCatalog,
             exams: nextExams,
           },
         });

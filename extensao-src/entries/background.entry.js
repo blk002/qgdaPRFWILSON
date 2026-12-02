@@ -27,6 +27,8 @@ import {
 import {
   extractResolvedExamPayload,
   extractUnresolvedExamRecord,
+  extractUnresolvedExamFromQuestions,
+  compactExamsWithSubtopicCatalog,
   isFullSimuladoExam,
 } from '../content/simuladoTopicsParser.js';
 
@@ -1863,15 +1865,36 @@ async function handleSyncCaveiraSimuladoTopics(payload = {}, senderTabId = null)
       return;
     }
 
-    // Unresolved released exam: pega question_subjects (sem spoiler)
+    // Unresolved released exam: busca subassuntos via /questions/0 (somente metadados subtopic, sem spoilers), fallback /practice-exam/{id}
     try {
-      const detailJson = await caveiraGetWithAuthRetry(base, authRef);
-      const record = extractUnresolvedExamRecord({
-        teamId: item.teamId,
-        teamName: item.teamName,
-        examMeta: item.examMeta,
-        examDetailJson: detailJson,
-      });
+      let record = null;
+      if (includeDetailedSubtopics) {
+        try {
+          const qJson = await caveiraGetWithAuthRetry(`${base}/questions/0`, authRef);
+          const candidate = extractUnresolvedExamFromQuestions({
+            teamId: item.teamId,
+            teamName: item.teamName,
+            examMeta: item.examMeta,
+            questionsJson: qJson,
+          });
+          if (candidate?.examId && candidate.topics.length > 0 && candidate.subtopics.length > 0) {
+            record = candidate;
+          }
+        } catch (qErr) {
+          if (qErr?.message === 'CAVEIRA_AUTH_REQUIRED') throw qErr;
+        }
+      }
+
+      if (!record) {
+        const detailJson = await caveiraGetWithAuthRetry(base, authRef);
+        record = extractUnresolvedExamRecord({
+          teamId: item.teamId,
+          teamName: item.teamName,
+          examMeta: item.examMeta,
+          examDetailJson: detailJson,
+        });
+      }
+
       if (record?.examId && record.topics.length > 0) {
         examsOut[String(record.examId)] = record;
         fetchedExams += 1;
@@ -1921,18 +1944,22 @@ async function handleSyncCaveiraSimuladoTopics(payload = {}, senderTabId = null)
     }
   }
 
+  const compacted = compactExamsWithSubtopicCatalog(examsOut);
+
   return {
     ok: true,
+    version: 2,
     syncedAt: new Date().toISOString(),
     teamsSummary,
-    exams: examsOut,
+    subtopicCatalog: compacted.subtopicCatalog,
+    exams: compacted.exams,
     resolvedSimulados,
     stats: {
       fetchedExams,
       skippedCached,
       failedExams,
-      resolvedCount: Object.values(examsOut).filter((e) => e.resolved).length,
-      unresolvedCount: Object.values(examsOut).filter((e) => !e.resolved).length,
+      resolvedCount: Object.values(compacted.exams).filter((e) => e.resolved).length,
+      unresolvedCount: Object.values(compacted.exams).filter((e) => !e.resolved).length,
     },
   };
 }

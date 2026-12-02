@@ -6,6 +6,8 @@ import {
   extractTopicsFromQuestionSubjects,
   extractResolvedExamPayload,
   extractUnresolvedExamRecord,
+  extractUnresolvedExamFromQuestions,
+  compactExamsWithSubtopicCatalog,
   isFullSimuladoExam,
 } from '../../../extensao-src/content/simuladoTopicsParser.js';
 import { aggregateSimuladoTopics } from '../simuladoTopicsAnalytics.js';
@@ -310,4 +312,78 @@ test('aggregateSimuladoTopics ignora mini-simulados e ordena subassuntos do mais
     mecanica.subtopics.map((s) => `${s.name}:${s.total}`),
     ['MRUV:8', 'Colisões:4', 'Força de Atrito:2', 'Movimentos Circulares:1']
   );
+});
+
+test('extractUnresolvedExamFromQuestions + compactExamsWithSubtopicCatalog + groupedSubtopics + desambiguacao', () => {
+  const unresolvedFull = extractUnresolvedExamFromQuestions({
+    teamId: 295,
+    teamName: 'PRF 2026',
+    examMeta: { id: 2258, title: '1º Simulado Completo - PRF 2026', number_questions: 120, type: 'full' },
+    questionsJson: {
+      questions: [
+        { id: 1, canceled: 0, subtopic: { id: 15952, name: 'Conceito', path: 'Física -> Mecânica -> Cinemática -> Movimento Retilíneo e Uniforme -> Conceito' } },
+        { id: 2, canceled: 0, subtopic: { id: 16068, name: 'Conceito', path: 'Física -> Mecânica -> Impulso, Quantidade de Movimento e Colisões -> Colisões Mecânicas -> Conceito' } },
+        { id: 3, canceled: 0, subtopic: { id: 15965, name: 'Equação Horária do Espaço', path: 'Física -> Mecânica -> Cinemática -> Movimento Retilíneo e Uniformemente Variado -> Equação Horária do Espaço' } },
+        { id: 4, canceled: 0, subtopic: { id: 15968, name: 'Equação de Torricelli', path: 'Física -> Mecânica -> Cinemática -> Movimento Retilíneo e Uniformemente Variado -> Equação de Torricelli' } },
+        { id: 5, canceled: 0, subtopic: { id: 15970, name: 'Gráficos', path: 'Física -> Mecânica -> Cinemática -> Movimento Retilíneo e Uniformemente Variado -> Gráficos' } },
+      ],
+    },
+  });
+
+  // Simulado resolvido antigo com tópico colapsado no nível da disciplina (id === subject_id)
+  const resolvedCollapsed = extractResolvedExamPayload({
+    teamId: 169,
+    teamName: 'PRF 2023',
+    examMeta: { id: 1037, title: '2º Simulado Completo - PRF 2023', number_questions: 120, type: 'full' },
+    resolvedEntry: {
+      practice_exam_id: 1037,
+      score: '2.000',
+      resolved_at: '2023-04-05 17:07:03',
+      data: {
+        number_questions: 2,
+        subjects: [{ id: 15926, name: 'Física', right: 2, wrong: 0, blank: 0, count: 2 }],
+        topics: [{ id: 15926, subject_id: 15926, name: 'Física', path: 'Física', right: 2, wrong: 0, blank: 0, count: 2 }],
+        questions: [
+          { id: 501, order: 1, status: 'R', subject_id: 15926, topic_id: 15927, assurance: 'right' },
+          { id: 502, order: 2, status: 'R', subject_id: 15926, topic_id: 15927, assurance: 'right' },
+        ],
+      },
+    },
+    revisionJson: {
+      questions: [
+        { id: 501, order: 1, last_status: 'R', user_assurance: 'right', subtopic: { id: 15960, name: 'Movimento Retilíneo e Uniformemente Variado', path: 'Física -> Mecânica -> Cinemática -> Movimento Retilíneo e Uniformemente Variado' } },
+        { id: 502, order: 2, last_status: 'R', user_assurance: 'right', subtopic: { id: 15968, name: 'Equação de Torricelli', path: 'Física -> Mecânica -> Cinemática -> Movimento Retilíneo e Uniformemente Variado -> Equação de Torricelli' } },
+      ],
+    },
+  }).examRecord;
+
+  assert.equal(resolvedCollapsed.topics[0].name, 'Mecânica');
+
+  const compacted = compactExamsWithSubtopicCatalog({
+    '2258': unresolvedFull,
+    '1037': resolvedCollapsed,
+  });
+
+  const agg = aggregateSimuladoTopics({
+    version: 2,
+    teams: [{ teamId: 295, teamName: 'PRF 2026' }, { teamId: 169, teamName: 'PRF 2023' }],
+    subtopicCatalog: compacted.subtopicCatalog,
+    exams: compacted.exams,
+  });
+
+  const mecanica = agg.topics.find((t) => t.name === 'Mecânica');
+  assert.equal(mecanica.totalQuestionsAll, 7);
+  assert.equal(mecanica.subtopicsCoveredQuestions, 7);
+  assert.equal(mecanica.examsMissingSubtopics, 0);
+
+  // "Conceito" não colidiu e foi desambiguado pelo segmento pai
+  const conceitos = mecanica.subtopics.filter((s) => s.name === 'Conceito').map((s) => s.displayName).sort();
+  assert.deepEqual(conceitos, ['Colisões Mecânicas — Conceito', 'Movimento Retilíneo e Uniforme — Conceito']);
+
+  // MRUV consolidou MRUV (1q) + Torricelli (2q) + Equação Horária (1q) + Gráficos (1q) = 5q
+  const mruvGroup = mecanica.groupedSubtopics[0];
+  assert.equal(mruvGroup.name, 'Movimento Retilíneo e Uniformemente Variado');
+  assert.equal(mruvGroup.total, 5);
+  assert.equal(mruvGroup.resolvedTotal, 2);
+  assert.equal(mruvGroup.pct, 100);
 });

@@ -57,6 +57,7 @@ export default function SimuladoTopTopicsPerformance() {
   const [expandedKey, setExpandedKey] = useState(null);
   const [openAppearancesKey, setOpenAppearancesKey] = useState(null);
   const [appearancesFilter, setAppearancesFilter] = useState('all');
+  const [subtopicViewMode, setSubtopicViewMode] = useState('grouped'); // 'grouped' | 'exact'
   const [visibleLimit, setVisibleLimit] = useState(30);
 
   const { topics, summary } = useMemo(
@@ -528,52 +529,106 @@ export default function SimuladoTopTopicsPerformance() {
                             </div>
                           </div>
 
-                          {/* Subassuntos detalhados */}
-                          {t.subtopics.length > 0 && (
-                            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-                              <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                Subassuntos exatos cobrados ({t.subtopics.length} · do mais ao menos cobrado)
-                              </div>
-                              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                                {t.subtopics.map((st) => (
-                                  <div
-                                    key={st.key}
-                                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                                  >
-                                    <div className="min-w-0 flex-1">
-                                      <div className="font-semibold text-slate-800 dark:text-slate-200">
-                                        {st.name}
-                                      </div>
-                                      <div className="text-[11px] text-slate-400 truncate" title={st.path}>
-                                        {st.path}
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums shrink-0">
-                                      <span>{st.total}q</span>
-                                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{st.hits}✓</span>
-                                      <span className="text-red-600 dark:text-red-400 font-semibold">{st.errors}✗</span>
-                                      <span
-                                        className={`font-bold w-9 text-right ${
-                                          st.pct >= 75
-                                            ? 'text-emerald-600 dark:text-emerald-400'
-                                            : st.pct >= 50
-                                              ? 'text-amber-600 dark:text-amber-400'
-                                              : 'text-red-600 dark:text-red-400'
+                          {/* Subassuntos cobrados (Agrupados | Exatos) */}
+                          {(t.subtopics.length > 0 || (t.groupedSubtopics && t.groupedSubtopics.length > 0)) && (() => {
+                            const activeList =
+                              subtopicViewMode === 'grouped' && Array.isArray(t.groupedSubtopics) && t.groupedSubtopics.length > 0
+                                ? t.groupedSubtopics
+                                : t.subtopics;
+                            return (
+                              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                                <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Subassuntos cobrados ({activeList.length} · {t.subtopicsCoveredQuestions}/{t.totalQuestionsAll}q detalhadas · do mais ao menos cobrado)
+                                  </span>
+                                  <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70">
+                                    {[
+                                      { id: 'grouped', label: 'Agrupados' },
+                                      { id: 'exact', label: 'Exatos' },
+                                    ].map((m) => (
+                                      <button
+                                        key={m.id}
+                                        type="button"
+                                        onClick={() => setSubtopicViewMode(m.id)}
+                                        className={`h-5 px-2 rounded text-[10px] font-semibold transition-colors cursor-pointer ${
+                                          subtopicViewMode === m.id
+                                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                                            : 'text-slate-600 dark:text-slate-300'
                                         }`}
                                       >
-                                        {st.pct}%
-                                      </span>
-                                      {st.blindSpotErrors > 0 && (
-                                        <span className="text-red-600 dark:text-red-400 inline-flex items-center gap-0.5">
-                                          <AlertTriangle className="w-3 h-3" /> {st.blindSpotErrors} cego
-                                        </span>
-                                      )}
-                                    </div>
+                                        {m.label}
+                                      </button>
+                                    ))}
                                   </div>
-                                ))}
+                                </div>
+                                {t.examsMissingSubtopics > 0 && (
+                                  <div className="px-3 py-1.5 bg-amber-50/70 dark:bg-amber-950/30 border-b border-amber-200/60 dark:border-amber-800/40 text-[11px] text-amber-800 dark:text-amber-200">
+                                    {t.examsMissingSubtopics} simulado(s) não feito(s) ainda sem subassuntos — recarregue a extensão v3.9.2 e clique em <strong>Sincronizar Agora</strong> acima para detalhar 100%.
+                                  </div>
+                                )}
+                                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                  {activeList.map((st) => (
+                                    <div
+                                      key={st.key}
+                                      className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <div className="font-semibold text-slate-800 dark:text-slate-100">
+                                          {st.displayName || st.name}
+                                        </div>
+                                        {subtopicViewMode === 'grouped' && Array.isArray(st.children) && st.children.length > 1 ? (
+                                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                            Inclui:{' '}
+                                            {st.children
+                                              .slice(0, 4)
+                                              .map((c) => `${c.displayName || c.name} (${c.total}q)`)
+                                              .join(' · ')}
+                                            {st.children.length > 4 ? ` (+${st.children.length - 4})` : ''}
+                                          </div>
+                                        ) : (
+                                          st.path && (
+                                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" title={st.path}>
+                                              {st.path}
+                                            </div>
+                                          )
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums shrink-0">
+                                        <span className="font-bold text-slate-900 dark:text-slate-100">{st.total}q</span>
+                                        {st.resolvedTotal > 0 ? (
+                                          <>
+                                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{st.hits}✓</span>
+                                            <span className="text-red-600 dark:text-red-400 font-semibold">{st.errors}✗</span>
+                                            {st.blank > 0 && <span className="text-slate-400">{st.blank}○</span>}
+                                            <span
+                                              className={`font-bold w-9 text-right ${
+                                                st.pct >= 75
+                                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                                  : st.pct >= 50
+                                                    ? 'text-amber-600 dark:text-amber-400'
+                                                    : 'text-red-600 dark:text-red-400'
+                                              }`}
+                                            >
+                                              {st.pct}%
+                                            </span>
+                                            {st.blindSpotErrors > 0 && (
+                                              <span className="text-red-600 dark:text-red-400 inline-flex items-center gap-0.5">
+                                                <AlertTriangle className="w-3 h-3" /> {st.blindSpotErrors} cego
+                                              </span>
+                                            )}
+                                          </>
+                                        ) : (
+                                          <span className="font-sans text-[11px] text-slate-400 dark:text-slate-500">
+                                            não caiu nos feitos
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
                               </div>
-                            </div>
-                          )}
+                            );
+                          })()}
 
                           {/* Simulados em que apareceu (recolhido por padrão) */}
                           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">

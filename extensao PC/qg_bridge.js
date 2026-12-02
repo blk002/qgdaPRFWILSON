@@ -262,7 +262,7 @@
     }
     document.documentElement.setAttribute("data-qg-caveira-extension-installed", "true");
     try {
-      const extVer = chrome.runtime?.getManifest?.()?.version || "3.9.1";
+      const extVer = chrome.runtime?.getManifest?.()?.version || "3.9.2";
       document.documentElement.setAttribute("data-qg-caveira-extension-version", extVer);
     } catch (_) {
     }

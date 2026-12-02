@@ -51,11 +51,19 @@ export default function SimuladoTopicsSyncBar({ compact = false, onSyncComplete 
 
   const extInfo = getInstalledExtensionInfo();
   const hasMinExt = extInfo.installed && isExtensionVersionAtLeast(extInfo.version, [3, 9, 0]);
+  const hasSubtopicsExt = extInfo.installed && isExtensionVersionAtLeast(extInfo.version, [3, 9, 2]);
 
   const stats = useMemo(() => {
     const exams = Object.values(simuladoTopicsIntel?.exams || {}).filter(isFullSimuladoRecord);
     const resolved = exams.filter((e) => e && e.resolved).length;
     const unresolved = exams.filter((e) => e && !e.resolved).length;
+    const missingSubtopicsCount = exams.filter(
+      (e) =>
+        e &&
+        !e.resolved &&
+        (!Array.isArray(e.subtopicTuples) || e.subtopicTuples.length === 0) &&
+        (!Array.isArray(e.subtopics) || e.subtopics.length === 0)
+    ).length;
     const teams = Array.isArray(simuladoTopicsIntel?.teams) ? simuladoTopicsIntel.teams : [];
     const teamsSummaryText =
       teams.length > 4
@@ -65,6 +73,7 @@ export default function SimuladoTopicsSyncBar({ compact = false, onSyncComplete 
       total: exams.length,
       resolved,
       unresolved,
+      missingSubtopicsCount,
       teams,
       teamsSummaryText,
       teamsFullText: teams.map((t) => t.teamName).join(' · '),
@@ -124,7 +133,13 @@ export default function SimuladoTopicsSyncBar({ compact = false, onSyncComplete 
     const cachedUnresolvedExamIds = forceRefresh
       ? []
       : existingExams
-          .filter((e) => !e?.resolved && e.examId && Array.isArray(e.topics) && e.topics.length > 0)
+          .filter(
+            (e) =>
+              !e?.resolved &&
+              e.examId &&
+              ((Array.isArray(e.subtopicTuples) && e.subtopicTuples.length > 0) ||
+                (Array.isArray(e.subtopics) && e.subtopics.length > 0))
+          )
           .map((e) => e.examId);
 
     setSyncing(true);
@@ -161,8 +176,10 @@ export default function SimuladoTopicsSyncBar({ compact = false, onSyncComplete 
       importCaveiraSimulados?.(res.resolvedSimulados);
     }
     setSimuladoTopicsIntel?.({
+      version: res.version || 2,
       syncedAt: res.syncedAt,
       teams: res.teamsSummary || [],
+      subtopicCatalog: res.subtopicCatalog || {},
       exams: res.exams || {},
     });
     setForceRefresh(false);
@@ -260,6 +277,17 @@ export default function SimuladoTopicsSyncBar({ compact = false, onSyncComplete 
           </button>
         </div>
       </div>
+
+      {stats.missingSubtopicsCount > 0 && !syncing && (
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200">
+          <span>
+            <strong>{stats.missingSubtopicsCount}</strong> simulado(s) não feito(s) ainda sem subassuntos detalhados
+            {!hasSubtopicsExt
+              ? ' — recarregue a extensão para v3.9.2 em chrome://extensions e clique em Sincronizar Agora.'
+              : ' — clique em Sincronizar Agora para detalhar 100% dos subassuntos.'}
+          </span>
+        </div>
+      )}
 
       {syncing && progress && (
         <div className="flex flex-col gap-1.5 pt-1">

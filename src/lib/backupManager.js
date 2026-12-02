@@ -94,14 +94,20 @@ export function saveLocalRestorePoint(data, { reason = 'auto', label = '', userI
       }
     }
 
+    let backupData = data;
+    if (backupData && typeof backupData === 'object' && backupData.simuladoTopicsIntel !== undefined) {
+      backupData = { ...backupData };
+      delete backupData.simuladoTopicsIntel;
+    }
+
     const entry = {
       id: `bk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       timestamp: Date.now(),
       reason,
       label: formatBackupReasonLabel(reason, label),
       userId: userId || null,
-      summary: computeBackupSummary(data),
-      data,
+      summary: computeBackupSummary(backupData),
+      data: backupData,
     };
 
     const next = [entry, ...existing].slice(0, MAX_LOCAL_BACKUPS);
