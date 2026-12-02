@@ -1,0 +1,242 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  pickPrimaryVariation,
+  extractTopicsFromQuestionSubjects,
+  extractResolvedExamPayload,
+  extractUnresolvedExamRecord,
+} from '../../../extensao-src/content/simuladoTopicsParser.js';
+import { aggregateSimuladoTopics } from '../simuladoTopicsAnalytics.js';
+
+test('pickPrimaryVariation evita contagem dupla entre Inglês e Espanhol', () => {
+  const examMeta = { id: 2258, variations: ['Inglês', 'Espanhol'] };
+  const examDetail = {
+    question_subjects: [
+      {
+        variation_id: 0,
+        quantity: 120,
+        question_subjects: {
+          '0': {
+            id: 4899,
+            name: 'Língua Portuguesa (Português)',
+            quantity: 15,
+            topics: {
+              '0': { id: 5607, name: 'Interpretação de Texto', quantity: 4 },
+              '1': { id: 5358, name: 'Sintaxe', quantity: 3 },
+            },
+          },
+          '55': {
+            id: 8199,
+            name: 'Código de Trânsito Brasileiro - CTB (Lei nº. 9.503/97)',
+            quantity: 15,
+            topics: [{ id: 8453, name: 'Capítulo III - Das Normas Gerais de Circulação e Conduta', quantity: 5 }],
+          },
+        },
+      },
+      {
+        variation_id: 1,
+        quantity: 120,
+        question_subjects: {
+          '0': {
+            id: 4899,
+            name: 'Língua Portuguesa (Português)',
+            quantity: 15,
+            topics: [{ id: 5607, name: 'Interpretação de Texto', quantity: 4 }],
+          },
+        },
+      },
+    ],
+  };
+
+  const primary = pickPrimaryVariation(examDetail.question_subjects, 'Inglês', examMeta);
+  assert.equal(primary.variation_id, 0);
+
+  const topics = extractTopicsFromQuestionSubjects(examMeta, examDetail);
+  assert.equal(topics.length, 3);
+  const interp = topics.find((t) => t.topicId === 5607);
+  assert.equal(interp.total, 4); // Não somou 4+4 das duas variações
+  const ctb = topics.find((t) => t.topicId === 8453);
+  assert.equal(ctb.bloco, 'Bloco II');
+  assert.equal(ctb.total, 5);
+});
+
+test('extractResolvedExamPayload extrai tópicos macro, assurance, othersPct e subassuntos', () => {
+  const resolvedEntry = {
+    practice_exam_id: 1858,
+    score: '1.000',
+    enjoyment: '66.67',
+    resolved_at: '2025-02-12 14:05:49',
+    data: {
+      number_questions: 3,
+      blocks: [
+        { id: 1548, name: 'Bloco I', right: 1, wrong: 1, blank: 0, score: 0 },
+        { id: 1549, name: 'Bloco II', right: 1, wrong: 0, blank: 0, score: 1 },
+      ],
+      subjects: [
+        { id: 4899, name: 'Língua Portuguesa (Português)', right: 1, wrong: 1, blank: 0, count: 2, score: 0, enjoyment: 50 },
+        { id: 8199, name: 'Código de Trânsito Brasileiro - CTB', right: 1, wrong: 0, blank: 0, count: 1, score: 1, enjoyment: 100 },
+      ],
+      topics: [
+        { id: 5358, subject_id: 4899, name: 'Sintaxe', path: 'Língua Portuguesa -> Sintaxe', right: 1, wrong: 1, blank: 0, count: 2, enjoyment: 50 },
+        { id: 8453, subject_id: 8199, name: 'Capítulo III - Normas Gerais', path: 'CTB -> Capítulo III - Normas Gerais', right: 1, wrong: 0, blank: 0, count: 1, enjoyment: 100 },
+      ],
+      questions: [
+        { id: 101, order: 1, canceled: 0, status: 'W', subject_id: 4899, topic_id: 5358, assurance: 'right' },
+        { id: 102, order: 2, canceled: 0, status: 'R', subject_id: 4899, topic_id: 5358, assurance: 'kick' },
+        { id: 103, order: 3, canceled: 0, status: 'R', subject_id: 8199, topic_id: 8453, assurance: 'right' },
+      ],
+    },
+  };
+
+  const enjoymentJson = {
+    statisticOthers: {
+      topics: { '5358': 62.5, '8453': 78.2 },
+      subjects: { '4899': 60.1 },
+    },
+  };
+
+  const revisionJson = {
+    questions: [
+      { id: 101, order: 1, last_status: 'W', user_assurance: 'right', subtopic: { id: 5458, name: 'Orações adjetivas', path: 'Língua Portuguesa -> Sintaxe -> Orações adjetivas' } },
+      { id: 102, order: 2, last_status: 'R', user_assurance: 'kick', subtopic: { id: 5459, name: 'Crase', path: 'Língua Portuguesa -> Sintaxe -> Crase' } },
+      { id: 103, order: 3, last_status: 'R', user_assurance: 'right', subtopic: { id: 8454, name: 'Preferência', path: 'CTB -> Capítulo III -> Preferência' } },
+    ],
+  };
+
+  const { examRecord, simuladoImportItem } = extractResolvedExamPayload({
+    teamId: 247,
+    teamName: 'PRF 2025',
+    examMeta: { id: 1858, title: '1º Simulado Completo - PRF 2025', number_questions: 120, type: 'full' },
+    resolvedEntry,
+    enjoymentJson,
+    revisionJson,
+  });
+
+  assert.equal(examRecord.resolved, true);
+  assert.equal(examRecord.topics.length, 2);
+  const sintaxe = examRecord.topics.find((t) => t.topicId === 5358);
+  assert.equal(sintaxe.othersPct, 62.5);
+  assert.equal(sintaxe.assurance.rE, 1); // 1 ponto cego (errou com certeza)
+  assert.equal(sintaxe.assurance.kH, 1); // 1 acerto frágil (chute)
+  assert.equal(examRecord.subtopics.length, 3);
+  assert.equal(simuladoImportItem.caveiraId, 'sim_1858');
+  assert.equal(simuladoImportItem.data, '2025-02-12');
+});
+
+test('extractResolvedExamPayload aplica fallback para mini antigo com 1 tópico colapsado', () => {
+  const resolvedEntry = {
+    practice_exam_id: 1049,
+    score: '1.000',
+    resolved_at: '2023-02-05 12:12:57',
+    data: {
+      number_questions: 2,
+      topics: [{ id: 8199, subject_id: 8199, name: 'CTB', right: 1, wrong: 1, blank: 0, count: 2 }],
+      questions: [
+        { id: 201, order: 1, status: 'R', subject_id: 8199, topic_id: 8200, assurance: 'right' },
+        { id: 202, order: 2, status: 'W', subject_id: 8199, topic_id: 9588, assurance: 'doubt' },
+      ],
+    },
+  };
+  const revisionJson = {
+    questions: [
+      { id: 201, order: 1, last_status: 'R', user_assurance: 'right', subtopic: { id: 8200, name: 'Conceitos', path: 'CTB -> Disposições Preliminares -> Conceitos' } },
+      { id: 202, order: 2, last_status: 'W', user_assurance: 'doubt', subtopic: { id: 9588, name: 'Homicídio culposo', path: 'CTB -> Crimes de Trânsito -> Homicídio culposo' } },
+    ],
+  };
+
+  const { examRecord } = extractResolvedExamPayload({
+    teamId: 169,
+    teamName: 'PRF 2023',
+    examMeta: { id: 1049, title: '2º Mini - PRF 2023', number_questions: 30, type: 'mini' },
+    resolvedEntry,
+    revisionJson,
+  });
+
+  assert.equal(examRecord.examType, 'mini');
+  assert.equal(examRecord.topics.length, 2);
+});
+
+test('aggregateSimuladoTopics consolida simulados feitos + não feitos e cruza com banco QG', () => {
+  const unresolvedExam = extractUnresolvedExamRecord({
+    teamId: 329,
+    teamName: 'PRF 2027 Pré-Edital',
+    examMeta: { id: 2776, title: '1º Simulado - PRF 2027', number_questions: 120, type: 'full' },
+    examDetailJson: {
+      question_subjects: [
+        {
+          variation_id: 0,
+          question_subjects: [
+            {
+              id: 8199,
+              name: 'Código de Trânsito Brasileiro - CTB',
+              topics: [
+                { id: 8453, name: 'Capítulo III - Das Normas Gerais de Circulação e Conduta', quantity: 4 },
+                { id: 9761, name: 'Anexo I', quantity: 2 },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  const resolvedPayload = extractResolvedExamPayload({
+    teamId: 247,
+    teamName: 'PRF 2025',
+    examMeta: { id: 1858, title: '1º Simulado - PRF 2025', number_questions: 120, type: 'full' },
+    resolvedEntry: {
+      practice_exam_id: 1858,
+      score: '2.000',
+      resolved_at: '2025-02-12 14:05:49',
+      data: {
+        number_questions: 3,
+        subjects: [{ id: 8199, name: 'Código de Trânsito Brasileiro - CTB', right: 2, wrong: 1, blank: 0, count: 3 }],
+        topics: [
+          { id: 8453, subject_id: 8199, name: 'Capítulo III - Das Normas Gerais de Circulação e Conduta', right: 2, wrong: 1, blank: 0, count: 3, enjoyment: 67 },
+        ],
+        questions: [
+          { id: 1, order: 1, status: 'R', subject_id: 8199, topic_id: 8453, assurance: 'right' },
+          { id: 2, order: 2, status: 'R', subject_id: 8199, topic_id: 8453, assurance: 'kick' },
+          { id: 3, order: 3, status: 'W', subject_id: 8199, topic_id: 8453, assurance: 'right' },
+        ],
+      },
+    },
+  });
+
+  const intel = {
+    syncedAt: '2026-12-02T02:00:00.000Z',
+    teams: [
+      { teamId: 329, teamName: 'PRF 2027 Pré-Edital' },
+      { teamId: 247, teamName: 'PRF 2025' },
+    ],
+    exams: {
+      '2776': unresolvedExam,
+      '1858': resolvedPayload.examRecord,
+    },
+  };
+
+  const caveiraQuestions = [
+    { id: 'Q1', subject: 'CTB', topic: 'Anexo I', hit: false },
+    { id: 'Q2', subject: 'CTB', topic: 'Anexo I', hit: true },
+  ];
+
+  const agg = aggregateSimuladoTopics(intel, { caveiraQuestions });
+  assert.equal(agg.summary.totalExams, 2);
+  assert.equal(agg.summary.resolvedExams, 1);
+  assert.equal(agg.summary.unresolvedExams, 1);
+
+  const cap3 = agg.topics.find((t) => t.name.includes('Capítulo III'));
+  assert.equal(cap3.totalQuestionsAll, 7); // 4 (não feito) + 3 (feito)
+  assert.equal(cap3.examsCount, 2);
+  assert.equal(cap3.incidencePct, 100);
+  assert.equal(cap3.resolvedQuestions, 3);
+  assert.equal(cap3.blindSpotErrors, 1);
+  assert.equal(cap3.tacticalStatus, 'ponto_cego');
+
+  const anexo = agg.topics.find((t) => t.name === 'Anexo I');
+  assert.equal(anexo.resolvedQuestions, 0);
+  assert.equal(anexo.tacticalStatus, 'nao_testado');
+  assert.equal(anexo.qgBankStats.total, 2);
+  assert.equal(anexo.qgBankStats.pct, 50);
+});

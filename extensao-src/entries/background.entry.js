@@ -24,6 +24,10 @@ import {
   deduplicateQuestionCandidates,
   isCebraspeQuestion,
 } from '../content/curatedQuestionSelector.js';
+import {
+  extractResolvedExamPayload,
+  extractUnresolvedExamRecord,
+} from '../content/simuladoTopicsParser.js';
 
 try {
   if (typeof globalThis.importScripts === 'function' && !globalThis.QGCaveiraResolver) {
@@ -877,6 +881,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'LIST_CAVEIRA_SIMULADO_TEAMS') {
+    (async () => {
+      try {
+        const resp = await handleListCaveiraSimuladoTeams();
+        sendResponse(resp);
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || 'Erro ao listar turmas do Caveira.' });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'SYNC_CAVEIRA_SIMULADO_TOPICS') {
+    (async () => {
+      try {
+        const resp = await handleSyncCaveiraSimuladoTopics(message.payload || {}, sender?.tab?.id || null);
+        sendResponse(resp);
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || 'Erro ao sincronizar assuntos de simulados.' });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'OPEN_QG_LESSON_COMPLETE') {
     (async () => {
       try {
@@ -958,7 +986,16 @@ async function resolveCaveiraAuthHeader({ forceRefresh = false } = {}) {
             target: { tabId: tab.id },
             func: () => {
               try {
-                return localStorage.getItem('token') || localStorage.getItem('auth_token') || '';
+                const direct = localStorage.getItem('token') || localStorage.getItem('auth_token') || '';
+                if (direct) return direct;
+                for (const st of [localStorage, sessionStorage]) {
+                  for (let i = 0; i < st.length; i++) {
+                    const val = st.getItem(st.key(i)) || '';
+                    const m = val.match(/\b(\d+\|[A-Za-z0-9]{15,})\b/);
+                    if (m) return m[1];
+                  }
+                }
+                return '';
               } catch (_) {
                 return '';
               }
@@ -1522,4 +1559,367 @@ async function handleFetchQuestionComment(payload = {}) {
   } catch (err) {
     return { ok: false, error: err?.message || 'Comentário indisponível.' };
   }
+}
+
+function extractTeamYear(name = '') {
+  const m = String(name || '').match(/\b(20\d{2})\b/);
+  return m ? Number(m[1]) : 0;
+}
+
+async function caveiraGetWithAuthRetry(url, authRef) {
+  try {
+    return await caveiraApiGetJson(url, authRef.value);
+  } catch (err) {
+    if (err?.message === 'CAVEIRA_AUTH_REQUIRED') {
+      const fresh = await resolveCaveiraAuthHeader({ forceRefresh: true });
+      if (fresh) {
+        authRef.value = fresh;
+        return caveiraApiGetJson(url, authRef.value);
+      }
+    }
+    throw err;
+  }
+}
+
+async function handleListCaveiraSimuladoTeams() {
+  const initialAuth = await resolveCaveiraAuthHeader();
+  if (!initialAuth) {
+    return {
+      ok: false,
+      code: 'CAVEIRA_AUTH_REQUIRED',
+      error: 'Conecte sua sessão do Projeto Caveira (abra app.caveira.com) para listar suas turmas.',
+    };
+  }
+  const authRef = { value: initialAuth };
+  let teamsRes = null;
+  try {
+    teamsRes = await caveiraGetWithAuthRetry(`${CAVEIRA_API_BASE}/teams`, authRef);
+  } catch (err) {
+    if (err?.message === 'CAVEIRA_AUTH_REQUIRED') {
+      return {
+        ok: false,
+        code: 'CAVEIRA_AUTH_REQUIRED',
+        error: 'Sessão do Caveira expirada. Abra app.caveira.com e tente novamente.',
+      };
+    }
+    return { ok: false, error: err?.message || 'Falha ao consultar turmas no Caveira.' };
+  }
+
+  const rawTeams = Array.isArray(teamsRes?.teams) ? teamsRes.teams : (Array.isArray(teamsRes?.data) ? teamsRes.data : []);
+  const teams = rawTeams
+    .filter((t) => t && t.id && !t.locked)
+    .map((t) => ({
+      id: Number(t.id),
+      name: String(t.name || '').trim(),
+      isPrf: /\bPRF\b/i.test(String(t.name || '')),
+      year: extractTeamYear(t.name),
+    }))
+    .sort((a, b) => (b.year - a.year) || (b.id - a.id));
+
+  const prfTeams = teams.filter((t) => t.isPrf);
+  return { ok: true, teams, prfTeams };
+}
+
+async function handleSyncCaveiraSimuladoTopics(payload = {}, senderTabId = null) {
+  const initialAuth = await resolveCaveiraAuthHeader();
+  if (!initialAuth) {
+    return {
+      ok: false,
+      code: 'CAVEIRA_AUTH_REQUIRED',
+      error: 'Conecte sua sessão do Projeto Caveira (abra app.caveira.com) para sincronizar os assuntos.',
+    };
+  }
+  const authRef = { value: initialAuth };
+  const requestId = String(payload.requestId || `simtopics_${Date.now()}`);
+  const includeUnresolved = payload.includeUnresolved !== false;
+  const includeDetailedSubtopics = payload.includeDetailedSubtopics !== false;
+  const forceRefresh = Boolean(payload.forceRefresh);
+  const cachedResolvedSet = new Set((payload.cachedResolvedExamIds || []).map((id) => Number(id)).filter(Number.isFinite));
+  const cachedUnresolvedSet = new Set((payload.cachedUnresolvedExamIds || []).map((id) => Number(id)).filter(Number.isFinite));
+
+  const pushProgress = (phase, current, total, label = '') => {
+    if (!senderTabId || !chrome.tabs?.sendMessage) return;
+    chrome.tabs.sendMessage(senderTabId, {
+      type: 'SIMULADO_TOPICS_SYNC_PROGRESS',
+      payload: { requestId, phase, current, total, label },
+    }).catch(() => {});
+  };
+
+  pushProgress('teams', 0, 1, 'Consultando turmas PRF no Projeto Caveira...');
+
+  let allTeamsList = [];
+  try {
+    const teamsRes = await caveiraGetWithAuthRetry(`${CAVEIRA_API_BASE}/teams`, authRef);
+    const rawTeams = Array.isArray(teamsRes?.teams) ? teamsRes.teams : (Array.isArray(teamsRes?.data) ? teamsRes.data : []);
+    allTeamsList = rawTeams
+      .filter((t) => t && t.id && !t.locked)
+      .map((t) => ({
+        id: Number(t.id),
+        name: String(t.name || '').trim(),
+        isPrf: /\bPRF\b/i.test(String(t.name || '')),
+        year: extractTeamYear(t.name),
+      }))
+      .sort((a, b) => (b.year - a.year) || (b.id - a.id));
+  } catch (err) {
+    if (err?.message === 'CAVEIRA_AUTH_REQUIRED') {
+      return {
+        ok: false,
+        code: 'CAVEIRA_AUTH_REQUIRED',
+        error: 'Sessão do Caveira expirada. Abra app.caveira.com e tente novamente.',
+      };
+    }
+    return { ok: false, error: err?.message || 'Erro ao buscar turmas no Caveira.' };
+  }
+
+  const explicitTeamIds = Array.isArray(payload.teamIds)
+    ? payload.teamIds.map(Number).filter((id) => Number.isFinite(id) && id > 0)
+    : [];
+
+  let targetTeamIds = [];
+  if (explicitTeamIds.length > 0) {
+    targetTeamIds = explicitTeamIds;
+  } else {
+    const prfTeams = allTeamsList.filter((t) => t.isPrf);
+    const newest3 = prfTeams.slice(0, 3).map((t) => t.id);
+    const extraRecent = prfTeams.slice(3, 6).map((t) => t.id);
+    targetTeamIds = Array.from(new Set([...newest3, ...extraRecent]));
+    if (targetTeamIds.length === 0 && allTeamsList.length > 0) {
+      targetTeamIds = allTeamsList.slice(0, 3).map((t) => t.id);
+    }
+  }
+
+  if (targetTeamIds.length === 0) {
+    return { ok: false, error: 'Nenhuma turma encontrada na sua conta do Projeto Caveira.' };
+  }
+
+  const teamNameById = new Map(allTeamsList.map((t) => [t.id, t.name]));
+  const teamDetailsList = [];
+
+  for (let i = 0; i < targetTeamIds.length; i += 1) {
+    const tid = targetTeamIds[i];
+    pushProgress('teams', i + 1, targetTeamIds.length, `Lendo turma ${teamNameById.get(tid) || tid}...`);
+    try {
+      const td = await caveiraGetWithAuthRetry(`${CAVEIRA_API_BASE}/teams/${tid}`, authRef);
+      const tName = String(td?.name || teamNameById.get(tid) || `Turma ${tid}`).trim();
+      const resolvedArr = Array.isArray(td?.practice_exams_resolved) ? td.practice_exams_resolved : [];
+      const examsArr = Array.isArray(td?.practice_exams) ? td.practice_exams : [];
+      // Se não foi seleção explícita e a turma é antiga (> top 3), só incluir se houver simulados resolvidos nela
+      const isExtraOlderTeam = explicitTeamIds.length === 0 && i >= 3;
+      if (!isExtraOlderTeam || resolvedArr.length > 0) {
+        teamDetailsList.push({ teamId: tid, teamName: tName, resolvedArr, examsArr });
+      }
+    } catch (err) {
+      if (err?.message === 'CAVEIRA_AUTH_REQUIRED') {
+        return {
+          ok: false,
+          code: 'CAVEIRA_AUTH_REQUIRED',
+          error: 'Sessão do Caveira expirada. Abra app.caveira.com e tente novamente.',
+        };
+      }
+    }
+    if (i < targetTeamIds.length - 1) await sleepBg(60);
+  }
+
+  const queue = [];
+  const seenExamIds = new Set();
+  const teamsSummary = [];
+  let skippedCached = 0;
+
+  teamDetailsList.forEach(({ teamId, teamName, resolvedArr, examsArr }) => {
+    const resolvedByExamId = new Map();
+    resolvedArr.forEach((r) => {
+      const eid = Number(r?.practice_exam_id || r?.practice_exam?.id);
+      if (eid > 0) resolvedByExamId.set(eid, r);
+    });
+
+    const examMetaById = new Map();
+    examsArr.forEach((e) => {
+      if (e && e.id) examMetaById.set(Number(e.id), e);
+    });
+
+    teamsSummary.push({
+      teamId,
+      teamName,
+      totalExams: examsArr.length,
+      resolvedCount: resolvedByExamId.size,
+    });
+
+    // Primeiro enfileira todos os resolvidos desta turma
+    resolvedByExamId.forEach((resolvedEntry, examId) => {
+      if (seenExamIds.has(examId)) return;
+      seenExamIds.add(examId);
+      if (!forceRefresh && cachedResolvedSet.has(examId)) {
+        skippedCached += 1;
+        return;
+      }
+      queue.push({
+        kind: 'resolved',
+        teamId,
+        teamName,
+        examId,
+        examMeta: examMetaById.get(examId) || resolvedEntry.practice_exam || null,
+        resolvedEntry,
+      });
+    });
+
+    // Depois enfileira simulados liberados ainda não resolvidos
+    if (includeUnresolved) {
+      examsArr.forEach((e) => {
+        const examId = Number(e?.id);
+        if (!examId || resolvedByExamId.has(examId) || seenExamIds.has(examId)) return;
+        const isReleased = Boolean(
+          e.download_released ||
+          e.answer_key_released ||
+          e.performance_released ||
+          e.revision_released
+        );
+        if (!isReleased) return;
+        seenExamIds.add(examId);
+        if (!forceRefresh && cachedUnresolvedSet.has(examId)) {
+          skippedCached += 1;
+          return;
+        }
+        queue.push({
+          kind: 'unresolved',
+          teamId,
+          teamName,
+          examId,
+          examMeta: e,
+          resolvedEntry: null,
+        });
+      });
+    }
+  });
+
+  const examsOut = {};
+  const resolvedSimulados = [];
+  let fetchedExams = 0;
+  let failedExams = 0;
+  let completedCount = 0;
+
+  pushProgress('exams', 0, queue.length, queue.length > 0 ? `Buscando ${queue.length} simulado(s)...` : 'Todos os simulados já estão em cache.');
+
+  let cursor = 0;
+  const workerCount = Math.min(4, Math.max(1, queue.length));
+
+  async function processItem(item) {
+    const base = `${CAVEIRA_API_BASE}/teams/${item.teamId}/practice-exam/${item.examId}`;
+    if (item.kind === 'resolved') {
+      const resolvedTopicsLen = Array.isArray(item.resolvedEntry?.data?.topics)
+        ? item.resolvedEntry.data.topics.length
+        : 0;
+      const needsDetailFallback = resolvedTopicsLen <= 1;
+      const revFilters = encodeURIComponent(
+        JSON.stringify({
+          status: 'all',
+          assurance: 'all',
+          subject_id: 'all',
+          practice_exam_id: Number(item.examId),
+        })
+      );
+
+      const [enjoyRes, revRes, detailRes] = await Promise.allSettled([
+        caveiraGetWithAuthRetry(`${base}/enjoyment`, authRef),
+        includeDetailedSubtopics
+          ? caveiraGetWithAuthRetry(`${base}/questions/revision?filters=${revFilters}&page=1&rowsPerPage=150&rowsNumber=0`, authRef)
+          : Promise.resolve(null),
+        needsDetailFallback ? caveiraGetWithAuthRetry(base, authRef) : Promise.resolve(null),
+      ]);
+
+      const enjoymentJson = enjoyRes.status === 'fulfilled' ? enjoyRes.value : null;
+      const revisionJson = revRes.status === 'fulfilled' ? revRes.value : null;
+      const examDetailJson = detailRes.status === 'fulfilled' ? detailRes.value : null;
+
+      const parsed = extractResolvedExamPayload({
+        teamId: item.teamId,
+        teamName: item.teamName,
+        examMeta: item.examMeta,
+        resolvedEntry: item.resolvedEntry,
+        examDetailJson,
+        enjoymentJson,
+        revisionJson,
+      });
+
+      if (parsed.examRecord?.examId) {
+        examsOut[String(parsed.examRecord.examId)] = parsed.examRecord;
+        resolvedSimulados.push(parsed.simuladoImportItem);
+        fetchedExams += 1;
+      } else {
+        failedExams += 1;
+      }
+      return;
+    }
+
+    // Unresolved released exam: pega question_subjects (sem spoiler)
+    try {
+      const detailJson = await caveiraGetWithAuthRetry(base, authRef);
+      const record = extractUnresolvedExamRecord({
+        teamId: item.teamId,
+        teamName: item.teamName,
+        examMeta: item.examMeta,
+        examDetailJson: detailJson,
+      });
+      if (record?.examId && record.topics.length > 0) {
+        examsOut[String(record.examId)] = record;
+        fetchedExams += 1;
+      } else {
+        failedExams += 1;
+      }
+    } catch (err) {
+      if (err?.message === 'CAVEIRA_AUTH_REQUIRED') throw err;
+      failedExams += 1;
+    }
+  }
+
+  async function worker() {
+    while (cursor < queue.length) {
+      const idx = cursor;
+      cursor += 1;
+      const item = queue[idx];
+      try {
+        await processItem(item);
+      } catch (err) {
+        if (err?.message === 'CAVEIRA_AUTH_REQUIRED') throw err;
+        failedExams += 1;
+      } finally {
+        completedCount += 1;
+        pushProgress(
+          'exams',
+          completedCount,
+          queue.length,
+          `${item.examMeta?.title || `Simulado ${item.examId}`}`
+        );
+      }
+      if (cursor < queue.length) await sleepBg(70);
+    }
+  }
+
+  try {
+    if (queue.length > 0) {
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    }
+  } catch (err) {
+    if (err?.message === 'CAVEIRA_AUTH_REQUIRED') {
+      return {
+        ok: false,
+        code: 'CAVEIRA_AUTH_REQUIRED',
+        error: 'Sessão do Caveira expirada durante a sincronização. Abra app.caveira.com e tente novamente.',
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    syncedAt: new Date().toISOString(),
+    teamsSummary,
+    exams: examsOut,
+    resolvedSimulados,
+    stats: {
+      fetchedExams,
+      skippedCached,
+      failedExams,
+      resolvedCount: Object.values(examsOut).filter((e) => e.resolved).length,
+      unresolvedCount: Object.values(examsOut).filter((e) => !e.resolved).length,
+    },
+  };
 }

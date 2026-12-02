@@ -262,7 +262,7 @@
     }
     document.documentElement.setAttribute("data-qg-caveira-extension-installed", "true");
     try {
-      const extVer = chrome.runtime?.getManifest?.()?.version || "3.8.2";
+      const extVer = chrome.runtime?.getManifest?.()?.version || "3.9.0";
       document.documentElement.setAttribute("data-qg-caveira-extension-version", extVer);
     } catch (_) {
     }
@@ -1141,6 +1141,66 @@
           }
           return;
         }
+        if (event.data.type === "LIST_CAVEIRA_SIMULADO_TEAMS") {
+          const requestId = event.data.payload?.requestId || `teams_${Date.now()}`;
+          const reply = (resp) => {
+            if (isBridgeDestroyed) return;
+            window.postMessage({
+              source: "QG_CAVEIRA_EXTENSION",
+              type: "CAVEIRA_SIMULADO_TEAMS_RESULT",
+              payload: { requestId, ...resp || { ok: false, error: "Sem resposta da extensão." } }
+            }, getTargetOrigin());
+          };
+          try {
+            if (chrome.runtime?.sendMessage) {
+              chrome.runtime.sendMessage({
+                type: "LIST_CAVEIRA_SIMULADO_TEAMS",
+                payload: event.data.payload || {}
+              }, (resp) => {
+                if (chrome.runtime.lastError) {
+                  reply({ ok: false, error: chrome.runtime.lastError.message || "Erro de comunicação com a extensão." });
+                  return;
+                }
+                reply(resp);
+              });
+            } else {
+              reply({ ok: false, error: "Extensão indisponível nesta aba." });
+            }
+          } catch (err) {
+            reply({ ok: false, error: err?.message || "Erro ao listar turmas." });
+          }
+          return;
+        }
+        if (event.data.type === "SYNC_CAVEIRA_SIMULADO_TOPICS") {
+          const requestId = event.data.payload?.requestId || `simtopics_${Date.now()}`;
+          const reply = (resp) => {
+            if (isBridgeDestroyed) return;
+            window.postMessage({
+              source: "QG_CAVEIRA_EXTENSION",
+              type: "CAVEIRA_SIMULADO_TOPICS_RESULT",
+              payload: { requestId, ...resp || { ok: false, error: "Sem resposta da extensão." } }
+            }, getTargetOrigin());
+          };
+          try {
+            if (chrome.runtime?.sendMessage) {
+              chrome.runtime.sendMessage({
+                type: "SYNC_CAVEIRA_SIMULADO_TOPICS",
+                payload: { ...event.data.payload || {}, requestId }
+              }, (resp) => {
+                if (chrome.runtime.lastError) {
+                  reply({ ok: false, error: chrome.runtime.lastError.message || "Erro de comunicação com a extensão." });
+                  return;
+                }
+                reply(resp);
+              });
+            } else {
+              reply({ ok: false, error: "Extensão indisponível nesta aba." });
+            }
+          } catch (err) {
+            reply({ ok: false, error: err?.message || "Erro ao sincronizar assuntos." });
+          }
+          return;
+        }
         if (event.data.type === "FETCH_QUESTION_COMMENT") {
           const requestId = event.data.payload?.requestId || `comment_${Date.now()}`;
           const reply = (resp) => {
@@ -1537,6 +1597,13 @@
               session: msg.payload.session,
               dailyGoal: msg.payload.dailyGoal
             });
+          }
+          if (msg && msg.type === "SIMULADO_TOPICS_SYNC_PROGRESS" && msg.payload) {
+            window.postMessage({
+              source: "QG_CAVEIRA_EXTENSION",
+              type: "SIMULADO_TOPICS_SYNC_PROGRESS",
+              payload: msg.payload
+            }, getTargetOrigin());
           }
           if (msg && msg.type === "PUSH_COURSE_LESSON_COMPLETE" && msg.payload) {
             try {

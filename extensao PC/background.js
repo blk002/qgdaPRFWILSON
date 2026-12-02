@@ -29683,6 +29683,494 @@ ${suffix}`;
     };
   }
 
+  // extensao-src/content/simuladoTopicsParser.js
+  function normalizeText(raw = "") {
+    return String(raw || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+  function toArrayValues(val) {
+    if (Array.isArray(val)) return val;
+    if (val && typeof val === "object") return Object.values(val);
+    return [];
+  }
+  function inferSimuladoBloco(subjectName = "") {
+    const norm = normalizeText(subjectName);
+    if (!norm) return "Bloco I";
+    if (/(?:transito|ctb|contran|9503)/.test(norm)) return "Bloco II";
+    if (/(?:penal|processual|administrativo|constitucional|direitos humanos|extravagante|leis especiais|legislacao especial|institucional)/.test(
+      norm
+    )) {
+      return "Bloco III";
+    }
+    return "Bloco I";
+  }
+  function pickPrimaryVariation(questionSubjectsArr, preferredVariationName = "Inglês", examMeta = null) {
+    const list = toArrayValues(questionSubjectsArr).filter((v) => v && typeof v === "object");
+    if (list.length === 0) return null;
+    const variations = Array.isArray(examMeta?.variations) ? examMeta.variations : [];
+    if (variations.length > 0 && preferredVariationName) {
+      const prefNorm = normalizeText(preferredVariationName);
+      const prefIdx = variations.findIndex((v) => normalizeText(v).includes(prefNorm));
+      if (prefIdx >= 0) {
+        const byVarId = list.find((v) => Number(v.variation_id) === prefIdx);
+        if (byVarId) return byVarId;
+        if (list[prefIdx]) return list[prefIdx];
+      }
+    }
+    const zeroVar = list.find((v) => Number(v.variation_id) === 0);
+    return zeroVar || list[0];
+  }
+  function extractTopicsFromQuestionSubjects(examMeta, examDetailJson) {
+    const qsRoot = examDetailJson?.question_subjects ?? examMeta?.question_subjects ?? [];
+    const primary = pickPrimaryVariation(qsRoot, "Inglês", examMeta || examDetailJson?.practice_exam);
+    if (!primary) return [];
+    const subjectNodes = toArrayValues(primary.question_subjects ?? primary.subjects ?? primary);
+    const byKey = /* @__PURE__ */ new Map();
+    subjectNodes.forEach((subj) => {
+      if (!subj || typeof subj !== "object") return;
+      const subjectId = Number(subj.id) || 0;
+      const subjectName = String(subj.name || subj.title || "").trim();
+      if (!subjectName) return;
+      const bloco = inferSimuladoBloco(subjectName);
+      const topicNodes = toArrayValues(subj.topics);
+      if (topicNodes.length === 0) {
+        const qCount = Number(subj.quantity ?? subj.count ?? subj.total) || 0;
+        if (qCount <= 0) return;
+        const fallbackTopicId = subjectId || 0;
+        const key = `${subjectId}:${fallbackTopicId}:${normalizeText(subjectName)}`;
+        const prev = byKey.get(key);
+        if (prev) {
+          prev.total += qCount;
+        } else {
+          byKey.set(key, {
+            topicId: fallbackTopicId,
+            subjectId,
+            subjectName,
+            bloco,
+            name: subjectName,
+            total: qCount
+          });
+        }
+        return;
+      }
+      topicNodes.forEach((t) => {
+        if (!t || typeof t !== "object") return;
+        const topicName = String(t.name || t.title || "").trim();
+        const qCount = Number(t.quantity ?? t.count ?? t.total) || 0;
+        if (!topicName || qCount <= 0) return;
+        const topicId = Number(t.id) || 0;
+        const key = topicId > 0 ? `${subjectId}:${topicId}` : `${subjectId}:${normalizeText(topicName)}`;
+        const prev = byKey.get(key);
+        if (prev) {
+          prev.total += qCount;
+        } else {
+          byKey.set(key, {
+            topicId,
+            subjectId,
+            subjectName,
+            bloco,
+            name: topicName,
+            total: qCount
+          });
+        }
+      });
+    });
+    return Array.from(byKey.values());
+  }
+  function emptyAssurance() {
+    return { rH: 0, rE: 0, dH: 0, dE: 0, kH: 0, kE: 0, b: 0 };
+  }
+  function addQuestionToAssurance(acc, q) {
+    if (!q || typeof q !== "object") return;
+    if (Number(q.canceled) === 1 || q.canceled === true) return;
+    const statusRaw = String(q.status ?? q.last_status ?? "").trim().toUpperCase();
+    const assuranceRaw = String(q.assurance ?? q.user_assurance ?? "").trim().toLowerCase();
+    if (statusRaw === "B" || statusRaw === "BLANK") {
+      acc.b += 1;
+      return;
+    }
+    const isHit = statusRaw === "R" || statusRaw === "RIGHT" || statusRaw === "CORRECT";
+    const isErr = statusRaw === "W" || statusRaw === "WRONG" || statusRaw === "INCORRECT";
+    if (!isHit && !isErr) {
+      if (!q.answer && !q.user_answer) acc.b += 1;
+      return;
+    }
+    if (assuranceRaw === "doubt" || assuranceRaw === "duvida") {
+      if (isHit) acc.dH += 1;
+      else acc.dE += 1;
+    } else if (assuranceRaw === "kick" || assuranceRaw === "chute") {
+      if (isHit) acc.kH += 1;
+      else acc.kE += 1;
+    } else {
+      if (isHit) acc.rH += 1;
+      else acc.rE += 1;
+    }
+  }
+  function buildCompactAssurance(questionsList = []) {
+    const acc = emptyAssurance();
+    toArrayValues(questionsList).forEach((q) => addQuestionToAssurance(acc, q));
+    return acc;
+  }
+  function splitPathParts(pathStr = "") {
+    return String(pathStr || "").split(/\s*->\s*/).map((p) => p.trim()).filter(Boolean);
+  }
+  function extractRevisionQuestions(revisionJson) {
+    if (!revisionJson || typeof revisionJson !== "object") return [];
+    if (Array.isArray(revisionJson.questions)) return revisionJson.questions;
+    if (Array.isArray(revisionJson.questions?.data)) return revisionJson.questions.data;
+    if (Array.isArray(revisionJson.data)) return revisionJson.data;
+    return [];
+  }
+  function resolveExamDateIso(rawDate) {
+    const s = String(rawDate || "").trim();
+    const iso = s.match(/(\d{4}-\d{2}-\d{2})/);
+    if (iso) return iso[1];
+    const br = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+    return null;
+  }
+  function resolveExamType(examMeta, numberQuestions) {
+    const typeRaw = String(examMeta?.type || "").toLowerCase();
+    if (typeRaw === "mini") return "mini";
+    if (Number(numberQuestions) > 0 && Number(numberQuestions) <= 45) return "mini";
+    return "full";
+  }
+  function extractResolvedExamPayload({
+    teamId,
+    teamName = "",
+    examMeta = null,
+    resolvedEntry = null,
+    examDetailJson = null,
+    enjoymentJson = null,
+    revisionJson = null
+  } = {}) {
+    const pe = examMeta || resolvedEntry?.practice_exam || examDetailJson?.practice_exam || {};
+    const examId = Number(pe?.id || resolvedEntry?.practice_exam_id) || 0;
+    const title = String(pe?.title || pe?.name || `Simulado ${examId}`).trim();
+    const numberQuestions = Number(pe?.number_questions || resolvedEntry?.data?.number_questions || pe?.total_questions) || 0;
+    const examType = resolveExamType(pe, numberQuestions);
+    const releasedAt = resolveExamDateIso(pe?.date_release_download || pe?.date_release_performance || pe?.created_at);
+    const resolvedAt = String(resolvedEntry?.resolved_at || resolvedEntry?.data?.resolved_at || "").trim() || null;
+    const resolvedDate = resolveExamDateIso(resolvedAt) || releasedAt;
+    const resolvedData = resolvedEntry?.data && typeof resolvedEntry.data === "object" ? resolvedEntry.data : {};
+    const dataQuestions = toArrayValues(resolvedData.questions);
+    const enjoyQuestions = toArrayValues(enjoymentJson?.questions);
+    const baseQuestions = dataQuestions.length > 0 ? dataQuestions : enjoyQuestions;
+    const rawTopics = toArrayValues(resolvedData.topics);
+    const enjoyTopics = toArrayValues(enjoymentJson?.topics);
+    const rawSubjects = toArrayValues(resolvedData.subjects);
+    const enjoySubjects = toArrayValues(enjoymentJson?.subjects);
+    const subjectsArr = enjoySubjects.length > 0 ? enjoySubjects : rawSubjects;
+    const subjectNameById = /* @__PURE__ */ new Map();
+    subjectsArr.forEach((s) => {
+      if (s && s.id && s.name) subjectNameById.set(Number(s.id), String(s.name).trim());
+    });
+    const qsTopicsFallback = extractTopicsFromQuestionSubjects(pe, examDetailJson);
+    qsTopicsFallback.forEach((t) => {
+      if (t.subjectId && t.subjectName && !subjectNameById.has(Number(t.subjectId))) {
+        subjectNameById.set(Number(t.subjectId), t.subjectName);
+      }
+    });
+    const othersTopicsMap = enjoymentJson?.statisticOthers?.topics && typeof enjoymentJson.statisticOthers.topics === "object" ? enjoymentJson.statisticOthers.topics : {};
+    const othersSubjectsMap = enjoymentJson?.statisticOthers?.subjects && typeof enjoymentJson.statisticOthers.subjects === "object" ? enjoymentJson.statisticOthers.subjects : {};
+    const baseQById = /* @__PURE__ */ new Map();
+    const baseQByOrder = /* @__PURE__ */ new Map();
+    const questionsByTopicId = /* @__PURE__ */ new Map();
+    baseQuestions.forEach((q) => {
+      if (!q || typeof q !== "object") return;
+      if (q.id) baseQById.set(Number(q.id), q);
+      if (q.order !== void 0) baseQByOrder.set(Number(q.order), q);
+      const tid = Number(q.topic_id) || 0;
+      if (tid > 0) {
+        if (!questionsByTopicId.has(tid)) questionsByTopicId.set(tid, []);
+        questionsByTopicId.get(tid).push(q);
+      }
+    });
+    const revQuestions = extractRevisionQuestions(revisionJson);
+    const shouldUseMiniFallback = rawTopics.length <= 1 && revQuestions.length > 0;
+    let topics = [];
+    if (!shouldUseMiniFallback) {
+      const sourceTopics = rawTopics.length > 0 ? rawTopics : enjoyTopics;
+      topics = sourceTopics.map((t) => {
+        if (!t || typeof t !== "object") return null;
+        const topicId = Number(t.id) || 0;
+        const pathParts = splitPathParts(t.path);
+        const subjectId = Number(t.subject_id) || 0;
+        const subjectName = subjectNameById.get(subjectId) || (pathParts.length >= 2 ? pathParts[0] : "") || String(t.subject_name || "").trim() || "Geral";
+        const name = String(t.name || pathParts[1] || pathParts[0] || "").trim();
+        if (!name) return null;
+        const hits2 = Number(t.right ?? t.hits) || 0;
+        const errors2 = Number(t.wrong ?? t.errors) || 0;
+        const blank2 = Number(t.blank) || 0;
+        const canceled2 = Number(t.canceled) || 0;
+        const total2 = Number(t.count ?? t.total) || hits2 + errors2 + blank2 + canceled2;
+        const liquida2 = hits2 - errors2;
+        const pct2 = t.enjoyment !== void 0 ? Math.round(Number(t.enjoyment)) : total2 > 0 ? Math.round(hits2 / total2 * 100) : 0;
+        const othersRaw = othersTopicsMap[String(topicId)] ?? t.others;
+        const othersPct = othersRaw !== void 0 && othersRaw !== null && Number.isFinite(Number(othersRaw)) ? Math.round(Number(othersRaw) * 100) / 100 : null;
+        const qList = questionsByTopicId.get(topicId) || [];
+        const assurance = buildCompactAssurance(qList);
+        return {
+          topicId,
+          subjectId,
+          subjectName,
+          bloco: inferSimuladoBloco(subjectName),
+          name,
+          hits: hits2,
+          errors: errors2,
+          blank: blank2,
+          ...canceled2 > 0 ? { canceled: canceled2 } : {},
+          total: total2,
+          liquida: liquida2,
+          pct: pct2,
+          ...othersPct !== null ? { othersPct } : {},
+          assurance
+        };
+      }).filter(Boolean);
+    } else {
+      const qsTopicByKey = /* @__PURE__ */ new Map();
+      qsTopicsFallback.forEach((qt) => {
+        qsTopicByKey.set(`${qt.subjectId}:${normalizeText(qt.name)}`, qt);
+      });
+      const macroMap = /* @__PURE__ */ new Map();
+      revQuestions.forEach((rq) => {
+        if (!rq || typeof rq !== "object") return;
+        const baseQ = baseQById.get(Number(rq.id)) || baseQByOrder.get(Number(rq.order)) || null;
+        const pathParts = splitPathParts(rq.subtopic?.path);
+        const subjectId = Number(baseQ?.subject_id) || 0;
+        const subjectName = subjectNameById.get(subjectId) || (pathParts.length >= 1 ? pathParts[0] : "") || "Geral";
+        const macroName = (pathParts.length >= 2 ? pathParts[1] : "") || String(rq.subtopic?.name || "").trim() || subjectName;
+        const qsMatch = qsTopicByKey.get(`${subjectId}:${normalizeText(macroName)}`);
+        const topicId = Number(baseQ?.topic_id || qsMatch?.topicId || rq.subtopic?.id) || 0;
+        const key = topicId > 0 ? `${subjectId}:${topicId}` : `${subjectId}:${normalizeText(macroName)}`;
+        if (!macroMap.has(key)) {
+          macroMap.set(key, {
+            topicId,
+            subjectId,
+            subjectName,
+            bloco: inferSimuladoBloco(subjectName),
+            name: macroName,
+            hits: 0,
+            errors: 0,
+            blank: 0,
+            canceled: 0,
+            total: 0,
+            assurance: emptyAssurance()
+          });
+        }
+        const entry = macroMap.get(key);
+        const canceled2 = Number(rq.canceled ?? baseQ?.canceled) === 1;
+        const statusRaw = String(baseQ?.status ?? rq.last_status ?? "").trim().toUpperCase();
+        entry.total += 1;
+        if (canceled2) entry.canceled += 1;
+        else if (statusRaw === "R" || statusRaw === "RIGHT") entry.hits += 1;
+        else if (statusRaw === "W" || statusRaw === "WRONG") entry.errors += 1;
+        else entry.blank += 1;
+        addQuestionToAssurance(entry.assurance, {
+          status: statusRaw,
+          assurance: baseQ?.assurance ?? rq.user_assurance,
+          canceled: canceled2,
+          answer: baseQ?.answer ?? rq.user_answer
+        });
+      });
+      topics = Array.from(macroMap.values()).map((t) => {
+        const liquida2 = t.hits - t.errors;
+        const pct2 = t.total > 0 ? Math.round(t.hits / t.total * 100) : 0;
+        const othersRaw = othersTopicsMap[String(t.topicId)];
+        const othersPct = othersRaw !== void 0 && othersRaw !== null && Number.isFinite(Number(othersRaw)) ? Math.round(Number(othersRaw) * 100) / 100 : null;
+        return {
+          ...t,
+          liquida: liquida2,
+          pct: pct2,
+          ...othersPct !== null ? { othersPct } : {}
+        };
+      });
+    }
+    if (topics.length === 0 && qsTopicsFallback.length > 0) {
+      topics = qsTopicsFallback.map((qt) => ({
+        ...qt,
+        hits: 0,
+        errors: 0,
+        blank: 0,
+        liquida: 0,
+        pct: 0,
+        assurance: emptyAssurance()
+      }));
+    }
+    const topicLookupByName = /* @__PURE__ */ new Map();
+    topics.forEach((t) => {
+      topicLookupByName.set(`${t.subjectId}:${normalizeText(t.name)}`, t.topicId);
+      topicLookupByName.set(normalizeText(t.name), t.topicId);
+    });
+    const subtopicMap = /* @__PURE__ */ new Map();
+    revQuestions.forEach((rq) => {
+      if (!rq || !rq.subtopic || !rq.subtopic.name) return;
+      const baseQ = baseQById.get(Number(rq.id)) || baseQByOrder.get(Number(rq.order)) || null;
+      const pathStr = String(rq.subtopic.path || "").trim();
+      const pathParts = splitPathParts(pathStr);
+      const subjectId = Number(baseQ?.subject_id) || 0;
+      const subjectName = subjectNameById.get(subjectId) || pathParts[0] || "Geral";
+      const macroName = pathParts[1] || rq.subtopic.name;
+      const parentTopicId = Number(baseQ?.topic_id) || topicLookupByName.get(`${subjectId}:${normalizeText(macroName)}`) || topicLookupByName.get(normalizeText(macroName)) || 0;
+      const subtopicId = Number(rq.subtopic.id) || 0;
+      const subName = String(rq.subtopic.name).trim();
+      const key = subtopicId > 0 ? `${parentTopicId}:${subtopicId}` : `${parentTopicId}:${normalizeText(subName)}`;
+      if (!subtopicMap.has(key)) {
+        subtopicMap.set(key, {
+          subtopicId,
+          parentTopicId,
+          parentTopicName: macroName,
+          subjectId,
+          subjectName,
+          bloco: inferSimuladoBloco(subjectName),
+          name: subName,
+          path: pathStr || `${subjectName} -> ${subName}`,
+          hits: 0,
+          errors: 0,
+          blank: 0,
+          canceled: 0,
+          total: 0,
+          assurance: emptyAssurance()
+        });
+      }
+      const subEntry = subtopicMap.get(key);
+      const canceled2 = Number(rq.canceled ?? baseQ?.canceled) === 1;
+      const statusRaw = String(baseQ?.status ?? rq.last_status ?? "").trim().toUpperCase();
+      subEntry.total += 1;
+      if (canceled2) subEntry.canceled += 1;
+      else if (statusRaw === "R" || statusRaw === "RIGHT") subEntry.hits += 1;
+      else if (statusRaw === "W" || statusRaw === "WRONG") subEntry.errors += 1;
+      else subEntry.blank += 1;
+      addQuestionToAssurance(subEntry.assurance, {
+        status: statusRaw,
+        assurance: baseQ?.assurance ?? rq.user_assurance,
+        canceled: canceled2,
+        answer: baseQ?.answer ?? rq.user_answer
+      });
+    });
+    const subtopics = Array.from(subtopicMap.values()).map((st) => ({
+      ...st,
+      liquida: st.hits - st.errors,
+      pct: st.total > 0 ? Math.round(st.hits / st.total * 100) : 0
+    }));
+    const assuranceSummary = buildCompactAssurance(baseQuestions);
+    const countByStatus = resolvedData.count_by_status || enjoymentJson?.count_by_status || {};
+    const hits = Number(countByStatus.right ?? resolvedData.points_by_status?.right) || topics.reduce((acc, t) => acc + t.hits, 0);
+    const errors = Number(countByStatus.wrong ?? resolvedData.points_by_status?.wrong) || topics.reduce((acc, t) => acc + t.errors, 0);
+    const blank = Number(countByStatus.blank ?? resolvedData.points_by_status?.blank) || topics.reduce((acc, t) => acc + t.blank, 0);
+    const canceled = Number(countByStatus.canceled ?? resolvedData.points_by_status?.canceled) || 0;
+    const total = numberQuestions || hits + errors + blank + canceled;
+    const scoreRaw = resolvedEntry?.score !== void 0 && resolvedEntry?.score !== null ? Number(resolvedEntry.score) : Number(resolvedData.score ?? enjoymentJson?.score);
+    const liquida = Number.isFinite(scoreRaw) ? scoreRaw : hits - errors;
+    const pct = resolvedEntry?.enjoyment !== void 0 ? Math.round(Number(resolvedEntry.enjoyment)) : total > 0 ? Math.round(hits / total * 100) : 0;
+    const rawBlocks = toArrayValues(resolvedData.blocks || enjoymentJson?.blocks);
+    const blockFields = {};
+    rawBlocks.forEach((b) => {
+      const bName = normalizeText(b?.name);
+      let keyPrefix = "";
+      if (/(?:bloco\s*i\b|bloco\s*1\b)/.test(bName)) keyPrefix = "b1";
+      else if (/(?:bloco\s*ii\b|bloco\s*2\b)/.test(bName)) keyPrefix = "b2";
+      else if (/(?:bloco\s*iii\b|bloco\s*3\b)/.test(bName)) keyPrefix = "b3";
+      if (!keyPrefix) return;
+      const bH = Number(b?.right ?? b?.hits) || 0;
+      const bE = Number(b?.wrong ?? b?.errors) || 0;
+      const bScore = b?.score !== void 0 ? Number(b.score) : bH - bE;
+      blockFields[`${keyPrefix}C`] = bH;
+      blockFields[`${keyPrefix}E`] = bE;
+      blockFields[`${keyPrefix}Liquida`] = bScore;
+    });
+    const subjectScores = subjectsArr.map((s) => {
+      if (!s || !s.name) return null;
+      const sId = Number(s.id) || 0;
+      const sH = Number(s.right ?? s.hits) || 0;
+      const sE = Number(s.wrong ?? s.errors) || 0;
+      const sB = Number(s.blank) || 0;
+      const sCanc = Number(s.canceled) || 0;
+      const sTot = Number(s.count ?? s.total) || sH + sE + sB + sCanc;
+      const sLiq = s.score !== void 0 ? Number(s.score) : sH - sE;
+      const sPct = s.enjoyment !== void 0 ? Math.round(Number(s.enjoyment)) : sTot > 0 ? Math.round(sH / sTot * 100) : 0;
+      const sOthersRaw = othersSubjectsMap[String(sId)] ?? s.others;
+      const sOthers = sOthersRaw !== void 0 && sOthersRaw !== null && Number.isFinite(Number(sOthersRaw)) ? Math.round(Number(sOthersRaw) * 100) / 100 : void 0;
+      return {
+        ...sId > 0 ? { subjectId: sId } : {},
+        name: String(s.name).trim(),
+        hits: sH,
+        errors: sE,
+        blank: sB,
+        ...sCanc > 0 ? { canceled: sCanc } : {},
+        total: sTot,
+        liquida: sLiq,
+        pct: sPct,
+        ...sOthers !== void 0 ? { othersPct: sOthers } : {},
+        bloco: inferSimuladoBloco(s.name)
+      };
+    }).filter(Boolean);
+    const examRecord = {
+      examId,
+      teamId: Number(teamId) || 0,
+      teamName: String(teamName || "").trim(),
+      title,
+      examType,
+      numberQuestions: total,
+      releasedAt,
+      resolved: true,
+      resolvedAt,
+      score: liquida,
+      pct,
+      topics,
+      subtopics,
+      assuranceSummary
+    };
+    const simuladoImportItem = {
+      caveiraId: `sim_${examId}`,
+      title,
+      data: resolvedDate,
+      dateSource: resolvedAt ? "attempt" : "release",
+      dataSource: "api",
+      teamId: Number(teamId) || 0,
+      teamName: String(teamName || "").trim(),
+      examType,
+      total,
+      hits,
+      errors,
+      blank,
+      ...canceled > 0 ? { canceled } : {},
+      pct,
+      liquida,
+      ...blockFields,
+      subjectScores,
+      topicScores: topics,
+      subtopicScores: subtopics,
+      assuranceSummary,
+      url: teamId && examId ? `https://app.caveira.com/teams/${teamId}/practice-exams/${examId}` : void 0
+    };
+    return { examRecord, simuladoImportItem };
+  }
+  function extractUnresolvedExamRecord({ teamId, teamName = "", examMeta = null, examDetailJson = null } = {}) {
+    const pe = examMeta || examDetailJson?.practice_exam || {};
+    const examId = Number(pe?.id) || 0;
+    const title = String(pe?.title || pe?.name || `Simulado ${examId}`).trim();
+    const numberQuestions = Number(pe?.number_questions || pe?.total_questions) || 0;
+    const examType = resolveExamType(pe, numberQuestions);
+    const releasedAt = resolveExamDateIso(pe?.date_release_download || pe?.date_release_performance || pe?.created_at);
+    const topics = extractTopicsFromQuestionSubjects(pe, examDetailJson);
+    return {
+      examId,
+      teamId: Number(teamId) || 0,
+      teamName: String(teamName || "").trim(),
+      title,
+      examType,
+      numberQuestions,
+      releasedAt,
+      resolved: false,
+      resolvedAt: null,
+      score: null,
+      pct: null,
+      topics,
+      subtopics: [],
+      assuranceSummary: null
+    };
+  }
+
   // extensao-src/entries/background.entry.js
   try {
     if (typeof globalThis.importScripts === "function" && !globalThis.QGCaveiraResolver) {
@@ -30487,6 +30975,28 @@ ${suffix}`;
       })();
       return true;
     }
+    if (message.type === "LIST_CAVEIRA_SIMULADO_TEAMS") {
+      (async () => {
+        try {
+          const resp = await handleListCaveiraSimuladoTeams();
+          sendResponse(resp);
+        } catch (err) {
+          sendResponse({ ok: false, error: err?.message || "Erro ao listar turmas do Caveira." });
+        }
+      })();
+      return true;
+    }
+    if (message.type === "SYNC_CAVEIRA_SIMULADO_TOPICS") {
+      (async () => {
+        try {
+          const resp = await handleSyncCaveiraSimuladoTopics(message.payload || {}, sender?.tab?.id || null);
+          sendResponse(resp);
+        } catch (err) {
+          sendResponse({ ok: false, error: err?.message || "Erro ao sincronizar assuntos de simulados." });
+        }
+      })();
+      return true;
+    }
     if (message.type === "OPEN_QG_LESSON_COMPLETE") {
       (async () => {
         try {
@@ -30562,7 +31072,16 @@ ${suffix}`;
               target: { tabId: tab.id },
               func: () => {
                 try {
-                  return localStorage.getItem("token") || localStorage.getItem("auth_token") || "";
+                  const direct = localStorage.getItem("token") || localStorage.getItem("auth_token") || "";
+                  if (direct) return direct;
+                  for (const st of [localStorage, sessionStorage]) {
+                    for (let i = 0; i < st.length; i++) {
+                      const val = st.getItem(st.key(i)) || "";
+                      const m = val.match(/\b(\d+\|[A-Za-z0-9]{15,})\b/);
+                      if (m) return m[1];
+                    }
+                  }
+                  return "";
                 } catch (_) {
                   return "";
                 }
@@ -31070,5 +31589,318 @@ ${suffix}`;
     } catch (err) {
       return { ok: false, error: err?.message || "Comentário indisponível." };
     }
+  }
+  function extractTeamYear(name = "") {
+    const m = String(name || "").match(/\b(20\d{2})\b/);
+    return m ? Number(m[1]) : 0;
+  }
+  async function caveiraGetWithAuthRetry(url, authRef) {
+    try {
+      return await caveiraApiGetJson(url, authRef.value);
+    } catch (err) {
+      if (err?.message === "CAVEIRA_AUTH_REQUIRED") {
+        const fresh = await resolveCaveiraAuthHeader({ forceRefresh: true });
+        if (fresh) {
+          authRef.value = fresh;
+          return caveiraApiGetJson(url, authRef.value);
+        }
+      }
+      throw err;
+    }
+  }
+  async function handleListCaveiraSimuladoTeams() {
+    const initialAuth = await resolveCaveiraAuthHeader();
+    if (!initialAuth) {
+      return {
+        ok: false,
+        code: "CAVEIRA_AUTH_REQUIRED",
+        error: "Conecte sua sessão do Projeto Caveira (abra app.caveira.com) para listar suas turmas."
+      };
+    }
+    const authRef = { value: initialAuth };
+    let teamsRes = null;
+    try {
+      teamsRes = await caveiraGetWithAuthRetry(`${CAVEIRA_API_BASE}/teams`, authRef);
+    } catch (err) {
+      if (err?.message === "CAVEIRA_AUTH_REQUIRED") {
+        return {
+          ok: false,
+          code: "CAVEIRA_AUTH_REQUIRED",
+          error: "Sessão do Caveira expirada. Abra app.caveira.com e tente novamente."
+        };
+      }
+      return { ok: false, error: err?.message || "Falha ao consultar turmas no Caveira." };
+    }
+    const rawTeams = Array.isArray(teamsRes?.teams) ? teamsRes.teams : Array.isArray(teamsRes?.data) ? teamsRes.data : [];
+    const teams = rawTeams.filter((t) => t && t.id && !t.locked).map((t) => ({
+      id: Number(t.id),
+      name: String(t.name || "").trim(),
+      isPrf: /\bPRF\b/i.test(String(t.name || "")),
+      year: extractTeamYear(t.name)
+    })).sort((a, b) => b.year - a.year || b.id - a.id);
+    const prfTeams = teams.filter((t) => t.isPrf);
+    return { ok: true, teams, prfTeams };
+  }
+  async function handleSyncCaveiraSimuladoTopics(payload = {}, senderTabId = null) {
+    const initialAuth = await resolveCaveiraAuthHeader();
+    if (!initialAuth) {
+      return {
+        ok: false,
+        code: "CAVEIRA_AUTH_REQUIRED",
+        error: "Conecte sua sessão do Projeto Caveira (abra app.caveira.com) para sincronizar os assuntos."
+      };
+    }
+    const authRef = { value: initialAuth };
+    const requestId = String(payload.requestId || `simtopics_${Date.now()}`);
+    const includeUnresolved = payload.includeUnresolved !== false;
+    const includeDetailedSubtopics = payload.includeDetailedSubtopics !== false;
+    const forceRefresh = Boolean(payload.forceRefresh);
+    const cachedResolvedSet = new Set((payload.cachedResolvedExamIds || []).map((id) => Number(id)).filter(Number.isFinite));
+    const cachedUnresolvedSet = new Set((payload.cachedUnresolvedExamIds || []).map((id) => Number(id)).filter(Number.isFinite));
+    const pushProgress = (phase, current, total, label = "") => {
+      if (!senderTabId || !chrome.tabs?.sendMessage) return;
+      chrome.tabs.sendMessage(senderTabId, {
+        type: "SIMULADO_TOPICS_SYNC_PROGRESS",
+        payload: { requestId, phase, current, total, label }
+      }).catch(() => {
+      });
+    };
+    pushProgress("teams", 0, 1, "Consultando turmas PRF no Projeto Caveira...");
+    let allTeamsList = [];
+    try {
+      const teamsRes = await caveiraGetWithAuthRetry(`${CAVEIRA_API_BASE}/teams`, authRef);
+      const rawTeams = Array.isArray(teamsRes?.teams) ? teamsRes.teams : Array.isArray(teamsRes?.data) ? teamsRes.data : [];
+      allTeamsList = rawTeams.filter((t) => t && t.id && !t.locked).map((t) => ({
+        id: Number(t.id),
+        name: String(t.name || "").trim(),
+        isPrf: /\bPRF\b/i.test(String(t.name || "")),
+        year: extractTeamYear(t.name)
+      })).sort((a, b) => b.year - a.year || b.id - a.id);
+    } catch (err) {
+      if (err?.message === "CAVEIRA_AUTH_REQUIRED") {
+        return {
+          ok: false,
+          code: "CAVEIRA_AUTH_REQUIRED",
+          error: "Sessão do Caveira expirada. Abra app.caveira.com e tente novamente."
+        };
+      }
+      return { ok: false, error: err?.message || "Erro ao buscar turmas no Caveira." };
+    }
+    const explicitTeamIds = Array.isArray(payload.teamIds) ? payload.teamIds.map(Number).filter((id) => Number.isFinite(id) && id > 0) : [];
+    let targetTeamIds = [];
+    if (explicitTeamIds.length > 0) {
+      targetTeamIds = explicitTeamIds;
+    } else {
+      const prfTeams = allTeamsList.filter((t) => t.isPrf);
+      const newest3 = prfTeams.slice(0, 3).map((t) => t.id);
+      const extraRecent = prfTeams.slice(3, 6).map((t) => t.id);
+      targetTeamIds = Array.from(/* @__PURE__ */ new Set([...newest3, ...extraRecent]));
+      if (targetTeamIds.length === 0 && allTeamsList.length > 0) {
+        targetTeamIds = allTeamsList.slice(0, 3).map((t) => t.id);
+      }
+    }
+    if (targetTeamIds.length === 0) {
+      return { ok: false, error: "Nenhuma turma encontrada na sua conta do Projeto Caveira." };
+    }
+    const teamNameById = new Map(allTeamsList.map((t) => [t.id, t.name]));
+    const teamDetailsList = [];
+    for (let i = 0; i < targetTeamIds.length; i += 1) {
+      const tid = targetTeamIds[i];
+      pushProgress("teams", i + 1, targetTeamIds.length, `Lendo turma ${teamNameById.get(tid) || tid}...`);
+      try {
+        const td = await caveiraGetWithAuthRetry(`${CAVEIRA_API_BASE}/teams/${tid}`, authRef);
+        const tName = String(td?.name || teamNameById.get(tid) || `Turma ${tid}`).trim();
+        const resolvedArr = Array.isArray(td?.practice_exams_resolved) ? td.practice_exams_resolved : [];
+        const examsArr = Array.isArray(td?.practice_exams) ? td.practice_exams : [];
+        const isExtraOlderTeam = explicitTeamIds.length === 0 && i >= 3;
+        if (!isExtraOlderTeam || resolvedArr.length > 0) {
+          teamDetailsList.push({ teamId: tid, teamName: tName, resolvedArr, examsArr });
+        }
+      } catch (err) {
+        if (err?.message === "CAVEIRA_AUTH_REQUIRED") {
+          return {
+            ok: false,
+            code: "CAVEIRA_AUTH_REQUIRED",
+            error: "Sessão do Caveira expirada. Abra app.caveira.com e tente novamente."
+          };
+        }
+      }
+      if (i < targetTeamIds.length - 1) await sleepBg(60);
+    }
+    const queue = [];
+    const seenExamIds = /* @__PURE__ */ new Set();
+    const teamsSummary = [];
+    let skippedCached = 0;
+    teamDetailsList.forEach(({ teamId, teamName, resolvedArr, examsArr }) => {
+      const resolvedByExamId = /* @__PURE__ */ new Map();
+      resolvedArr.forEach((r) => {
+        const eid = Number(r?.practice_exam_id || r?.practice_exam?.id);
+        if (eid > 0) resolvedByExamId.set(eid, r);
+      });
+      const examMetaById = /* @__PURE__ */ new Map();
+      examsArr.forEach((e) => {
+        if (e && e.id) examMetaById.set(Number(e.id), e);
+      });
+      teamsSummary.push({
+        teamId,
+        teamName,
+        totalExams: examsArr.length,
+        resolvedCount: resolvedByExamId.size
+      });
+      resolvedByExamId.forEach((resolvedEntry, examId) => {
+        if (seenExamIds.has(examId)) return;
+        seenExamIds.add(examId);
+        if (!forceRefresh && cachedResolvedSet.has(examId)) {
+          skippedCached += 1;
+          return;
+        }
+        queue.push({
+          kind: "resolved",
+          teamId,
+          teamName,
+          examId,
+          examMeta: examMetaById.get(examId) || resolvedEntry.practice_exam || null,
+          resolvedEntry
+        });
+      });
+      if (includeUnresolved) {
+        examsArr.forEach((e) => {
+          const examId = Number(e?.id);
+          if (!examId || resolvedByExamId.has(examId) || seenExamIds.has(examId)) return;
+          const isReleased = Boolean(
+            e.download_released || e.answer_key_released || e.performance_released || e.revision_released
+          );
+          if (!isReleased) return;
+          seenExamIds.add(examId);
+          if (!forceRefresh && cachedUnresolvedSet.has(examId)) {
+            skippedCached += 1;
+            return;
+          }
+          queue.push({
+            kind: "unresolved",
+            teamId,
+            teamName,
+            examId,
+            examMeta: e,
+            resolvedEntry: null
+          });
+        });
+      }
+    });
+    const examsOut = {};
+    const resolvedSimulados = [];
+    let fetchedExams = 0;
+    let failedExams = 0;
+    let completedCount = 0;
+    pushProgress("exams", 0, queue.length, queue.length > 0 ? `Buscando ${queue.length} simulado(s)...` : "Todos os simulados já estão em cache.");
+    let cursor = 0;
+    const workerCount = Math.min(4, Math.max(1, queue.length));
+    async function processItem(item) {
+      const base = `${CAVEIRA_API_BASE}/teams/${item.teamId}/practice-exam/${item.examId}`;
+      if (item.kind === "resolved") {
+        const resolvedTopicsLen = Array.isArray(item.resolvedEntry?.data?.topics) ? item.resolvedEntry.data.topics.length : 0;
+        const needsDetailFallback = resolvedTopicsLen <= 1;
+        const revFilters = encodeURIComponent(
+          JSON.stringify({
+            status: "all",
+            assurance: "all",
+            subject_id: "all",
+            practice_exam_id: Number(item.examId)
+          })
+        );
+        const [enjoyRes, revRes, detailRes] = await Promise.allSettled([
+          caveiraGetWithAuthRetry(`${base}/enjoyment`, authRef),
+          includeDetailedSubtopics ? caveiraGetWithAuthRetry(`${base}/questions/revision?filters=${revFilters}&page=1&rowsPerPage=150&rowsNumber=0`, authRef) : Promise.resolve(null),
+          needsDetailFallback ? caveiraGetWithAuthRetry(base, authRef) : Promise.resolve(null)
+        ]);
+        const enjoymentJson = enjoyRes.status === "fulfilled" ? enjoyRes.value : null;
+        const revisionJson = revRes.status === "fulfilled" ? revRes.value : null;
+        const examDetailJson = detailRes.status === "fulfilled" ? detailRes.value : null;
+        const parsed = extractResolvedExamPayload({
+          teamId: item.teamId,
+          teamName: item.teamName,
+          examMeta: item.examMeta,
+          resolvedEntry: item.resolvedEntry,
+          examDetailJson,
+          enjoymentJson,
+          revisionJson
+        });
+        if (parsed.examRecord?.examId) {
+          examsOut[String(parsed.examRecord.examId)] = parsed.examRecord;
+          resolvedSimulados.push(parsed.simuladoImportItem);
+          fetchedExams += 1;
+        } else {
+          failedExams += 1;
+        }
+        return;
+      }
+      try {
+        const detailJson = await caveiraGetWithAuthRetry(base, authRef);
+        const record = extractUnresolvedExamRecord({
+          teamId: item.teamId,
+          teamName: item.teamName,
+          examMeta: item.examMeta,
+          examDetailJson: detailJson
+        });
+        if (record?.examId && record.topics.length > 0) {
+          examsOut[String(record.examId)] = record;
+          fetchedExams += 1;
+        } else {
+          failedExams += 1;
+        }
+      } catch (err) {
+        if (err?.message === "CAVEIRA_AUTH_REQUIRED") throw err;
+        failedExams += 1;
+      }
+    }
+    async function worker() {
+      while (cursor < queue.length) {
+        const idx = cursor;
+        cursor += 1;
+        const item = queue[idx];
+        try {
+          await processItem(item);
+        } catch (err) {
+          if (err?.message === "CAVEIRA_AUTH_REQUIRED") throw err;
+          failedExams += 1;
+        } finally {
+          completedCount += 1;
+          pushProgress(
+            "exams",
+            completedCount,
+            queue.length,
+            `${item.examMeta?.title || `Simulado ${item.examId}`}`
+          );
+        }
+        if (cursor < queue.length) await sleepBg(70);
+      }
+    }
+    try {
+      if (queue.length > 0) {
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+      }
+    } catch (err) {
+      if (err?.message === "CAVEIRA_AUTH_REQUIRED") {
+        return {
+          ok: false,
+          code: "CAVEIRA_AUTH_REQUIRED",
+          error: "Sessão do Caveira expirada durante a sincronização. Abra app.caveira.com e tente novamente."
+        };
+      }
+    }
+    return {
+      ok: true,
+      syncedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      teamsSummary,
+      exams: examsOut,
+      resolvedSimulados,
+      stats: {
+        fetchedExams,
+        skippedCached,
+        failedExams,
+        resolvedCount: Object.values(examsOut).filter((e) => e.resolved).length,
+        unresolvedCount: Object.values(examsOut).filter((e) => !e.resolved).length
+      }
+    };
   }
 })();

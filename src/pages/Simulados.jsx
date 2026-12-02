@@ -13,10 +13,18 @@ import {
   ArrowUpDown,
   Search,
   ChevronRight,
-  Crosshair
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Flame,
+  BarChart3
 } from 'lucide-react';
 import SimuladoEvolutionChart from '../components/simulados/SimuladoEvolutionChart';
 import SimuladoFormModal from '../components/simulados/SimuladoFormModal';
+import SimuladoTopicsSyncBar from '../components/simulados/SimuladoTopicsSyncBar';
+import SimuladoTopTopicsPerformance from '../components/simulados/SimuladoTopTopicsPerformance';
+import SimuladoTopicsIncidenceRadar from '../components/simulados/SimuladoTopicsIncidenceRadar';
+import { aggregateSimuladoTopics } from '../lib/simuladoTopicsAnalytics';
 import {
   NOTA_CORTE_PRF,
   NOTA_MINIMA_GERAL,
@@ -37,6 +45,7 @@ function clampPct(val, max = TOTAL_QUESTOES_PRF) {
 export default function Simulados() {
   const {
     simulados = [],
+    simuladoTopicsIntel = null,
     setSimulados,
     addXP,
     unlockMedal,
@@ -44,6 +53,7 @@ export default function Simulados() {
     setGlobalModal
   } = useStore();
 
+  const [activeView, setActiveView] = useState('visao_geral'); // 'visao_geral' | 'desempenho_mais_cobrados' | 'incidencia_simulados'
   const [showModal, setShowModal] = useState(false);
   const [editingSimulado, setEditingSimulado] = useState(null);
   const [selectedSimId, setSelectedSimId] = useState(null);
@@ -54,6 +64,8 @@ export default function Simulados() {
   const [sortDesc, setSortDesc] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [inspectorBlockFilter, setInspectorBlockFilter] = useState('all');
+  const [inspectorMode, setInspectorMode] = useState('subjects'); // 'subjects' | 'topics'
+  const [expandedSimTopicKey, setExpandedSimTopicKey] = useState(null);
 
   // Filtro da Matriz Consolidada por Matéria
   const [subjectBlockFilter, setSubjectBlockFilter] = useState('all');
@@ -313,6 +325,44 @@ export default function Simulados() {
 
   const weakestSubject = aggregatedSubjects[0] || null;
   const mediaVsCorte = metrics.mediaLiquida - NOTA_CORTE_PRF;
+
+  const intelStats = useMemo(() => {
+    if (!simuladoTopicsIntel || !simuladoTopicsIntel.exams) {
+      return { examsCount: 0, criticalCount: 0 };
+    }
+    const agg = aggregateSimuladoTopics(simuladoTopicsIntel);
+    const critCount = agg.topics.filter(
+      (t) => t.tacticalStatus === 'critico' || t.tacticalStatus === 'ponto_cego'
+    ).length;
+    return {
+      examsCount: agg.summary.totalExams,
+      criticalCount: critCount,
+    };
+  }, [simuladoTopicsIntel]);
+
+  const selectedExamTopicsBundle = useMemo(() => {
+    const sim = selectedEntry?.sim;
+    if (!sim) return { topics: [], subtopics: [] };
+    const caveiraNumId = String(sim.caveiraId || '').replace(/^sim_/, '');
+    const intelExam = caveiraNumId && simuladoTopicsIntel?.exams?.[caveiraNumId];
+    const rawTopics =
+      Array.isArray(sim.topicScores) && sim.topicScores.length > 0
+        ? sim.topicScores
+        : Array.isArray(intelExam?.topics)
+          ? intelExam.topics
+          : [];
+    const rawSubs =
+      Array.isArray(sim.subtopicScores) && sim.subtopicScores.length > 0
+        ? sim.subtopicScores
+        : Array.isArray(intelExam?.subtopics)
+          ? intelExam.subtopics
+          : [];
+    const filteredTopics = [...rawTopics]
+      .filter((t) => inspectorBlockFilter === 'all' || t.bloco === inspectorBlockFilter)
+      .sort((a, b) => (Number(a.pct) || 0) - (Number(b.pct) || 0) || (Number(b.errors) || 0) - (Number(a.errors) || 0));
+    return { topics: filteredTopics, subtopics: rawSubs, totalCount: rawTopics.length };
+  }, [selectedEntry, simuladoTopicsIntel, inspectorBlockFilter]);
+
   const selectedSubjects = useMemo(() => {
     const raw = selectedEntry?.sim?.subjectScores;
     if (!Array.isArray(raw) || raw.length === 0) return [];
@@ -323,6 +373,84 @@ export default function Simulados() {
 
   return (
     <div className="fade-in w-full pb-10 flex flex-col gap-5">
+      {/* Barra de Sub-abas da Central de Simulados */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setActiveView('visao_geral')}
+            className={`h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              activeView === 'visao_geral'
+                ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Target className="w-3.5 h-3.5" />
+            <span>Visão Geral & Histórico</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('desempenho_mais_cobrados')}
+            className={`h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              activeView === 'desempenho_mais_cobrados'
+                ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>Desempenho nos Mais Cobrados</span>
+            {intelStats.criticalCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeView === 'desempenho_mais_cobrados'
+                    ? 'bg-white/25 text-white dark:bg-slate-950/20 dark:text-slate-950'
+                    : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                }`}
+              >
+                {intelStats.criticalCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('incidencia_simulados')}
+            className={`h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              activeView === 'incidencia_simulados'
+                ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Radar de Incidência</span>
+            {intelStats.examsCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeView === 'incidencia_simulados'
+                    ? 'bg-white/25 text-white dark:bg-slate-950/20 dark:text-slate-950'
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {intelStats.examsCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeView === 'visao_geral' && (
+          <div className="hidden sm:block">
+            <SimuladoTopicsSyncBar compact />
+          </div>
+        )}
+      </div>
+
+      {activeView === 'desempenho_mais_cobrados' ? (
+        <SimuladoTopTopicsPerformance />
+      ) : activeView === 'incidencia_simulados' ? (
+        <SimuladoTopicsIncidenceRadar />
+      ) : (
+        <>
       {/* FAIXA 1: Placar de Prontidão PRF & Régua Cebraspe */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         {/* Top bar */}
@@ -1077,14 +1205,44 @@ export default function Simulados() {
                 </div>
               </div>
 
-              {/* Detalhamento de matérias do simulado selecionado (quando presente) */}
+              {/* Detalhamento de matérias e assuntos do simulado selecionado (quando presente) */}
               {Array.isArray(selectedEntry.sim.subjectScores) &&
               selectedEntry.sim.subjectScores.length > 0 ? (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Disciplinas neste Simulado ({selectedEntry.sim.subjectScores.length})
-                    </h4>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {inspectorMode === 'topics' && selectedExamTopicsBundle.totalCount > 0
+                          ? `Assuntos neste Simulado (${selectedExamTopicsBundle.totalCount})`
+                          : `Disciplinas neste Simulado (${selectedEntry.sim.subjectScores.length})`}
+                      </h4>
+                      {selectedExamTopicsBundle.totalCount > 0 && (
+                        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70">
+                          <button
+                            type="button"
+                            onClick={() => setInspectorMode('subjects')}
+                            className={`h-6 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                              inspectorMode === 'subjects'
+                                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            Disciplinas
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setInspectorMode('topics')}
+                            className={`h-6 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                              inspectorMode === 'topics'
+                                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            Assuntos ({selectedExamTopicsBundle.totalCount})
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70">
                       {[
                         { id: 'all', label: 'Todas' },
@@ -1108,6 +1266,87 @@ export default function Simulados() {
                     </div>
                   </div>
 
+                  {inspectorMode === 'topics' && selectedExamTopicsBundle.totalCount > 0 ? (
+                    <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[320px] overflow-y-auto custom-scrollbar">
+                      {selectedExamTopicsBundle.topics.map((tp, idx) => {
+                        const tKey = `${tp.subjectId}-${tp.topicId || tp.name}-${idx}`;
+                        const isOpen = expandedSimTopicKey === tKey;
+                        const childSubs = selectedExamTopicsBundle.subtopics.filter(
+                          (st) =>
+                            (Number(tp.topicId) > 0 && Number(st.parentTopicId) === Number(tp.topicId)) ||
+                            String(st.parentTopicName || '').toLowerCase() === String(tp.name || '').toLowerCase()
+                        );
+                        const pctNum = Number(tp.pct) || 0;
+
+                        return (
+                          <div key={tKey} className="flex flex-col">
+                            <button
+                              type="button"
+                              onClick={() => childSubs.length > 0 && setExpandedSimTopicKey(isOpen ? null : tKey)}
+                              className={`w-full text-left px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 ${
+                                childSubs.length > 0 ? 'hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer' : 'cursor-default'
+                              }`}
+                            >
+                              <div className="min-w-0 sm:w-56 shrink-0 flex items-center gap-2 text-xs">
+                                <span className="font-mono text-[11px] font-semibold text-slate-400 w-5 shrink-0">
+                                  {getBlockShortCode(tp.bloco)}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-800 dark:text-slate-200 truncate" title={tp.name}>
+                                    {tp.name}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 truncate">
+                                    {tp.subjectName}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex-1 flex items-center gap-2 min-w-0">
+                                <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      pctNum >= 75 ? 'bg-emerald-500' : pctNum >= 50 ? 'bg-amber-500' : 'bg-red-500'
+                                    }`}
+                                    style={{ width: `${Math.max(0, Math.min(100, pctNum))}%` }}
+                                  />
+                                </div>
+                                <span className="text-xs font-mono font-bold tabular-nums w-9 text-right shrink-0 text-slate-700 dark:text-slate-200">
+                                  {pctNum}%
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-2.5 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                                <span>
+                                  <strong className="text-emerald-600 dark:text-emerald-400">{tp.hits}✓</strong>{' '}
+                                  <strong className="text-red-600 dark:text-red-400">{tp.errors}✗</strong>{' '}
+                                  <span>{tp.blank}○</span>
+                                </span>
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                  Líq {tp.liquida}
+                                </span>
+                                {childSubs.length > 0 &&
+                                  (isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                              </div>
+                            </button>
+
+                            {isOpen && childSubs.length > 0 && (
+                              <div className="px-4 pb-2.5 pt-1 bg-slate-50/80 dark:bg-slate-950/40 border-t border-slate-100 dark:border-slate-800/80 flex flex-col gap-1">
+                                {childSubs.map((st, sIdx) => (
+                                  <div key={sIdx} className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="text-slate-600 dark:text-slate-300 truncate">{st.name}</span>
+                                    <span className="font-mono tabular-nums text-slate-500 shrink-0">
+                                      <strong className="text-emerald-600 dark:text-emerald-400">{st.hits}✓</strong>{' '}
+                                      <strong className="text-red-600 dark:text-red-400">{st.errors}✗</strong> · {st.pct}%
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
                   <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[280px] overflow-y-auto custom-scrollbar">
                     {selectedSubjects.map((sc, idx) => {
                       const pctNum = Number(sc.pct) || 0;
@@ -1199,6 +1438,7 @@ export default function Simulados() {
                       );
                     })}
                   </div>
+                  )}
                 </div>
               ) : (
                 <p className="text-xs text-slate-500 dark:text-slate-400 pt-1">
@@ -1356,6 +1596,8 @@ export default function Simulados() {
           }}
           onSubmit={handleSaveSimulado}
         />
+      )}
+        </>
       )}
     </div>
   );

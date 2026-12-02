@@ -629,6 +629,7 @@ export const useStore = create(
             completedMissionIds: [],
             caveiraSessionStats: null,
             caveiraPerformanceSnapshot: null,
+            simuladoTopicsIntel: null,
             caveiraFilterMemory: {},
             caveiraCourseIndexMap: {},
           } : {})
@@ -659,6 +660,7 @@ export const useStore = create(
           completedMissionIds: [],
           caveiraSessionStats: null,
           caveiraPerformanceSnapshot: null,
+          simuladoTopicsIntel: null,
           caveiraFilterMemory: {},
           caveiraCourseIndexMap: {},
           hasCompletedInitialCloudSync: false,
@@ -5422,7 +5424,11 @@ export const useStore = create(
               incRank > curRank || (incRank >= curRank && item.dateSource !== 'import' && dateStr !== cur.data)
             );
 
-            if (addsBlocks || addsSubjects || changesScore || addsUrl || canImproveDate) {
+            if (addsBlocks || addsSubjects || changesScore || addsUrl || canImproveDate ||
+              (Array.isArray(item.topicScores) && item.topicScores.length > 0 && (!Array.isArray(cur.topicScores) || cur.topicScores.length < item.topicScores.length)) ||
+              (Array.isArray(item.subtopicScores) && item.subtopicScores.length > 0 && (!Array.isArray(cur.subtopicScores) || cur.subtopicScores.length < item.subtopicScores.length)) ||
+              (item.assuranceSummary && !cur.assuranceSummary)
+            ) {
               nextSimulados[existingIdx] = {
                 ...cur,
                 caveiraId: (item.caveiraId && !String(item.caveiraId).startsWith('sim_title_')) ? item.caveiraId : (cur.caveiraId || item.caveiraId || null),
@@ -5437,6 +5443,12 @@ export const useStore = create(
                 liquida: item.liquida !== undefined ? liquida : cur.liquida,
                 ...blockFields,
                 ...(normalizedSubjects.length > 0 ? { subjectScores: normalizedSubjects } : {}),
+                ...(Array.isArray(item.topicScores) && item.topicScores.length > 0 ? { topicScores: item.topicScores } : {}),
+                ...(Array.isArray(item.subtopicScores) && item.subtopicScores.length > 0 ? { subtopicScores: item.subtopicScores } : {}),
+                ...(item.assuranceSummary ? { assuranceSummary: item.assuranceSummary } : {}),
+                ...(item.teamId ? { teamId: Number(item.teamId) } : {}),
+                ...(item.teamName ? { teamName: String(item.teamName) } : {}),
+                ...(item.examType ? { examType: String(item.examType) } : {}),
                 ...(item.url ? { url: item.url } : {}),
               };
               updatedCount += 1;
@@ -5462,6 +5474,12 @@ export const useStore = create(
             liquida,
             ...blockFields,
             ...(normalizedSubjects.length > 0 ? { subjectScores: normalizedSubjects } : {}),
+            ...(Array.isArray(item.topicScores) && item.topicScores.length > 0 ? { topicScores: item.topicScores } : {}),
+            ...(Array.isArray(item.subtopicScores) && item.subtopicScores.length > 0 ? { subtopicScores: item.subtopicScores } : {}),
+            ...(item.assuranceSummary ? { assuranceSummary: item.assuranceSummary } : {}),
+            ...(item.teamId ? { teamId: Number(item.teamId) } : {}),
+            ...(item.teamName ? { teamName: String(item.teamName) } : {}),
+            ...(item.examType ? { examType: String(item.examType) } : {}),
             ...(item.url ? { url: item.url } : {})
           });
           addedCount += 1;
@@ -5475,6 +5493,116 @@ export const useStore = create(
           updateMissionProgress?.('simulado', addedCount);
         }
         return addedCount + updatedCount;
+      },
+
+      setSimuladoTopicsIntel: (incoming, { replace = false } = {}) => {
+        if (!incoming || typeof incoming !== 'object') return;
+        const prev = get().simuladoTopicsIntel;
+        const nextTeamsMap = new Map();
+        if (!replace && Array.isArray(prev?.teams)) {
+          prev.teams.forEach((t) => {
+            if (t && t.teamId) nextTeamsMap.set(Number(t.teamId), t);
+          });
+        }
+        (Array.isArray(incoming.teams) ? incoming.teams : []).forEach((t) => {
+          if (t && t.teamId) nextTeamsMap.set(Number(t.teamId), t);
+        });
+
+        const nextExams = replace ? {} : { ...(prev?.exams || {}) };
+        if (incoming.exams && typeof incoming.exams === 'object') {
+          Object.entries(incoming.exams).forEach(([eid, ex]) => {
+            if (ex && typeof ex === 'object') {
+              nextExams[String(eid)] = ex;
+            }
+          });
+        }
+
+        const nextTeams = Array.from(nextTeamsMap.values());
+        const prevComparable = prev ? { teams: prev.teams || [], exams: prev.exams || {} } : null;
+        const nextComparable = { teams: nextTeams, exams: nextExams };
+        if (prevComparable && arePlainValuesEqual(prevComparable, nextComparable)) {
+          return;
+        }
+
+        set({
+          simuladoTopicsIntel: {
+            version: 1,
+            syncedAt: incoming.syncedAt || new Date().toISOString(),
+            teams: nextTeams,
+            exams: nextExams,
+          },
+        });
+      },
+
+      clearSimuladoTopicsIntel: () => {
+        if (get().simuladoTopicsIntel === null) return;
+        set({ simuladoTopicsIntel: null });
+      },
+
+      createFsrsCardFromSimuladoTopic: ({ subjectName = '', topicName = '', subtopics = [], stats = null } = {}) => {
+        const cleanTopic = String(topicName || '').trim();
+        if (!cleanTopic) return false;
+        const { reviews = [], getLocalDateStr, subjects, playSound, resolveCaveiraSubject } = get();
+        const { subjectId, customSubjectName } = resolveCaveiraSubject(
+          { subject: subjectName, topic: cleanTopic },
+          subjects
+        );
+        const topicKey = normalizeCourseLookupKey(`${customSubjectName || subjectName}::${cleanTopic}`);
+        const existing = reviews.find(
+          (r) =>
+            r &&
+            ((r.simuladoTopicKey && r.simuladoTopicKey === topicKey) ||
+              (String(r.topicName || '').startsWith('[Simulado]') &&
+                normalizeCourseLookupKey(r.topicName) === normalizeCourseLookupKey(`[Simulado] ${cleanTopic}`)))
+        );
+        if (existing) {
+          toast.info(`🃏 Assunto "${cleanTopic}" já está na fila de revisão FSRS!`);
+          return false;
+        }
+
+        const todayStr = getLocalDateStr();
+        const lines = [];
+        if (stats) {
+          lines.push(
+            `Incidência: ${stats.totalQuestionsAll || 0} questões em ${stats.examsCount || 0} simulado(s) (${stats.incidencePct || 0}%).`
+          );
+          if (Number(stats.resolvedQuestions) > 0) {
+            lines.push(
+              `Seu desempenho nos simulados: ${stats.pct ?? 0}% (${stats.hits || 0}✓ · ${stats.errors || 0}✗ · ${stats.blank || 0}○ | Líq ${stats.liquida ?? 0}).`
+            );
+          }
+          if (Number(stats.blindSpotErrors) > 0) {
+            lines.push(`Ponto cego: ${stats.blindSpotErrors} erro(s) marcando Certeza.`);
+          }
+        }
+        const subNames = (Array.isArray(subtopics) ? subtopics : [])
+          .map((s) => (typeof s === 'string' ? s : s?.name))
+          .filter(Boolean)
+          .slice(0, 8);
+        if (subNames.length > 0) {
+          lines.push(`Subassuntos cobrados: ${subNames.join(' • ')}`);
+        }
+
+        const newReview = {
+          id: Date.now(),
+          simuladoTopicKey: topicKey,
+          customSubjectName: customSubjectName || subjectName || 'Geral',
+          subjectId,
+          createdAt: new Date().toISOString(),
+          topicName: `[Simulado] ${cleanTopic}`,
+          notes: lines.join('\n') || `Revisão gerada pela Análise de Assuntos de Simulados (${customSubjectName || subjectName}).`,
+          nextDateStr: todayStr,
+          interval: 0,
+          stability: 0,
+          difficulty: 0,
+          lastReviewDate: null,
+          lastPerformance: undefined,
+        };
+
+        set({ reviews: [...reviews, newReview] });
+        playSound?.('coin');
+        toast.success(`🧠 "${cleanTopic}" enviado para Revisão FSRS hoje!`);
+        return true;
       },
 
       logCaveiraPdfStudy: ({ title = 'PDF Interativo', subject = '', minutes = 5 } = {}) => {

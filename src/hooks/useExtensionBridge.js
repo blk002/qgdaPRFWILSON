@@ -140,6 +140,146 @@ export function requestCaveiraQuestionComment(apiId, timeoutMs = 12000) {
   });
 }
 
+export function requestCaveiraSimuladoTeams(timeoutMs = 15000) {
+  return new Promise((resolve) => {
+    const { installed, version } = getInstalledExtensionInfo();
+    if (!installed) {
+      resolve({ ok: false, code: 'EXTENSION_NOT_INSTALLED', error: 'Extensão não detectada nesta aba.' });
+      return;
+    }
+    if (!isExtensionVersionAtLeast(version, [3, 9, 0])) {
+      resolve({
+        ok: false,
+        code: 'EXTENSION_UPDATE_REQUIRED',
+        version,
+        error: 'Atualize/recarregue a extensão QG da PRF para v3.9.0 em chrome://extensions.',
+      });
+      return;
+    }
+
+    const requestId = `simteams_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let done = false;
+    let timerId = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      if (timerId) clearTimeout(timerId);
+    };
+
+    const onMsg = (ev) => {
+      if (!ev || ev.source !== window || ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (!data || data.source !== 'QG_CAVEIRA_EXTENSION' || data.type !== 'CAVEIRA_SIMULADO_TEAMS_RESULT') return;
+      if (data.payload?.requestId !== requestId) return;
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve(data.payload || { ok: false, error: 'Resposta vazia da extensão.' });
+    };
+
+    window.addEventListener('message', onMsg);
+    timerId = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ ok: false, code: 'TIMEOUT', error: 'Tempo esgotado ao listar turmas do Caveira.' });
+    }, timeoutMs);
+
+    window.postMessage(
+      {
+        source: 'QG_WEB_APP',
+        type: 'LIST_CAVEIRA_SIMULADO_TEAMS',
+        payload: { requestId },
+      },
+      window.location.origin
+    );
+  });
+}
+
+export function requestSimuladoTopicsSync(
+  payload = {},
+  { onProgress, idleTimeoutMs = 45000, maxTimeoutMs = 180000 } = {}
+) {
+  return new Promise((resolve) => {
+    const { installed, version } = getInstalledExtensionInfo();
+    if (!installed) {
+      resolve({ ok: false, code: 'EXTENSION_NOT_INSTALLED', error: 'Extensão não detectada nesta aba.' });
+      return;
+    }
+    if (!isExtensionVersionAtLeast(version, [3, 9, 0])) {
+      resolve({
+        ok: false,
+        code: 'EXTENSION_UPDATE_REQUIRED',
+        version,
+        error: 'Atualize/recarregue a extensão QG da PRF para v3.9.0 em chrome://extensions.',
+      });
+      return;
+    }
+
+    const requestId = `simtopics_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let done = false;
+    let idleTimerId = null;
+    let maxTimerId = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      if (idleTimerId) clearTimeout(idleTimerId);
+      if (maxTimerId) clearTimeout(maxTimerId);
+    };
+
+    const resetIdleTimer = () => {
+      if (idleTimerId) clearTimeout(idleTimerId);
+      idleTimerId = setTimeout(() => {
+        if (done) return;
+        done = true;
+        cleanup();
+        resolve({ ok: false, code: 'TIMEOUT', error: 'Tempo esgotado durante a sincronização dos simulados.' });
+      }, idleTimeoutMs);
+    };
+
+    const onMsg = (ev) => {
+      if (!ev || ev.source !== window || ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (!data || data.source !== 'QG_CAVEIRA_EXTENSION') return;
+
+      if (data.type === 'SIMULADO_TOPICS_SYNC_PROGRESS' && data.payload?.requestId === requestId) {
+        resetIdleTimer();
+        if (typeof onProgress === 'function') {
+          try {
+            onProgress(data.payload);
+          } catch {}
+        }
+        return;
+      }
+
+      if (data.type === 'CAVEIRA_SIMULADO_TOPICS_RESULT' && data.payload?.requestId === requestId) {
+        if (done) return;
+        done = true;
+        cleanup();
+        resolve(data.payload || { ok: false, error: 'Resposta vazia da extensão.' });
+      }
+    };
+
+    window.addEventListener('message', onMsg);
+    resetIdleTimer();
+    maxTimerId = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ ok: false, code: 'TIMEOUT', error: 'Sincronização excedeu o limite máximo de tempo.' });
+    }, maxTimeoutMs);
+
+    window.postMessage(
+      {
+        source: 'QG_WEB_APP',
+        type: 'SYNC_CAVEIRA_SIMULADO_TOPICS',
+        payload: { ...payload, requestId },
+      },
+      window.location.origin
+    );
+  });
+}
+
 export function triggerCaveiraPractice(
   subjectName = '',
   lessonNames = [],
