@@ -520,7 +520,7 @@ export default function AbaHoje({ onGoToTab }) {
       }
     }
     return map;
-  }, [theoryBlocks, todayDateStr, checkedLessonsMap]);
+  }, [theoryBlocks, todayDateStr]);
 
   const openLessonModal = (block, skipPrePrompt) => {
     if (!block?.activeTopic || !setClassConfirmModal) return;

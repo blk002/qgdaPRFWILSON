@@ -10,7 +10,10 @@ import {
   compactExamsWithSubtopicCatalog,
   isFullSimuladoExam,
 } from '../../../extensao-src/content/simuladoTopicsParser.js';
-import { aggregateSimuladoTopics } from '../simuladoTopicsAnalytics.js';
+import {
+  aggregateSimuladoTopics,
+  groupSimuladoTopicsBySubject,
+} from '../simuladoTopicsAnalytics.js';
 
 test('pickPrimaryVariation evita contagem dupla entre Inglês e Espanhol', () => {
   const examMeta = { id: 2258, variations: ['Inglês', 'Espanhol'] };
@@ -386,4 +389,98 @@ test('extractUnresolvedExamFromQuestions + compactExamsWithSubtopicCatalog + gro
   assert.equal(mruvGroup.total, 5);
   assert.equal(mruvGroup.resolvedTotal, 2);
   assert.equal(mruvGroup.pct, 100);
+});
+
+test('groupSimuladoTopicsBySubject agrupa por disciplina, evita contagem dupla de simulados e consolida assuntos e subassuntos', () => {
+  const topics = [
+    {
+      key: 'portugues::sintaxe',
+      name: 'Sintaxe',
+      subjectName: 'Língua Portuguesa',
+      bloco: 'Bloco I',
+      totalQuestionsAll: 10,
+      resolvedQuestions: 6,
+      hits: 4,
+      errors: 2,
+      blank: 0,
+      examsCount: 2,
+      totalExamsInScope: 2,
+      subtopicsCoveredQuestions: 10,
+      examsMissingSubtopics: 0,
+      examAppearances: [{ examId: 100 }, { examId: 101 }],
+      subtopics: [
+        { key: 'lp::s1', name: 'Orações Adjetivas', path: 'Língua Portuguesa -> Sintaxe -> Orações Adjetivas', total: 6, resolvedTotal: 4, hits: 3, errors: 1, pct: 75 },
+        { key: 'lp::s2', name: 'Crase na Sintaxe', path: 'Língua Portuguesa -> Sintaxe -> Crase na Sintaxe', total: 4, resolvedTotal: 2, hits: 1, errors: 1, pct: 50 },
+      ],
+      groupedSubtopics: [
+        { key: 'oracoes', name: 'Orações Adjetivas', displayName: 'Orações Adjetivas', total: 6, resolvedTotal: 4, hits: 3, errors: 1, pct: 75, children: [{ name: 'Orações Adjetivas', total: 6 }] },
+        { key: 'crase', name: 'Crase na Sintaxe', displayName: 'Crase na Sintaxe', total: 4, resolvedTotal: 2, hits: 1, errors: 1, pct: 50, children: [{ name: 'Crase na Sintaxe', total: 4 }] },
+      ],
+    },
+    {
+      key: 'portugues::interpretacao',
+      name: 'Interpretação de Texto',
+      subjectName: 'Língua Portuguesa',
+      bloco: 'Bloco I',
+      totalQuestionsAll: 14,
+      resolvedQuestions: 14,
+      hits: 10,
+      errors: 4,
+      blank: 0,
+      examsCount: 2,
+      totalExamsInScope: 2,
+      subtopicsCoveredQuestions: 14,
+      examsMissingSubtopics: 0,
+      examAppearances: [{ examId: 100 }, { examId: 101 }],
+      subtopics: [
+        { key: 'lp::i1', name: 'Coesão e Coerência', path: 'Língua Portuguesa -> Interpretação -> Coesão e Coerência', total: 14, resolvedTotal: 14, hits: 10, errors: 4, pct: 71 },
+      ],
+      groupedSubtopics: [
+        { key: 'coesao', name: 'Coesão e Coerência', displayName: 'Coesão e Coerência', total: 14, resolvedTotal: 14, hits: 10, errors: 4, pct: 71, children: [{ name: 'Coesão e Coerência', total: 14 }] },
+      ],
+    },
+    {
+      key: 'fisica::mecanica',
+      name: 'Mecânica',
+      subjectName: 'Física',
+      bloco: 'Bloco I',
+      totalQuestionsAll: 12,
+      resolvedQuestions: 6,
+      hits: 1,
+      errors: 5,
+      blank: 0,
+      examsCount: 1,
+      totalExamsInScope: 2,
+      subtopicsCoveredQuestions: 12,
+      examsMissingSubtopics: 0,
+      examAppearances: [{ examId: 100 }],
+      subtopics: [
+        { key: 'fis::mruv', name: 'MRUV', path: 'Física -> Mecânica -> MRUV', total: 12, resolvedTotal: 6, hits: 1, errors: 5, pct: 17 },
+      ],
+      groupedSubtopics: [
+        { key: 'mruv', name: 'MRUV', displayName: 'MRUV', total: 12, resolvedTotal: 6, hits: 1, errors: 5, pct: 17, children: [{ name: 'MRUV', total: 12 }] },
+      ],
+    },
+  ];
+
+  const groups = groupSimuladoTopicsBySubject(topics);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].subjectName, 'Língua Portuguesa');
+  assert.equal(groups[0].rank, 1);
+  assert.equal(groups[0].totalQuestionsAll, 24);
+  assert.equal(groups[0].examsCount, 2); // Sem contar 100 e 101 duas vezes
+  assert.equal(groups[0].incidencePct, 100);
+  assert.equal(groups[0].hits, 14);
+  assert.equal(groups[0].errors, 6);
+  assert.equal(groups[0].pct, 70);
+  assert.deepEqual(groups[0].topics.map((t) => t.name), ['Interpretação de Texto', 'Sintaxe']);
+  assert.deepEqual(groups[0].exactSubtopics.map((s) => `${s.name}:${s.total}`), [
+    'Coesão e Coerência:14',
+    'Orações Adjetivas:6',
+    'Crase na Sintaxe:4',
+  ]);
+  assert.equal(groups[0].exactSubtopics[0].parentTopicName, 'Interpretação de Texto');
+  assert.equal(groups[0].groupedSubtopics[1].parentTopicName, 'Sintaxe');
+  assert.equal(groups[1].subjectName, 'Física');
+  assert.equal(groups[1].rank, 2);
 });

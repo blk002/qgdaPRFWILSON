@@ -789,3 +789,139 @@ export function aggregateSimuladoTopics(
     },
   };
 }
+
+export function groupSimuladoTopicsBySubject(topics = []) {
+  if (!Array.isArray(topics) || topics.length === 0) return [];
+  const bySubject = new Map();
+
+  for (const t of topics) {
+    if (!t || !t.subjectName) continue;
+    const subKey = String(t.subjectName).trim();
+    if (!bySubject.has(subKey)) {
+      bySubject.set(subKey, {
+        subjectName: subKey,
+        bloco: t.bloco || inferSimuladoBloco(subKey),
+        topics: [],
+        examIds: new Set(),
+        totalExamsInScope: Number(t.totalExamsInScope) || 0,
+        totalQuestionsAll: 0,
+        resolvedQuestions: 0,
+        hits: 0,
+        errors: 0,
+        blank: 0,
+        subtopicsCoveredQuestions: 0,
+        examsMissingSubtopics: 0,
+        exactSubtopicsMap: new Map(),
+        groupedSubtopics: [],
+      });
+    }
+
+    const acc = bySubject.get(subKey);
+    acc.topics.push(t);
+    acc.totalExamsInScope = Math.max(acc.totalExamsInScope, Number(t.totalExamsInScope) || 0);
+    acc.totalQuestionsAll += Number(t.totalQuestionsAll) || 0;
+    acc.resolvedQuestions += Number(t.resolvedQuestions) || 0;
+    acc.hits += Number(t.hits) || 0;
+    acc.errors += Number(t.errors) || 0;
+    acc.blank += Number(t.blank) || 0;
+    acc.subtopicsCoveredQuestions += Number(t.subtopicsCoveredQuestions) || 0;
+    acc.examsMissingSubtopics = Math.max(acc.examsMissingSubtopics, Number(t.examsMissingSubtopics) || 0);
+
+    (Array.isArray(t.examAppearances) ? t.examAppearances : []).forEach((app) => {
+      if (app && app.examId !== undefined && app.examId !== null) {
+        acc.examIds.add(app.examId);
+      }
+    });
+
+    (Array.isArray(t.subtopics) ? t.subtopics : []).forEach((st) => {
+      if (!st || !st.name) return;
+      const stKey = st.key || `${t.key}::${normalizeCourseLookupKey(st.path || st.name)}`;
+      if (!acc.exactSubtopicsMap.has(stKey)) {
+        acc.exactSubtopicsMap.set(stKey, {
+          ...st,
+          key: stKey,
+          parentTopicName: t.name,
+          total: Number(st.total) || 0,
+          resolvedTotal: Number(st.resolvedTotal) || 0,
+          hits: Number(st.hits) || 0,
+          errors: Number(st.errors) || 0,
+          blank: Number(st.blank) || 0,
+        });
+      } else {
+        const prevSt = acc.exactSubtopicsMap.get(stKey);
+        prevSt.total += Number(st.total) || 0;
+        prevSt.resolvedTotal += Number(st.resolvedTotal) || 0;
+        prevSt.hits += Number(st.hits) || 0;
+        prevSt.errors += Number(st.errors) || 0;
+        prevSt.blank += Number(st.blank) || 0;
+        prevSt.liquida = prevSt.hits - prevSt.errors;
+        prevSt.pct = prevSt.resolvedTotal > 0 ? Math.round((prevSt.hits / prevSt.resolvedTotal) * 100) : null;
+      }
+    });
+
+    (Array.isArray(t.groupedSubtopics) ? t.groupedSubtopics : []).forEach((g) => {
+      if (!g || !g.name) return;
+      acc.groupedSubtopics.push({
+        ...g,
+        key: `${t.key}::${g.key || normalizeCourseLookupKey(g.name)}`,
+        parentTopicName: t.name,
+      });
+    });
+  }
+
+  const list = Array.from(bySubject.values()).map((acc) => {
+    const sortedTopics = [...acc.topics].sort(
+      (a, b) =>
+        b.totalQuestionsAll - a.totalQuestionsAll ||
+        b.examsCount - a.examsCount ||
+        a.name.localeCompare(b.name)
+    );
+    const exactSubtopics = Array.from(acc.exactSubtopicsMap.values()).sort(
+      (a, b) => b.total - a.total || b.errors - a.errors || a.name.localeCompare(b.name)
+    );
+    const groupedSubtopics = [...acc.groupedSubtopics].sort(
+      (a, b) => b.total - a.total || b.errors - a.errors || a.name.localeCompare(b.name)
+    );
+    const examsCount = acc.examIds.size;
+    const incidencePct =
+      acc.totalExamsInScope > 0 ? Math.round((examsCount / acc.totalExamsInScope) * 100) : 0;
+    const liquida = acc.hits - acc.errors;
+    const pct =
+      acc.resolvedQuestions > 0 ? Math.round((acc.hits / acc.resolvedQuestions) * 100) : null;
+
+    return {
+      subjectName: acc.subjectName,
+      bloco: acc.bloco,
+      topics: sortedTopics,
+      topicsCount: sortedTopics.length,
+      examsCount,
+      totalExamsInScope: acc.totalExamsInScope,
+      incidencePct,
+      totalQuestionsAll: acc.totalQuestionsAll,
+      resolvedQuestions: acc.resolvedQuestions,
+      hits: acc.hits,
+      errors: acc.errors,
+      blank: acc.blank,
+      liquida,
+      pct,
+      subtopicsCoveredQuestions: acc.subtopicsCoveredQuestions,
+      examsMissingSubtopics: acc.examsMissingSubtopics,
+      exactSubtopics,
+      groupedSubtopics,
+      subtopicsCount: exactSubtopics.length,
+      groupedSubtopicsCount: groupedSubtopics.length,
+    };
+  });
+
+  list.sort(
+    (a, b) =>
+      b.totalQuestionsAll - a.totalQuestionsAll ||
+      b.topicsCount - a.topicsCount ||
+      a.subjectName.localeCompare(b.subjectName)
+  );
+  list.forEach((item, idx) => {
+    item.rank = idx + 1;
+  });
+
+  return list;
+}
