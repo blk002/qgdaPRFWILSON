@@ -174,7 +174,7 @@ const mergeImageUrlArrays = (a, b, max = 8) => {
   const out = [];
   const seen = new Set();
   [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])].forEach((u) => {
-    const safe = getSafeImageUrl(u);
+    const safe = getSafeImageUrl(u, 500000);
     if (!safe || seen.has(safe) || out.length >= max) return;
     seen.add(safe);
     out.push(safe);

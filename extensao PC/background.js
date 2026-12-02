@@ -8211,7 +8211,7 @@
         if (typeof u !== "string") return;
         const trimmed = u.trim();
         const isHttp = /^https?:\/\//i.test(trimmed);
-        const isSafeData = safeRasterDataRx.test(trimmed) && trimmed.length <= 16e4;
+        const isSafeData = safeRasterDataRx.test(trimmed) && trimmed.length <= 15e5;
         if (!isHttp && !isSafeData || seen.has(trimmed) || out.length >= max) return;
         seen.add(trimmed);
         out.push(isSafeData ? trimmed.replace(/\s+/g, "") : trimmed);
@@ -29105,6 +29105,7 @@ ${suffix}`;
     harr: "↔"
   };
   var SAFE_RASTER_DATA_IMAGE_RX = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+  var MAX_SAFE_DATA_IMAGE_LEN = 15e5;
   function decodeBasicHtmlEntities(raw = "") {
     if (!raw || typeof raw !== "string") return "";
     if (!raw.includes("&")) return raw;
@@ -29135,23 +29136,46 @@ ${suffix}`;
   function isSafeExtractedImageUrl(rawUrl = "") {
     const trimmed = decodeBasicHtmlEntities(String(rawUrl || "")).trim();
     if (!trimmed || /^javascript:/i.test(trimmed)) return "";
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
     if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
       const compact = trimmed.replace(/\s+/g, "");
-      return compact.length <= 8e4 ? compact : "";
+      return compact.length <= MAX_SAFE_DATA_IMAGE_LEN ? compact : "";
+    }
+    if (/^data:/i.test(trimmed)) return "";
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith("//")) return `https:${trimmed}`;
+    if (trimmed.startsWith("/")) return `https://app.caveira.com${trimmed}`;
+    return "";
+  }
+  function extractRawHtmlValue(val, depth = 0) {
+    if (!val || depth > 4) return "";
+    if (typeof val === "string") return val;
+    if (Array.isArray(val)) {
+      return val.map((v) => extractRawHtmlValue(v, depth + 1)).filter(Boolean).join("\n");
+    }
+    if (typeof val === "object") {
+      return [
+        val.title,
+        val.content || val.text || val.html || val.body || val.description
+      ].map((v) => extractRawHtmlValue(v, depth + 1)).filter(Boolean).join("\n");
     }
     return "";
   }
-  function sanitizeCaveiraHtml(rawHtml = "", { maxChars = 3500, maxImages = 4 } = {}) {
-    if (!rawHtml || typeof rawHtml !== "string") {
+  function sanitizeCaveiraHtml(rawHtml = "", { maxChars = 3500, maxImages = 8 } = {}) {
+    const rawString = extractRawHtmlValue(rawHtml);
+    if (!rawString) {
       return { text: "", images: [] };
     }
-    let cleaned = rawHtml.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<xml[\s\S]*?<\/xml>/gi, " ").replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, " ").replace(/<!--[\s\S]*?-->/g, " ");
+    let cleaned = rawString.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<xml[\s\S]*?<\/xml>/gi, " ").replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, " ").replace(/<!--[\s\S]*?-->/g, " ");
+    if (!/<img\b/i.test(cleaned) && /&lt;img\b/i.test(cleaned)) {
+      cleaned = decodeBasicHtmlEntities(cleaned);
+    }
     const images = [];
-    const imgRx = /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi;
+    const imgTagRx = /<img\b[^>]*>/gi;
     let m;
-    while ((m = imgRx.exec(cleaned)) !== null && images.length < maxImages) {
-      const rawSrc = m[1] || m[2] || m[3] || "";
+    while ((m = imgTagRx.exec(cleaned)) !== null && images.length < maxImages) {
+      const tag = m[0];
+      const srcMatch = tag.match(/\b(?:data-src|src)\s*=\s*"([^"]*)"/i) || tag.match(/\b(?:data-src|src)\s*=\s*'([^']*)'/i) || tag.match(/\b(?:data-src|src)\s*=\s*([^\s>]+)/i);
+      const rawSrc = srcMatch ? srcMatch[1] : "";
       const safeSrc = isSafeExtractedImageUrl(rawSrc);
       if (safeSrc && !images.includes(safeSrc)) {
         images.push(safeSrc);
@@ -29269,8 +29293,11 @@ ${suffix}`;
     if (!raw || typeof raw !== "object" || !raw.id) return null;
     const apiId = Number(raw.id);
     if (!Number.isFinite(apiId)) return null;
-    const contentClean = sanitizeCaveiraHtml(raw.content || raw.enunciado || "", { maxChars: 3500, maxImages: 4 });
-    const supportingClean = sanitizeCaveiraHtml(raw.supporting_content || raw.supportingContent || "", { maxChars: 3500, maxImages: 4 });
+    const contentClean = sanitizeCaveiraHtml(raw.content || raw.enunciado || "", { maxChars: 6e3, maxImages: 8 });
+    const supportingClean = sanitizeCaveiraHtml(
+      raw.supporting_content || raw.supportingContent || raw.supporting_text || raw.supportingText || raw.associated_text || raw.associatedText || raw.support_content || raw.context || raw.preamble || "",
+      { maxChars: 12e3, maxImages: 8 }
+    );
     const rawAlts = Array.isArray(raw.alternatives) ? raw.alternatives : [];
     const alternatives = rawAlts.map((alt, idx) => {
       const letter = String(alt?.answer || alt?.letter || String.fromCharCode(65 + idx)).trim().toUpperCase();

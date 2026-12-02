@@ -259,7 +259,7 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
     const trimmed = decodeHtmlEntities(rawUrl).trim();
     if (!trimmed || /^javascript:/i.test(trimmed)) return '';
     if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
-      return trimmed.length <= 160000 ? trimmed.replace(/\s+/g, '') : '';
+      return trimmed.length <= 1500000 ? trimmed.replace(/\s+/g, '') : '';
     }
     if (/^data:/i.test(trimmed)) return '';
     try {

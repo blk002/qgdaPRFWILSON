@@ -1,32 +1,21 @@
 import React, { useMemo } from 'react';
 import { useStore } from '../store/useStore';
-
-const MESES_ABREV = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-const MESES_NOMES = [
-  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-];
+import {
+  MESES_ABREV,
+  computeHeatmapSummary,
+  computeHeatmapDayMetrics,
+  formatHeatmapTooltipDate,
+  formatHeatmapDuration,
+  formatHeatmapDayStudyTime,
+} from '../lib/heatmapMetrics';
 
 export default function StudyConsistencyHeatmap() {
   const { studyHistory = {}, caveiraQuestions = [], getLocalDateStr } = useStore();
 
-  const questionsByDate = useMemo(() => {
-    const map = {};
-    (Array.isArray(caveiraQuestions) ? caveiraQuestions : []).forEach((q) => {
-      if (!q) return;
-      const rawTs = q.timestamp || q.updatedAt;
-      if (!rawTs) return;
-      const d = new Date(rawTs);
-      if (isNaN(d.getTime())) return;
-      const dateStr = getLocalDateStr
-        ? getLocalDateStr(d)
-        : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      if (!map[dateStr]) map[dateStr] = { total: 0, hits: 0 };
-      map[dateStr].total += 1;
-      if (q.hit) map[dateStr].hits += 1;
-    });
-    return map;
-  }, [caveiraQuestions, getLocalDateStr]);
+  const summary = useMemo(
+    () => computeHeatmapSummary(studyHistory, caveiraQuestions, getLocalDateStr),
+    [studyHistory, caveiraQuestions, getLocalDateStr]
+  );
 
   const heatmapDataObj = useMemo(() => {
     const today = new Date();
@@ -50,11 +39,8 @@ export default function StudyConsistencyHeatmap() {
     return { days, weeks };
   }, []);
 
-  const totalHours = Math.round(
-    Object.values(studyHistory || {}).reduce((acc, val) => acc + (Number(val) || 0), 0) / 60
-  );
-  const totalCaveiraCount = Array.isArray(caveiraQuestions) ? caveiraQuestions.length : 0;
   const nowRef = new Date();
+  const headerBreakdownTitle = `Teoria: ${formatHeatmapDuration(summary.totalTheoryMinutes)} · Questões: ${formatHeatmapDuration(summary.totalQuestionMinutesDisplay)}`;
 
   return (
     <section className="w-fit max-w-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5">
@@ -68,14 +54,17 @@ export default function StudyConsistencyHeatmap() {
           </p>
         </div>
         <div className="shrink-0 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-          <span className="font-mono font-semibold text-sky-600 dark:text-sky-400">
-            {totalHours} {totalHours === 1 ? 'hora' : 'horas'}
+          <span
+            className="font-mono font-semibold text-sky-600 dark:text-sky-400"
+            title={headerBreakdownTitle}
+          >
+            {formatHeatmapDuration(summary.totalCombinedMinutes)}
           </span>
-          {totalCaveiraCount > 0 && (
+          {summary.totalQuestionsCount > 0 && (
             <>
               <span aria-hidden="true">·</span>
               <span className="font-mono font-semibold text-teal-600 dark:text-teal-400">
-                {totalCaveiraCount} {totalCaveiraCount === 1 ? 'questão' : 'questões'}
+                {summary.totalQuestionsCount} {summary.totalQuestionsCount === 1 ? 'questão' : 'questões'}
               </span>
             </>
           )}
@@ -132,9 +121,9 @@ export default function StudyConsistencyHeatmap() {
               {heatmapDataObj.days.map((cellDate, idx) => {
                 const dateStr = getLocalDateStr(cellDate);
                 const minutes = studyHistory[dateStr] || 0;
-                const qDay = questionsByDate[dateStr] || { total: 0, hits: 0 };
-                const effectiveLoad = minutes + qDay.total * 2;
-                const qAccPct = qDay.total > 0 ? Math.round((qDay.hits / qDay.total) * 100) : 0;
+                const qDay = summary.byDate[dateStr];
+                const dayMetrics = computeHeatmapDayMetrics(minutes, qDay);
+                const { effectiveLoad, qAccPct } = dayMetrics;
                 const isFuture = cellDate > nowRef;
 
                 let heatClass = 'bg-slate-200/60 border-slate-300/20 dark:bg-slate-850 dark:border-slate-800';
@@ -149,9 +138,6 @@ export default function StudyConsistencyHeatmap() {
                 } else if (effectiveLoad > 120) {
                   heatClass = 'bg-sky-500 border-transparent';
                 }
-
-                const monthName = MESES_NOMES[cellDate.getMonth()];
-                const dayNum = cellDate.getDate();
 
                 const colIdx = Math.floor(idx / 7);
                 const rowIdx = idx % 7;
@@ -171,17 +157,24 @@ export default function StudyConsistencyHeatmap() {
                         className={`hidden group-hover/cell:block pointer-events-none absolute ${tooltipVerticalClass} ${tooltipAlignClass} w-max bg-slate-950/95 text-white text-[11px] font-medium py-1.5 px-2.5 rounded-lg z-50 shadow-lg border border-slate-800`}
                       >
                         <p className="text-slate-200 font-semibold">
-                          {dayNum} de {monthName} de {cellDate.getFullYear()}
+                          {formatHeatmapTooltipDate(cellDate)}
                         </p>
-                        {minutes > 0 && (
-                          <p className="text-sky-400 font-mono tabular-nums mt-0.5">{minutes} min estudados</p>
-                        )}
-                        {qDay.total > 0 && (
-                          <p className="text-teal-400 font-mono tabular-nums mt-0.5">
-                            {qDay.total} {qDay.total === 1 ? 'questão' : 'questões'} ({qAccPct}% acerto)
+                        {dayMetrics.totalMinutes > 0 && (
+                          <p className="text-sky-400 font-mono tabular-nums mt-0.5">
+                            {formatHeatmapDayStudyTime(dayMetrics.totalMinutes)}
                           </p>
                         )}
-                        {minutes === 0 && qDay.total === 0 && (
+                        {dayMetrics.theoryMinutes > 0 && dayMetrics.hasQuestionTime && (
+                          <p className="text-[10px] text-slate-400 font-mono tabular-nums">
+                            {formatHeatmapDuration(dayMetrics.theoryMinutes)} teoria · {formatHeatmapDuration(dayMetrics.questionMinutes)} questões
+                          </p>
+                        )}
+                        {dayMetrics.qTotal > 0 && (
+                          <p className="text-teal-400 font-mono tabular-nums mt-0.5">
+                            {dayMetrics.qTotal} {dayMetrics.qTotal === 1 ? 'questão' : 'questões'} ({qAccPct}% acerto)
+                          </p>
+                        )}
+                        {dayMetrics.totalMinutes === 0 && dayMetrics.qTotal === 0 && (
                           <p className="text-slate-400 mt-0.5">Sem registro</p>
                         )}
                       </div>

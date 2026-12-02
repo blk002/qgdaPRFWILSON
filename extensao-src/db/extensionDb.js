@@ -165,7 +165,7 @@ export function mergeQuestionRecords(prev = null, incoming = {}) {
       if (typeof u !== 'string') return;
       const trimmed = u.trim();
       const isHttp = /^https?:\/\//i.test(trimmed);
-      const isSafeData = safeRasterDataRx.test(trimmed) && trimmed.length <= 160000;
+      const isSafeData = safeRasterDataRx.test(trimmed) && trimmed.length <= 1500000;
       if ((!isHttp && !isSafeData) || seen.has(trimmed) || out.length >= max) return;
       seen.add(trimmed);
       out.push(isSafeData ? trimmed.replace(/\s+/g, '') : trimmed);

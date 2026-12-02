@@ -50,6 +50,7 @@ export default function InQgPracticeModal() {
   const [commentMap, setCommentMap] = useState({});
   const [commentLoadingId, setCommentLoadingId] = useState(null);
   const [supportOverrideMap, setSupportOverrideMap] = useState({});
+  const [zoomedImageUrl, setZoomedImageUrl] = useState(null);
   const [showSummary, setShowSummary] = useState(false);
   const [relaxAccuracy, setRelaxAccuracy] = useState(false);
 
@@ -130,6 +131,7 @@ export default function InQgPracticeModal() {
     setQueue(list);
     setCurrentIndex(0);
     setSelectedChoice('');
+    setZoomedImageUrl(null);
     setShowSummary(false);
     questionStartTsRef.current = Date.now();
     if (list.length === 0) {
@@ -154,11 +156,26 @@ export default function InQgPracticeModal() {
 
   const currentQuestion = queue[currentIndex] || null;
   const currentQuestionId = currentQuestion?.id || '';
+  const currentSupportImages = useMemo(
+    () =>
+      Array.isArray(currentQuestion?.supportingImages)
+        ? currentQuestion.supportingImages.map((u) => getSafeImageUrl(u)).filter(Boolean)
+        : [],
+    [currentQuestion]
+  );
+  const currentContentImages = useMemo(
+    () =>
+      Array.isArray(currentQuestion?.contentImages)
+        ? currentQuestion.contentImages.map((u) => getSafeImageUrl(u)).filter(Boolean)
+        : [],
+    [currentQuestion]
+  );
   const currentSupportLen = (currentQuestion?.supportingContent || '').length;
+  const hasSupportBlock = currentSupportLen > 0 || currentSupportImages.length > 0;
   const supportExpanded =
     currentQuestionId && Object.prototype.hasOwnProperty.call(supportOverrideMap, currentQuestionId)
       ? supportOverrideMap[currentQuestionId]
-      : (currentSupportLen > 0 && currentSupportLen <= 320);
+      : (hasSupportBlock && (currentSupportLen <= 500 || currentSupportImages.length > 0));
   const currentAnswerRecord = currentQuestion ? answeredMap[currentQuestion.id] : null;
   const isAnswered = Boolean(currentAnswerRecord);
 
@@ -266,6 +283,7 @@ export default function InQgPracticeModal() {
 
   const handleAdvance = useCallback(() => {
     if (!isAnswered) return;
+    setZoomedImageUrl(null);
     if (isMissionFinished) {
       setShowSummary(true);
       return;
@@ -282,6 +300,7 @@ export default function InQgPracticeModal() {
 
   const handleSkipQuestion = useCallback(() => {
     if (isAnswered || !currentQuestion) return;
+    setZoomedImageUrl(null);
     if (currentIndex + 1 < queue.length) {
       setSelectedChoice('');
       setCurrentIndex((i) => i + 1);
@@ -320,6 +339,7 @@ export default function InQgPracticeModal() {
   };
 
   const handleCloseModal = () => {
+    setZoomedImageUrl(null);
     setInQgPracticeModalOpen(false);
     if (showSummary || isMissionFinished) {
       loadedMissionIdRef.current = '';
@@ -333,6 +353,13 @@ export default function InQgPracticeModal() {
   useEffect(() => {
     if (!inQgPracticeModalOpen || showSummary || loading || !currentQuestion) return;
     const onKeyDown = (e) => {
+      if (zoomedImageUrl) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setZoomedImageUrl(null);
+        }
+        return;
+      }
       const tag = String(e.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
       if (tag === 'button' && e.key === 'Enter' && !e.target?.dataset?.qgOptionBtn) return;
@@ -376,7 +403,7 @@ export default function InQgPracticeModal() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inQgPracticeModalOpen, showSummary, loading, currentQuestion, isAnswered, selectedChoice, handleConfirmAnswer, handleAdvance]);
+  }, [inQgPracticeModalOpen, showSummary, loading, currentQuestion, isAnswered, selectedChoice, zoomedImageUrl, handleConfirmAnswer, handleAdvance]);
 
   if (!inQgPracticeModalOpen || !effectiveMission) return null;
 
@@ -667,7 +694,7 @@ export default function InQgPracticeModal() {
               </div>
 
               {/* Texto de apoio colapsável */}
-              {(currentQuestion.supportingContent || (currentQuestion.supportingImages && currentQuestion.supportingImages.length > 0)) && (
+              {hasSupportBlock && (
                 <div className="border-b border-slate-100 dark:border-slate-800/80 pb-3">
                   <button
                     type="button"
@@ -681,17 +708,34 @@ export default function InQgPracticeModal() {
                   >
                     {supportExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     <span>{supportExpanded ? 'Ocultar texto de apoio' : 'Ler texto de apoio'}</span>
+                    {currentSupportImages.length > 0 && (
+                      <span className="text-[11px] font-mono text-slate-400">
+                        ({currentSupportImages.length} {currentSupportImages.length === 1 ? 'imagem' : 'imagens'})
+                      </span>
+                    )}
                   </button>
 
                   {supportExpanded && (
-                    <div className="mt-2.5 pl-3 border-l-2 border-slate-200 dark:border-slate-800 text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-line space-y-2">
+                    <div className="mt-2.5 pl-3 border-l-2 border-slate-200 dark:border-slate-800 text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-line space-y-2.5 max-h-[440px] overflow-y-auto custom-scrollbar pr-1">
                       {currentQuestion.supportingContent && <p>{currentQuestion.supportingContent}</p>}
-                      {(currentQuestion.supportingImages || []).map((src, idx) => {
-                        const safe = getSafeImageUrl(src);
-                        return safe ? (
-                          <img key={idx} src={safe} alt="Texto de apoio" className="max-h-64 rounded-lg border border-slate-200 dark:border-slate-800" />
-                        ) : null;
-                      })}
+                      {currentSupportImages.map((src, idx) => (
+                        <button
+                          key={`${src}-${idx}`}
+                          type="button"
+                          onClick={() => setZoomedImageUrl(src)}
+                          className="bg-white p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full block text-left"
+                          title="Clique para ampliar imagem de apoio"
+                        >
+                          <img
+                            src={src}
+                            alt={`Texto de apoio ${idx + 1}`}
+                            className="w-auto max-w-full h-auto rounded block mx-auto"
+                          />
+                          <span className="block mt-1 text-[10px] text-slate-400 text-center">
+                            Clique na imagem para ampliar
+                          </span>
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -702,12 +746,24 @@ export default function InQgPracticeModal() {
                 <p className="text-[15px] leading-relaxed text-slate-900 dark:text-slate-100 whitespace-pre-line font-normal">
                   {currentQuestion.content}
                 </p>
-                {(currentQuestion.contentImages || []).map((src, idx) => {
-                  const safe = getSafeImageUrl(src);
-                  return safe ? (
-                    <img key={idx} src={safe} alt="Imagem da questão" className="max-h-72 rounded-lg border border-slate-200 dark:border-slate-800" />
-                  ) : null;
-                })}
+                {currentContentImages.map((src, idx) => (
+                  <button
+                    key={`${src}-${idx}`}
+                    type="button"
+                    onClick={() => setZoomedImageUrl(src)}
+                    className="bg-white p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full block text-left"
+                    title="Clique para ampliar imagem da questão"
+                  >
+                    <img
+                      src={src}
+                      alt={`Imagem da questão ${idx + 1}`}
+                      className="w-auto max-w-full h-auto rounded block mx-auto"
+                    />
+                    <span className="block mt-1 text-[10px] text-slate-400 text-center">
+                      Clique na imagem para ampliar
+                    </span>
+                  </button>
+                ))}
               </div>
 
               {/* Alternativas (Certo/Errado ou Múltipla Escolha) */}
@@ -920,6 +976,35 @@ export default function InQgPracticeModal() {
           </footer>
         )}
       </div>
+
+      {zoomedImageUrl && (
+        <div
+          className="fixed inset-0 z-[160] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoomedImageUrl(null);
+          }}
+        >
+          <div
+            className="relative max-w-5xl max-h-[90vh] bg-white rounded-2xl p-3 shadow-2xl border border-slate-200 overflow-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setZoomedImageUrl(null)}
+              className="sticky top-0 ml-auto mb-2 w-8 h-8 rounded-full bg-slate-900/80 hover:bg-slate-900 text-white flex items-center justify-center cursor-pointer"
+              aria-label="Fechar imagem ampliada"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img
+              src={zoomedImageUrl}
+              alt="Imagem ampliada"
+              className="w-auto max-w-full h-auto mx-auto rounded-lg"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

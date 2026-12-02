@@ -693,7 +693,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                         src={imgUrl}
                         alt={`Conteúdo de apoio ${idx + 1}`}
                         loading="lazy"
-                        className="max-h-64 max-w-full object-contain mx-auto rounded-md"
+                        className="max-h-[460px] max-w-full object-contain mx-auto rounded-md"
                       />
                     </button>
                   ))}

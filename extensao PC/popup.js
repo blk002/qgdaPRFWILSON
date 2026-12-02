@@ -8211,7 +8211,7 @@
         if (typeof u !== "string") return;
         const trimmed = u.trim();
         const isHttp = /^https?:\/\//i.test(trimmed);
-        const isSafeData = safeRasterDataRx.test(trimmed) && trimmed.length <= 16e4;
+        const isSafeData = safeRasterDataRx.test(trimmed) && trimmed.length <= 15e5;
         if (!isHttp && !isSafeData || seen.has(trimmed) || out.length >= max) return;
         seen.add(trimmed);
         out.push(isSafeData ? trimmed.replace(/\s+/g, "") : trimmed);

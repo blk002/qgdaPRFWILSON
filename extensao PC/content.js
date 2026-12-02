@@ -3260,7 +3260,7 @@ ${EXTRA_SHADOW_CSS}`;
   // extensao-src/entries/content.entry.js
   (function() {
     if (isExcludedCaveiraHost(window.location.hostname)) return;
-    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.9.3";
+    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.9.4";
     console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
     try {
       window.dispatchEvent(new CustomEvent("qg-caveira-teardown"));
@@ -10774,7 +10774,7 @@ ${EXTRA_SHADOW_CSS}`;
       const trimmed = rawUrl.trim();
       if (!trimmed || /^javascript:/i.test(trimmed)) return "";
       if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
-        return trimmed.length <= 16e4 ? trimmed.replace(/\s+/g, "") : "";
+        return trimmed.length <= 15e5 ? trimmed.replace(/\s+/g, "") : "";
       }
       if (/^data:/i.test(trimmed)) return "";
       try {

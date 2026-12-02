@@ -100,7 +100,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 
 (function() {
   if (isExcludedCaveiraHost(window.location.hostname)) return;
-  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.3';
+  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.4';
   console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
 
   // Encerra eventual instância anterior do content script (quando a extensão é recarregada)
@@ -8667,7 +8667,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
     const trimmed = rawUrl.trim();
     if (!trimmed || /^javascript:/i.test(trimmed)) return '';
     if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
-      return trimmed.length <= 160000 ? trimmed.replace(/\s+/g, '') : '';
+      return trimmed.length <= 1500000 ? trimmed.replace(/\s+/g, '') : '';
     }
     if (/^data:/i.test(trimmed)) return '';
     try {

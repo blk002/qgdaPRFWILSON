@@ -147,7 +147,7 @@ test('sanitizeCaveiraHtml remove lixo do MS Word e base64 gigante', () => {
     <!--[if gte mso 9]><xml><w:WordDocument></w:WordDocument></xml><![endif]-->
     <p>ERRADO.&nbsp;A conjun&ccedil;&atilde;o <b>mas</b> indica oposi&ccedil;&atilde;o.</p>
     <img src="https://cdn.caveira.com/img1.png" />
-    <img src="data:image/png;base64,${'A'.repeat(90000)}" />
+    <img src="data:image/png;base64,${'A'.repeat(1600000)}" />
   `;
   const clean = sanitizeCaveiraHtml(dirty);
   assert.ok(!clean.text.includes('Font Definitions'));
@@ -430,6 +430,47 @@ test('normalizeApiQuestion resolve payload REAL da API Caveira (strings escalare
   assert.equal(canceledQ.situationCanceled, true);
   const cleanRes = selectCuratedBatch([canceledQ], { targetCount: 5 });
   assert.equal(cleanRes.questions.length, 0);
+});
+
+test('normalizeApiQuestion preserva imagem base64 >80KB do texto de apoio (caso real Q73434), bloqueia SVG/JS e suporta texto longo', () => {
+  const largeBase64Png = `data:image/png;base64,${'A'.repeat(90000)}`;
+  const q73434 = normalizeApiQuestion(
+    {
+      id: 73434,
+      content: '<p>O sujeito da forma verbal &ldquo;parou&rdquo; (segundo par&aacute;grafo) &eacute; &ldquo;f&aacute;brica&rdquo;.</p>',
+      supporting_content: `<p><img src="${largeBase64Png}"><br>Com rela&ccedil;&atilde;o &agrave;s ideias, aos sentidos e &agrave; constru&ccedil;&atilde;o lingu&iacute;stica do texto CG1A1, julgue os pr&oacute;ximos itens</p>`,
+      examining_board: 'CEBRASPE',
+      alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+    },
+    { stats: { correct: 94, incorrect: 6 }, correct_answer: 'C' }
+  );
+
+  assert.equal(q73434.supportingImages.length, 1);
+  assert.equal(q73434.supportingImages[0], largeBase64Png);
+  assert.match(q73434.supportingContent, /texto CG1A1/);
+
+  // Bloqueia data:image/svg+xml e javascript:, mas resolve data-src e caminhos relativos
+  const sanitized = sanitizeCaveiraHtml(
+    '<p><img src="data:image/svg+xml;base64,PHN2Zz4="><img src="javascript:alert(1)"><img data-src="/storage/texto.png"><img src="//cdn.caveira.com/img.jpg"></p>',
+    { maxChars: 12000, maxImages: 8 }
+  );
+  assert.deepEqual(sanitized.images, [
+    'https://app.caveira.com/storage/texto.png',
+    'https://cdn.caveira.com/img.jpg',
+  ]);
+
+  // Texto de apoio longo (>4000 chars) não é truncado em 3500
+  const longText = 'Texto base longo. '.repeat(260); // ~4680 chars
+  const qLong = normalizeApiQuestion(
+    {
+      id: 73435,
+      content: '<p>Enunciado</p>',
+      supporting_content: `<p>${longText}</p>`,
+      alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+    },
+    { stats: { correct: 90, incorrect: 10 }, correct_answer: 'C' }
+  );
+  assert.ok(qLong.supportingContent.length > 4000);
 });
 
 console.log(`\n🎉 ${passed} suítes de curadoria passaram 100%!`);

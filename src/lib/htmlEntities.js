@@ -149,7 +149,7 @@ export function decodeHtmlEntities(raw) {
 
 const SAFE_RASTER_DATA_IMAGE_RX = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
 
-export function getSafeImageUrl(rawUrl, maxDataUrlLength = 160000) {
+export function getSafeImageUrl(rawUrl, maxDataUrlLength = 1500000) {
   if (typeof rawUrl !== 'string') return '';
   const candidate = decodeHtmlEntities(rawUrl).trim();
   if (!candidate) return '';

@@ -387,7 +387,7 @@
       const trimmed = decodeHtmlEntities(rawUrl).trim();
       if (!trimmed || /^javascript:/i.test(trimmed)) return "";
       if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
-        return trimmed.length <= 16e4 ? trimmed.replace(/\s+/g, "") : "";
+        return trimmed.length <= 15e5 ? trimmed.replace(/\s+/g, "") : "";
       }
       if (/^data:/i.test(trimmed)) return "";
       try {

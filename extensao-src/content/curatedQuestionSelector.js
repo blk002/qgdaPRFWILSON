@@ -19,6 +19,7 @@ const NAMED_HTML_ENTITIES = {
 };
 
 const SAFE_RASTER_DATA_IMAGE_RX = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+const MAX_SAFE_DATA_IMAGE_LEN = 1500000;
 
 export function decodeBasicHtmlEntities(raw = '') {
   if (!raw || typeof raw !== 'string') return '';
@@ -51,33 +52,64 @@ export function decodeBasicHtmlEntities(raw = '') {
 function isSafeExtractedImageUrl(rawUrl = '') {
   const trimmed = decodeBasicHtmlEntities(String(rawUrl || '')).trim();
   if (!trimmed || /^javascript:/i.test(trimmed)) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (SAFE_RASTER_DATA_IMAGE_RX.test(trimmed)) {
     const compact = trimmed.replace(/\s+/g, '');
-    return compact.length <= 80000 ? compact : '';
+    return compact.length <= MAX_SAFE_DATA_IMAGE_LEN ? compact : '';
+  }
+  if (/^data:/i.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (trimmed.startsWith('/')) return `https://app.caveira.com${trimmed}`;
+  return '';
+}
+
+function extractRawHtmlValue(val, depth = 0) {
+  if (!val || depth > 4) return '';
+  if (typeof val === 'string') return val;
+  if (Array.isArray(val)) {
+    return val.map((v) => extractRawHtmlValue(v, depth + 1)).filter(Boolean).join('\n');
+  }
+  if (typeof val === 'object') {
+    return [
+      val.title,
+      val.content || val.text || val.html || val.body || val.description,
+    ]
+      .map((v) => extractRawHtmlValue(v, depth + 1))
+      .filter(Boolean)
+      .join('\n');
   }
   return '';
 }
 
-export function sanitizeCaveiraHtml(rawHtml = '', { maxChars = 3500, maxImages = 4 } = {}) {
-  if (!rawHtml || typeof rawHtml !== 'string') {
+export function sanitizeCaveiraHtml(rawHtml = '', { maxChars = 3500, maxImages = 8 } = {}) {
+  const rawString = extractRawHtmlValue(rawHtml);
+  if (!rawString) {
     return { text: '', images: [] };
   }
 
   // 1. Remove blocos de estilo/script/xml e comentários condicionais do MS Word antes de extrair texto
-  let cleaned = rawHtml
+  let cleaned = rawString
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<xml[\s\S]*?<\/xml>/gi, ' ')
     .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ');
 
-  // 2. Extrai imagens seguras (https ou base64 compacto <= 80KB)
+  if (!/<img\b/i.test(cleaned) && /&lt;img\b/i.test(cleaned)) {
+    cleaned = decodeBasicHtmlEntities(cleaned);
+  }
+
+  // 2. Extrai imagens seguras (https, caminhos relativos ou raster data:image base64 até 1.5 MB)
   const images = [];
-  const imgRx = /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi;
+  const imgTagRx = /<img\b[^>]*>/gi;
   let m;
-  while ((m = imgRx.exec(cleaned)) !== null && images.length < maxImages) {
-    const rawSrc = m[1] || m[2] || m[3] || '';
+  while ((m = imgTagRx.exec(cleaned)) !== null && images.length < maxImages) {
+    const tag = m[0];
+    const srcMatch =
+      tag.match(/\b(?:data-src|src)\s*=\s*"([^"]*)"/i) ||
+      tag.match(/\b(?:data-src|src)\s*=\s*'([^']*)'/i) ||
+      tag.match(/\b(?:data-src|src)\s*=\s*([^\s>]+)/i);
+    const rawSrc = srcMatch ? srcMatch[1] : '';
     const safeSrc = isSafeExtractedImageUrl(rawSrc);
     if (safeSrc && !images.includes(safeSrc)) {
       images.push(safeSrc);
@@ -235,8 +267,20 @@ export function normalizeApiQuestion(raw = {}, stats = null, { treeSubject = nul
   const apiId = Number(raw.id);
   if (!Number.isFinite(apiId)) return null;
 
-  const contentClean = sanitizeCaveiraHtml(raw.content || raw.enunciado || '', { maxChars: 3500, maxImages: 4 });
-  const supportingClean = sanitizeCaveiraHtml(raw.supporting_content || raw.supportingContent || '', { maxChars: 3500, maxImages: 4 });
+  const contentClean = sanitizeCaveiraHtml(raw.content || raw.enunciado || '', { maxChars: 6000, maxImages: 8 });
+  const supportingClean = sanitizeCaveiraHtml(
+    raw.supporting_content ||
+      raw.supportingContent ||
+      raw.supporting_text ||
+      raw.supportingText ||
+      raw.associated_text ||
+      raw.associatedText ||
+      raw.support_content ||
+      raw.context ||
+      raw.preamble ||
+      '',
+    { maxChars: 12000, maxImages: 8 }
+  );
 
   const rawAlts = Array.isArray(raw.alternatives) ? raw.alternatives : [];
   const alternatives = rawAlts
