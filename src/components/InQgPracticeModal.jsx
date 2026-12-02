@@ -23,6 +23,7 @@ import {
 import { ERROR_CAUSES } from '../lib/errorAutopsy';
 import { getSafeImageUrl } from '../lib/htmlEntities';
 import { formatDifficultyIdsLabel } from '../lib/caveiraDifficulty';
+import { resolveFixationCompletionContext } from '../lib/lessonMastery';
 import { toast } from 'sonner';
 
 const CAUSE_OPTIONS = Object.values(ERROR_CAUSES || {});
@@ -504,7 +505,15 @@ export default function InQgPracticeModal() {
               <div className="border-t border-slate-200/80 dark:border-slate-800 pt-4 text-xs text-slate-600 dark:text-slate-300 space-y-2">
                 {effectiveMission.type === 'lesson_fixation' && (
                   <p>
-                    Aula registrada automaticamente no seu ciclo e <strong>1ª revisão progressiva (Fácil · 5q)</strong> agendada.
+                    {resolveFixationCompletionContext(effectiveMission, useStore.getState().getLocalDateStr?.() || '').isDelayedLesson ? (
+                      <>
+                        Aula atrasada registrada na data anterior, <strong>1ª revisão progressiva (Fácil · 5q)</strong> agendada e <strong>próxima aula liberada em Teoria de hoje</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Aula registrada automaticamente no seu ciclo e <strong>1ª revisão progressiva (Fácil · 5q)</strong> agendada.
+                      </>
+                    )}
                   </p>
                 )}
                 {effectiveMission.type === 'progressive_review' && (

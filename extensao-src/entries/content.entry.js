@@ -92,6 +92,7 @@ import {
   scoreCaveiraLessonCandidate,
   scoreCaveiraCourseCandidate,
   scoreCaveiraModuleCandidate,
+  doesTextShareLessonTokens,
 } from '../content/courseNavHelper.js';
 import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 
@@ -99,7 +100,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 
 (function() {
   if (isExcludedCaveiraHost(window.location.hostname)) return;
-  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.8.2';
+  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.3';
   console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
 
   // Encerra eventual instância anterior do content script (quando a extensão é recarregada)
@@ -2253,6 +2254,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
     let lastClickAt = 0;
     const clickCounts = new WeakMap();
     const clickedModules = new Set();
+    let expandedAccordions = new WeakSet();
     let clickedListView = false;
     let usedCourseSearch = false;
     let usedCourseDetailSearch = false;
@@ -2284,6 +2286,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
         waitingAfterDomClick = false;
         usedCourseDetailSearch = false;
         postNavConfirmTicks = 0;
+        expandedAccordions = new WeakSet();
       }
 
       attempts += 1;
@@ -2432,6 +2435,41 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
         return;
       }
 
+      // Case 0B: Em /courses/:id (fora do playground), tenta salto direto para o vídeo exato via cache local da extensão
+      if (!isCoursePlaygroundPage() && attempts === 1 && isExtensionContextValid() && chrome?.storage?.local) {
+        try {
+          const curCid = currentCourseIdMatch[1];
+          chrome.storage.local.get([COURSE_INDEX_CACHE_KEY], (res) => {
+            if (isDestroyed || finished || navigatedToModuleUrl) return;
+            const byLesson = res?.[COURSE_INDEX_CACHE_KEY]?.byLesson || {};
+            let bestUrl = '';
+            let bestSc = 0;
+            Object.values(byLesson).forEach((entry) => {
+              if (!entry || !entry.url || !String(entry.url).includes('course_video_id=')) return;
+              const entryCid = String(entry.courseId || (String(entry.url).match(/\/courses\/(\d+)/i)?.[1] || ''));
+              if (entryCid !== curCid) return;
+              const entryTitle = entry.lessonTitle || entry.title || '';
+              const sc = scoreCaveiraLessonCandidate(entryTitle, targetLesson);
+              if (sc >= 85 && sc > bestSc) {
+                bestSc = sc;
+                bestUrl = String(entry.url).split('#')[0];
+              }
+            });
+            if (bestUrl) {
+              const targetDirectUrl = `${bestUrl}${window.location.hash}`;
+              finished = true;
+              navigatedToModuleUrl = targetDirectUrl;
+              lastTargetNavRedirectAt = Date.now();
+              if (targetLessonPollTimer) {
+                clearInterval(targetLessonPollTimer);
+                targetLessonPollTimer = null;
+              }
+              window.location.href = targetDirectUrl;
+            }
+          });
+        } catch (_) {}
+      }
+
       // Case 1: Já está no playground tocando exatamente a aula alvo?
       if (isCoursePlaygroundPage()) {
         const curPlayTitle = extractPlayingVideoTitleFromHeader() || extractCourseLessonTitle() || currentCourseIndexStatus?.lessonTitle || '';
@@ -2491,16 +2529,21 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
         const collapseBtns = Array.from(document.querySelectorAll('[aria-expanded="false"], .q-expansion-item'))
           .filter((el) => !isInsideExcludedUi(el) && isElementVisible(el));
         collapseBtns.forEach((el) => {
+          if (el.classList.contains('q-expansion-item--expanded') || el.getAttribute('aria-expanded') === 'true') return;
+          if (expandedAccordions.has(el)) return;
           const btn = el.getAttribute('aria-expanded') === 'false'
             ? el
             : el.querySelector(':scope > .q-expansion-item__container > .q-item, :scope > .q-item, [aria-expanded="false"]');
-          if (!btn || btn.getAttribute('aria-expanded') === 'true') return;
+          if (!btn || btn.getAttribute('aria-expanded') === 'true' || expandedAccordions.has(btn)) return;
           const hText = (el.innerText || btn.innerText || '').replace(/\s+/g, ' ').trim();
           if (!hText) return;
           const matchesSubj = targetSubject && scoreCaveiraModuleCandidate(hText, { targetSubject, targetTopic, targetLesson }) >= 55;
           const matchesTopic = targetTopic && scoreCaveiraModuleCandidate(hText, { targetSubject: targetTopic, targetTopic, targetLesson }) >= 55;
-          const matchesTok = scoreCaveiraLessonCandidate(hText, targetLesson) >= 30;
-          if (matchesSubj || matchesTopic || matchesTok || collapseBtns.length <= 8) {
+          const matchesTok = scoreCaveiraLessonCandidate(hText, targetLesson) >= 30 || doesTextShareLessonTokens(hText, targetLesson);
+          const forceExpandInPlayground = isCoursePlaygroundPage() && attempts >= 4;
+          if (matchesSubj || matchesTopic || matchesTok || forceExpandInPlayground || collapseBtns.length <= 12) {
+            expandedAccordions.add(el);
+            expandedAccordions.add(btn);
             try { btn.click(); } catch (_) {}
           }
         });
@@ -2514,18 +2557,19 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
       if (!isCoursePlaygroundPage()) {
         expandCollapsedSubmodules();
 
-        const moduleCandidates = Array.from(document.querySelectorAll('div, li, a, button, .q-item'))
-          .filter((el) => {
-            if (isInsideExcludedUi(el) || !isElementVisible(el) || !isClickableLike(el)) return false;
-            const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-            return txt.length >= 4 && txt.length <= 140 && /\b\d+\s+aulas?\b/i.test(txt);
-          });
+        // Estágio 4A: Seletor específico de módulos do Caveira (.module-item / .module-title)
+        const directModuleItems = Array.from(document.querySelectorAll('.module-item'))
+          .filter((el) => !isInsideExcludedUi(el) && isElementVisible(el));
         let bestModEl = null;
         let bestModKey = '';
         let bestModScore = 0;
-        moduleCandidates.forEach((el) => {
-          const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-          if (moduleCandidates.some((other) => other !== el && el.contains(other))) return;
+
+        directModuleItems.forEach((el) => {
+          const titleEl = el.querySelector('.module-title');
+          const txt = ((titleEl ? (titleEl.innerText || titleEl.textContent) : (el.innerText || el.textContent)) || '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (!txt) return;
           const sc = scoreCaveiraModuleCandidate(txt, { targetSubject, targetTopic, targetLesson });
           if (sc > bestModScore) {
             bestModScore = sc;
@@ -2533,18 +2577,61 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
             bestModKey = normalizeCourseIndexKey(txt);
           }
         });
-        if (bestModEl && bestModScore >= 55 && !clickedModules.has(bestModKey) && (now - lastClickAt) >= 1200) {
-          clickedModules.add(bestModKey);
-          lastClickAt = now;
-          try {
-            bestModEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            bestModEl.click();
-          } catch (_) {}
-          return;
+
+        if (bestModEl && bestModScore >= 55) {
+          const isAlreadyActiveMod = bestModEl.classList.contains('active-module') || bestModEl.getAttribute('aria-selected') === 'true';
+          if (!isAlreadyActiveMod && !clickedModules.has(bestModKey) && (now - lastClickAt) >= 1200) {
+            clickedModules.add(bestModKey);
+            expandedAccordions = new WeakSet();
+            lastClickAt = now;
+            try {
+              bestModEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              bestModEl.click();
+            } catch (_) {}
+            return;
+          }
+        } else {
+          // Estágio 4B: Fallback genérico sem deixar filhos sem título ("43 aulas") suprimirem o módulo pai
+          const moduleCandidates = Array.from(document.querySelectorAll('.module-item, div, li, a, button, .q-item'))
+            .filter((el) => {
+              if (isInsideExcludedUi(el) || !isElementVisible(el) || !isClickableLike(el)) return false;
+              const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+              return txt.length >= 4 && txt.length <= 140 && /\b\d+\s+aulas?\b/i.test(txt);
+            })
+            .map((el) => {
+              const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+              return {
+                el,
+                txt,
+                key: normalizeCourseIndexKey(txt),
+                score: scoreCaveiraModuleCandidate(txt, { targetSubject, targetTopic, targetLesson }),
+              };
+            });
+
+          moduleCandidates.forEach((cand) => {
+            if (moduleCandidates.some((other) => other.el !== cand.el && cand.el.contains(other.el) && other.score >= cand.score)) {
+              return;
+            }
+            if (cand.score > bestModScore) {
+              bestModScore = cand.score;
+              bestModEl = cand.el;
+              bestModKey = cand.key;
+            }
+          });
+          if (bestModEl && bestModScore >= 55 && !clickedModules.has(bestModKey) && (now - lastClickAt) >= 1200) {
+            clickedModules.add(bestModKey);
+            expandedAccordions = new WeakSet();
+            lastClickAt = now;
+            try {
+              bestModEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              bestModEl.click();
+            } catch (_) {}
+            return;
+          }
         }
 
         if (!bestModEl) {
-          const fallbackMods = Array.from(document.querySelectorAll('.q-item, [role="tab"], [role="listitem"], a, button'))
+          const fallbackMods = Array.from(document.querySelectorAll('.module-item, .module-title, .q-item, [role="tab"], [role="listitem"], a, button'))
             .filter((el) => {
               if (isInsideExcludedUi(el) || !isElementVisible(el) || !isClickableLike(el)) return false;
               const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
@@ -2594,6 +2681,13 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
         let bestFallbackModuleUrl = '';
         let bestFallbackModScore = 0;
         apiMods.forEach((m) => {
+          if (m?.name && m.moduleUrl && /\/modules\/\d+\/playground/i.test(String(m.moduleUrl))) {
+            const modSc = scoreCaveiraModuleCandidate(m.name, { targetSubject, targetTopic, targetLesson });
+            if (modSc >= 75 && modSc > bestFallbackModScore) {
+              bestFallbackModScore = modSc;
+              bestFallbackModuleUrl = m.moduleUrl;
+            }
+          }
           (m?.lessons || []).forEach((l) => {
             if (!l?.title) return;
             const sc = scoreCaveiraLessonCandidate(l.title, targetLesson);
@@ -2603,8 +2697,8 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
                 bestApiLesson = l;
               }
             } else if (sc >= 75 && m.moduleUrl && String(m.moduleUrl).includes('/playground')) {
-              if (sc > bestFallbackModScore) {
-                bestFallbackModScore = sc;
+              if (sc + 50 > bestFallbackModScore) {
+                bestFallbackModScore = sc + 50;
                 bestFallbackModuleUrl = m.moduleUrl;
               }
             }
@@ -2642,7 +2736,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
         }
 
         const canSwitchModuleByUrl =
-          ((!isCoursePlaygroundPage() && attempts >= 8) || (isCoursePlaygroundPage() && attempts >= 10)) &&
+          ((!isCoursePlaygroundPage() && attempts >= 5) || (isCoursePlaygroundPage() && attempts >= 10)) &&
           bestFallbackModuleUrl &&
           navigatedToModuleUrl !== bestFallbackModuleUrl &&
           bestFallbackModuleUrl.split('#')[0] !== window.location.href.split('#')[0];

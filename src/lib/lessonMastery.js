@@ -511,6 +511,187 @@ export function getMissionSubjectFamily(raw = '') {
   return '';
 }
 
+export function formatLocalDateFromTimestamp(ts) {
+  const num = Number(ts);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  const d = new Date(num);
+  if (Number.isNaN(d.getTime())) return '';
+  const yy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+export function resolveFixationCompletionContext(mission, todayStr = '') {
+  const safeToday =
+    todayStr && /^\d{4}-\d{2}-\d{2}$/.test(todayStr)
+      ? todayStr
+      : addDaysToLocalDateStr('', 0);
+  const rawCtx = mission?.lessonContext?.studyDateStr;
+  const rawCtxDate =
+    rawCtx && /^\d{4}-\d{2}-\d{2}$/.test(rawCtx) && rawCtx <= safeToday
+      ? rawCtx
+      : '';
+  const rawStartedDate = formatLocalDateFromTimestamp(mission?.startedAt);
+  const startedDateStr =
+    rawStartedDate && rawStartedDate <= safeToday ? rawStartedDate : '';
+
+  let effectiveStudyDateStr = rawCtxDate || safeToday;
+  if (rawCtxDate && rawCtxDate < safeToday) {
+    effectiveStudyDateStr = rawCtxDate;
+  } else if (startedDateStr && startedDateStr < safeToday) {
+    effectiveStudyDateStr = startedDateStr;
+  }
+
+  const isDelayedLesson = Boolean(
+    effectiveStudyDateStr < safeToday ||
+      mission?.lessonContext?.isDelayedLesson === true
+  );
+
+  return {
+    effectiveStudyDateStr,
+    isDelayedLesson,
+    shouldKeepTodaySlotOpen: isDelayedLesson,
+  };
+}
+
+export function findDelayedCheckedLessonsInStorage(
+  storageObj,
+  { subjectId, topicId, plannedLessons = [], todayDateStr = '' } = {}
+) {
+  const empty = { delayedDateStr: null, delayedLessons: [], delayedIndexSet: new Set() };
+  if (!storageObj || !subjectId || !todayDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(todayDateStr)) {
+    return empty;
+  }
+  const safeTopicId = String(topicId || 'topic');
+  const prefix = 'qg_checked_lessons_';
+  const minDateStr = addDaysToLocalDateStr(todayDateStr, -60);
+
+  let keys = [];
+  try {
+    const len = Number(storageObj.length) || 0;
+    for (let i = 0; i < len; i += 1) {
+      const k = typeof storageObj.key === 'function' ? storageObj.key(i) : null;
+      if (!k || !k.startsWith(prefix)) continue;
+      const dStr = k.slice(prefix.length);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dStr) && dStr < todayDateStr && dStr >= minDateStr) {
+        keys.push({ key: k, dateStr: dStr });
+      }
+    }
+  } catch (_) {
+    return empty;
+  }
+
+  if (keys.length === 0) return empty;
+  keys.sort((a, b) => b.dateStr.localeCompare(a.dateStr));
+
+  const plannedByIdx = new Map();
+  (Array.isArray(plannedLessons) ? plannedLessons : []).forEach((les, lIdx) => {
+    if (!les) return;
+    const idx = Number.isFinite(Number(les.index)) ? Number(les.index) : lIdx;
+    plannedByIdx.set(idx, les);
+  });
+
+  for (const { key, dateStr } of keys) {
+    let parsed = null;
+    try {
+      const raw = storageObj.getItem(key);
+      parsed = raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      parsed = null;
+    }
+    if (!parsed || typeof parsed !== 'object') continue;
+
+    const matchedIndices = new Set();
+    for (const [entryKey, val] of Object.entries(parsed)) {
+      if (!val) continue;
+      const parts = String(entryKey).split(':');
+      if (parts.length < 4) continue;
+      const kSubId = parts[0];
+      const kLessonIdx = Number(parts[parts.length - 1]);
+      const kTopicId = parts.slice(2, -1).join(':');
+      if (kSubId !== String(subjectId) || kTopicId !== safeTopicId) continue;
+      if (Number.isFinite(kLessonIdx) && plannedByIdx.has(kLessonIdx)) {
+        matchedIndices.add(kLessonIdx);
+      }
+    }
+
+    if (matchedIndices.size > 0) {
+      const delayedLessons = [];
+      for (const [idx, les] of plannedByIdx.entries()) {
+        if (matchedIndices.has(idx)) delayedLessons.push(les);
+      }
+      return {
+        delayedDateStr: dateStr,
+        delayedLessons,
+        delayedIndexSet: matchedIndices,
+      };
+    }
+  }
+
+  return empty;
+}
+
+export function clearPastCheckedLessonsInStorage(
+  storageObj,
+  { subjectId, topicId, completedThreshold, todayDateStr = '' } = {}
+) {
+  if (!storageObj || !subjectId || !todayDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(todayDateStr)) {
+    return false;
+  }
+  const safeTopicId = String(topicId || 'topic');
+  const threshold = Number(completedThreshold);
+  if (!Number.isFinite(threshold)) return false;
+
+  const prefix = 'qg_checked_lessons_';
+  const keysToInspect = [];
+  try {
+    const len = Number(storageObj.length) || 0;
+    for (let i = 0; i < len; i += 1) {
+      const k = typeof storageObj.key === 'function' ? storageObj.key(i) : null;
+      if (!k || !k.startsWith(prefix)) continue;
+      const dStr = k.slice(prefix.length);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dStr) && dStr < todayDateStr) {
+        keysToInspect.push(k);
+      }
+    }
+  } catch (_) {
+    return false;
+  }
+
+  let anyChanged = false;
+  for (const key of keysToInspect) {
+    try {
+      const raw = storageObj.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') continue;
+      let keyChanged = false;
+      for (const entryKey of Object.keys(parsed)) {
+        const parts = String(entryKey).split(':');
+        if (parts.length < 4) continue;
+        const kSubId = parts[0];
+        const kLessonIdx = Number(parts[parts.length - 1]);
+        const kTopicId = parts.slice(2, -1).join(':');
+        if (kSubId === String(subjectId) && kTopicId === safeTopicId && Number.isFinite(kLessonIdx) && kLessonIdx < threshold) {
+          delete parsed[entryKey];
+          keyChanged = true;
+        }
+      }
+      if (keyChanged) {
+        anyChanged = true;
+        if (Object.keys(parsed).length === 0 && typeof storageObj.removeItem === 'function') {
+          storageObj.removeItem(key);
+        } else {
+          storageObj.setItem(key, JSON.stringify(parsed));
+        }
+      }
+    } catch (_) {}
+  }
+
+  return anyChanged;
+}
+
 export function doesQuestionMatchMissionSubject(question, mission) {
   const mRaw = mission?.subjectName || '';
   const qRaw = question?.canonicalSubject || question?.subject || question?.discipline || '';

@@ -13,7 +13,7 @@ export function stripCaveiraLessonUiNoise(txt = '') {
       /\b(?:assistir|conclu[íi]d[oa]s?|novo|novos\s+conte[úu]dos?|play_arrow|play_circle|ondemand_video|smart_display|check_circle|check_box|done|task_alt|colapso)\b/gi,
       ' '
     )
-    .replace(/[·•]/g, ' ')
+    .replace(/[()[\]·•]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -69,8 +69,31 @@ export function extractLessonPartNum(txt = '') {
 export function stemPtToken(w = '') {
   if (!w || w.length < 5) return w;
   if (/(?:oes|aes|aos)$/.test(w)) return `${w.slice(0, -3)}ao`;
+  if (/ais$/.test(w)) return `${w.slice(0, -3)}al`;
+  if (/eis$/.test(w)) return `${w.slice(0, -3)}el`;
+  if (/ois$/.test(w)) return `${w.slice(0, -3)}ol`;
   if (w.endsWith('s') && !/(?:ss|us|is)$/.test(w)) return w.slice(0, -1);
   return w;
+}
+
+const LESSON_HEADER_STOP_WORDS = new Set([
+  'para', 'como', 'sobre', 'entre', 'aula', 'aulas', 'parte', 'bloco',
+  'modulo', 'nocoes', 'geral', 'curso', 'introducao', 'conceito', 'conceitos',
+]);
+
+export function doesTextShareLessonTokens(containerText = '', targetLesson = '') {
+  const cCanon = canonicalizeLessonText(containerText);
+  const tCanon = canonicalizeLessonText(targetLesson);
+  if (!cCanon || !tCanon) return false;
+  const extractTokens = (str) =>
+    str
+      .split(' ')
+      .filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !LESSON_HEADER_STOP_WORDS.has(w));
+  const cTokens = new Set(extractTokens(cCanon));
+  const tTokens = extractTokens(tCanon);
+  if (cTokens.size === 0 || tTokens.length === 0) return false;
+  const matches = tTokens.filter((tok) => cTokens.has(tok));
+  return matches.some((tok) => tok.length >= 5) || matches.length >= 2;
 }
 
 export function canonicalizeLessonText(txt = '') {

@@ -4,6 +4,16 @@ export const DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID = '197';
 export const DEFAULT_PORTUGUES_CAVEIRA_URL = 'https://app.caveira.com/courses/197';
 export const DEFAULT_PORTUGUES_CAVEIRA_COURSE_NAME = 'Português do Zero';
 export const LEGACY_PORTUGUES_INICIANTES_COURSE_IDS = new Set(['93']);
+export const DEFAULT_PRF_COURSE_12_ID = '12';
+export const DEFAULT_PRF_COURSE_12_MODULE_IDS = {
+  rlm: '26',
+  informatica: '27',
+  fisica: '28',
+  transito: '32',
+  administrativo: '33',
+  legislacao_especial: '37',
+  redacao: '367',
+};
 
 export function isLegacyPortuguesIniciantesCourse({ courseId = '', url = '', courseName = '' } = {}) {
   const cid = String(extractCourseIdFromUrl(url) || courseId || '').trim();
@@ -235,6 +245,69 @@ function extractDistinctContextTokens(text, subjectName = '') {
   );
 }
 
+export function findRecoveredModuleUrlForSubject({
+  boundCourseId = '',
+  subFamily = '',
+  topic = null,
+  subject = null,
+  caveiraCourseIndexMap = {},
+} = {}) {
+  const cid = String(boundCourseId || '').trim();
+  if (!cid || cid === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID) return '';
+
+  const buildModuleUrl = (modId) =>
+    modId ? `https://app.caveira.com/courses/${cid}/modules/${modId}/playground` : '';
+
+  const inspectUrl = (rawUrl) => {
+    const uCid = extractCourseIdFromUrl(rawUrl);
+    const uMod = extractModuleIdFromUrl(rawUrl);
+    if (uCid === cid && uMod) return buildModuleUrl(uMod);
+    return '';
+  };
+
+  if (topic) {
+    const fromTopic = inspectUrl(topic.caveiraModuleUrl);
+    if (fromTopic) return fromTopic;
+    for (const l of topic.lessons || []) {
+      const fromL = inspectUrl(l?.caveiraUrl || l?.url);
+      if (fromL) return fromL;
+    }
+  }
+
+  if (subject) {
+    const fromSub = inspectUrl(subject.caveiraModuleUrl);
+    if (fromSub) return fromSub;
+    for (const t of subject.topics || []) {
+      const fromT = inspectUrl(t?.caveiraModuleUrl);
+      if (fromT) return fromT;
+      for (const l of t?.lessons || []) {
+        const fromL = inspectUrl(l?.caveiraUrl || l?.url);
+        if (fromL) return fromL;
+      }
+    }
+  }
+
+  if (subFamily && caveiraCourseIndexMap && typeof caveiraCourseIndexMap === 'object') {
+    for (const entry of Object.values(caveiraCourseIndexMap)) {
+      if (!entry || !entry.url) continue;
+      const eCid = String(extractCourseIdFromUrl(entry.url) || entry.courseId || '');
+      if (eCid !== cid) continue;
+      const eMod = extractModuleIdFromUrl(entry.url);
+      if (!eMod) continue;
+      const eFamily = inferSubjectFamilyKey(`${entry.subject || ''} ${entry.moduleName || ''} ${entry.title || entry.lessonTitle || ''}`);
+      if (eFamily && eFamily === subFamily) {
+        return buildModuleUrl(eMod);
+      }
+    }
+  }
+
+  if (cid === DEFAULT_PRF_COURSE_12_ID && subFamily && DEFAULT_PRF_COURSE_12_MODULE_IDS[subFamily]) {
+    return buildModuleUrl(DEFAULT_PRF_COURSE_12_MODULE_IDS[subFamily]);
+  }
+
+  return '';
+}
+
 /**
  * Resolves the exact Caveira URL for a lesson without ever falling back to
  * an unrelated course (e.g., PRF course) when the lesson belongs to an isolated course.
@@ -265,11 +338,12 @@ export function resolveCaveiraLessonHref({
   const boundCourseId = topicCourseId || (topicLooksLikeStandaloneCourse ? '' : subjectCourseId);
   const courseHintName = String(topic?.caveiraCourseName || subject?.caveiraCourseName || '').trim();
 
-  // 1. Direct URL stored on the lesson itself (reject if bound to another course or generic /modules/X without video id when course root is preferred)
+  // 1. Direct URL stored on the lesson itself (reject if bound to another course or generic /modules/X without video id when Português 197 root is preferred)
   const directEntryUrl = String(lessonEntry?.caveiraUrl || lessonEntry?.url || '').trim();
   const topicOrSubjectRootBound = Boolean(
-    isCourseRootUrl(topic?.caveiraModuleUrl) ||
-    (!topic?.caveiraModuleUrl && isCourseRootUrl(subject?.caveiraModuleUrl))
+    boundCourseId === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID &&
+    (isCourseRootUrl(topic?.caveiraModuleUrl) ||
+      (!topic?.caveiraModuleUrl && isCourseRootUrl(subject?.caveiraModuleUrl)))
   );
   let chosenUrl = '';
   if (directEntryUrl) {
@@ -320,12 +394,13 @@ export function resolveCaveiraLessonHref({
       if (subFamily && entryFamily && subFamily !== entryFamily) return;
 
       const entryHeaderNorm = normalizeLessonTitleKey(entryHeader);
+      const sameBoundCourse = Boolean(boundCourseId && entryCourseId && entryCourseId === boundCourseId);
       let contextBonus = 0;
       if (distinctCtxTokens.length > 0) {
         const matchedCtx = distinctCtxTokens.filter((tok) => entryHeaderNorm.includes(tok)).length;
         if (matchedCtx > 0) {
           contextBonus = 50 + matchedCtx * 10;
-        } else if (entryHeaderNorm) {
+        } else if (entryHeaderNorm && (!sameBoundCourse || topicLooksLikeStandaloneCourse)) {
           // Entry explicitly belongs to another course/module (e.g. PRF instead of "Iniciantes")
           contextBonus = -45;
         }
@@ -365,6 +440,23 @@ export function resolveCaveiraLessonHref({
     }
   }
 
+  // 4B. Upgrade generic course root (e.g. /courses/12) to recovered module URL (/courses/12/modules/27/playground) for multi-subject courses
+  if (chosenUrl && isCourseRootUrl(chosenUrl) && !topicLooksLikeStandaloneCourse) {
+    const chosenCid = extractCourseIdFromUrl(chosenUrl);
+    if (chosenCid && chosenCid !== DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID) {
+      const recovered = findRecoveredModuleUrlForSubject({
+        boundCourseId: chosenCid,
+        subFamily: inferSubjectFamilyKey(subject?.name || ''),
+        topic,
+        subject,
+        caveiraCourseIndexMap,
+      });
+      if (recovered) {
+        chosenUrl = recovered;
+      }
+    }
+  }
+
   // 5. Neutral fallback (never cross-contaminate with another subject's courseId)
   if (!chosenUrl) {
     chosenUrl = 'https://app.caveira.com/courses';
@@ -391,7 +483,7 @@ export function resolveCaveiraLessonHref({
  * Normalizes Português subjects to default to "Português do Zero" (course 197 root)
  * instead of stale sub-module links like /courses/197/modules/1597/playground.
  */
-export function normalizePortuguesCaveiraBinding(subjects) {
+export function normalizePortuguesCaveiraBinding(subjects, caveiraCourseIndexMap = {}) {
   if (!subjects || typeof subjects !== 'object') return subjects;
   let changed = false;
   const nextSubjects = {};
@@ -414,12 +506,28 @@ export function normalizePortuguesCaveiraBinding(subjects) {
       (!subCid || subCid === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID || isLegacyPortuguesSub);
 
     if (!isPortuguesRootEligible) {
+      let nextSub = sub;
       if (urlCid && sub.caveiraCourseId !== urlCid) {
         changed = true;
-        nextSubjects[subId] = { ...sub, caveiraCourseId: urlCid };
-      } else {
-        nextSubjects[subId] = sub;
+        nextSub = { ...nextSub, caveiraCourseId: urlCid };
       }
+      if (
+        subCid &&
+        subCid !== DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID &&
+        (!nextSub.caveiraModuleUrl || isCourseRootUrl(nextSub.caveiraModuleUrl))
+      ) {
+        const recoveredModUrl = findRecoveredModuleUrlForSubject({
+          boundCourseId: subCid,
+          subFamily: family,
+          subject: nextSub,
+          caveiraCourseIndexMap,
+        });
+        if (recoveredModUrl && recoveredModUrl !== nextSub.caveiraModuleUrl) {
+          changed = true;
+          nextSub = { ...nextSub, caveiraModuleUrl: recoveredModUrl };
+        }
+      }
+      nextSubjects[subId] = nextSub;
       continue;
     }
 

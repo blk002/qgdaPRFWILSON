@@ -78,6 +78,7 @@ export default function ClassCompletionModal({
   activePracticeMission = null,
   lessonFixationRequired = true,
   onStartFixationMission = null,
+  onResumeActiveMission = null,
   onBypassFixation = null,
 }) {
   void subjectName;
@@ -210,7 +211,6 @@ export default function ClassCompletionModal({
   const shortSelectedDate = formatShortBrDate(studyDate);
   const mustFixate = Boolean(
     lessonFixationRequired &&
-      !isRetroactive &&
       fixationAnalysis.requiresFixation &&
       typeof onStartFixationMission === 'function'
   );
@@ -290,12 +290,16 @@ export default function ClassCompletionModal({
               <Target className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold">
-                  1ª conclusão: Fixação obrigatória ({INITIAL_FIXATION_TARGET}q · Muito fácil)
+                  {isRetroactive
+                    ? `Aula atrasada (${shortSelectedDate}): Fixação (${INITIAL_FIXATION_TARGET}q · Muito fácil)`
+                    : `1ª conclusão: Fixação obrigatória (${INITIAL_FIXATION_TARGET}q · Muito fácil)`}
                 </p>
                 <p className="text-[11px] opacity-90 mt-0.5">
                   {activeMissionMatchesThisLesson
-                    ? `Missão em andamento: ${activeMissionCount}/${INITIAL_FIXATION_TARGET} questões respondidas. Complete no Caveira para concluir a aula automaticamente.`
-                    : `Responda ${INITIAL_FIXATION_TARGET} questões no nível Muito fácil para concluir a aula automaticamente e agendar a 1ª revisão (Fácil · 5q).`}
+                    ? `Missão em andamento: ${activeMissionCount}/${INITIAL_FIXATION_TARGET} questões respondidas. Complete no QG para concluir a aula automaticamente.`
+                    : isRetroactive
+                      ? `Ao finalizar as ${INITIAL_FIXATION_TARGET} questões de fixação, esta aula será registrada em ${shortSelectedDate} e a próxima aula aparecerá automaticamente em Teoria de hoje.`
+                      : `Responda ${INITIAL_FIXATION_TARGET} questões no nível Muito fácil para concluir a aula automaticamente e agendar a 1ª revisão (Fácil · 5q).`}
                 </p>
               </div>
             </div>
@@ -485,7 +489,7 @@ export default function ClassCompletionModal({
 
                 {isRetroactive && (
                   <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/25 rounded-lg px-2.5 py-1.5 leading-snug">
-                    Registro em <strong className="font-semibold">{shortSelectedDate}</strong>: os minutos entram nessa data e hoje permanece livre.
+                    Registro em <strong className="font-semibold">{shortSelectedDate}</strong>: os minutos entram nessa data e hoje permanece livre para a próxima aula.
                   </p>
                 )}
               </div>
@@ -691,7 +695,7 @@ export default function ClassCompletionModal({
                   }}
                   className="h-10 px-3 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white transition-colors cursor-pointer"
                 >
-                  Confirmar sem fixação
+                  {isRetroactive ? `Confirmar sem fixação (${shortSelectedDate})` : 'Confirmar sem fixação'}
                 </button>
               ) : (
                 <button
@@ -700,7 +704,7 @@ export default function ClassCompletionModal({
                   title="Use apenas se não houver questões suficientes no banco"
                   className="h-10 px-3 rounded-xl text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors cursor-pointer"
                 >
-                  Sem questões? Concluir
+                  {isRetroactive ? `Confirmar em ${shortSelectedDate} sem fixação` : 'Sem questões? Concluir'}
                 </button>
               )
             )}
@@ -714,7 +718,13 @@ export default function ClassCompletionModal({
             {mustFixate ? (
               <button
                 type="button"
-                onClick={() => onStartFixationMission(currentNum, speed, studyDate, parsedSubtopics, indexText, fixationAnalysis)}
+                onClick={() => {
+                  if (activeMissionMatchesThisLesson && typeof onResumeActiveMission === 'function') {
+                    onResumeActiveMission(studyDate);
+                    return;
+                  }
+                  onStartFixationMission(currentNum, speed, studyDate, parsedSubtopics, indexText, fixationAnalysis);
+                }}
                 disabled={!numClasses}
                 className="h-10 px-4 bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 font-semibold rounded-xl transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5 text-xs cursor-pointer"
               >
@@ -722,7 +732,9 @@ export default function ClassCompletionModal({
                 <span>
                   {activeMissionMatchesThisLesson
                     ? `Continuar Fixação no QG (${activeMissionCount}/${INITIAL_FIXATION_TARGET})`
-                    : `Iniciar Fixação no QG (${INITIAL_FIXATION_TARGET}q · >85%)`}
+                    : isRetroactive
+                      ? `Fixar Aula Atrasada (${INITIAL_FIXATION_TARGET}q · >85%)`
+                      : `Iniciar Fixação no QG (${INITIAL_FIXATION_TARGET}q · >85%)`}
                 </span>
               </button>
             ) : (

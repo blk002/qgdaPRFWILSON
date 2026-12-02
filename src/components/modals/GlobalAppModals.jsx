@@ -84,6 +84,7 @@ export default function GlobalAppModals({
   const progressiveReviews = useStore((s) => s.progressiveReviews);
   const activePracticeMission = useStore((s) => s.activePracticeMission);
   const startPracticeMission = useStore((s) => s.startPracticeMission);
+  const setInQgPracticeModalOpen = useStore((s) => s.setInQgPracticeModalOpen);
   const completeLessonBypassFixation = useStore((s) => s.completeLessonBypassFixation);
 
   const [reviewInputs, setReviewInputs] = useState({ total: 10, correct: 0 });
@@ -145,7 +146,7 @@ export default function GlobalAppModals({
   );
   const fixationEnabled = caveiraQuestionPrefs?.lessonFixationRequired !== false;
   const mustPrePromptFixate = Boolean(
-    fixationEnabled && !isPrePromptRetroactive && prePromptFixation.requiresFixation
+    fixationEnabled && prePromptFixation.requiresFixation
   );
 
   if (prevPrePromptModalRef !== classConfirmModal) {
@@ -450,7 +451,15 @@ export default function GlobalAppModals({
                   )}
                   {mustPrePromptFixate && (
                     <div className="mt-2.5 px-3 py-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/70 text-[11px] text-amber-800 dark:text-amber-200">
-                      <strong>Fixação inicial ({INITIAL_FIXATION_TARGET}q · Muito fácil):</strong> conclua {INITIAL_FIXATION_TARGET} questões inéditas para registrar esta aula automaticamente e agendar a 1ª revisão (Fácil · 5q).
+                      {isPrePromptRetroactive ? (
+                        <>
+                          <strong>Aula atrasada ({INITIAL_FIXATION_TARGET}q · Muito fácil):</strong> conclua as {INITIAL_FIXATION_TARGET} questões para registrar esta aula na data anterior e liberar a próxima aula em Teoria de hoje.
+                        </>
+                      ) : (
+                        <>
+                          <strong>Fixação inicial ({INITIAL_FIXATION_TARGET}q · Muito fácil):</strong> conclua {INITIAL_FIXATION_TARGET} questões inéditas para registrar esta aula automaticamente e agendar a 1ª revisão (Fácil · 5q).
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -713,6 +722,7 @@ export default function GlobalAppModals({
                       const subjectName = subjects?.[classConfirmModal.subjectId]?.name || '';
                       const lessonNames = classConfirmModal.lessonNames || [];
                       const topicName = classConfirmModal.topicName || '';
+                      const resolvedDateStr = classConfirmModal.initialStudyDate || todayStrForModal;
                       startPracticeMission?.({
                         type: 'lesson_fixation',
                         subjectId: classConfirmModal.subjectId,
@@ -733,7 +743,8 @@ export default function GlobalAppModals({
                           slotIndex: classConfirmModal.slotIndex ?? null,
                           amountWatched: classConfirmModal.suggestedClasses || 1,
                           speed: subjects?.[classConfirmModal.subjectId]?.speed || 1,
-                          studyDateStr: classConfirmModal.initialStudyDate || todayStrForModal,
+                          studyDateStr: resolvedDateStr,
+                          isDelayedLesson: Boolean(resolvedDateStr && todayStrForModal && resolvedDateStr < todayStrForModal),
                           plannedBlockCount: classConfirmModal.plannedBlockCount ?? null,
                         },
                       });
@@ -855,12 +866,28 @@ export default function GlobalAppModals({
         progressiveReviews={progressiveReviews}
         activePracticeMission={activePracticeMission}
         lessonFixationRequired={fixationEnabled}
+        onResumeActiveMission={() => {
+          setClassConfirmModal(null);
+          setInQgPracticeModalOpen?.(true);
+        }}
         onStartFixationMission={(amount, speed, studyDate, subtopics = [], rawIndexText = '', analysis = null) => {
           const subjectName = subjects?.[classConfirmModal?.subjectId]?.name || '';
           const allRem = classConfirmModal?.allRemainingLessonNames || [];
           const count = Math.max(1, Number(amount) || 1);
           const chosenLessons = allRem.length > 0 ? allRem.slice(0, count) : classConfirmModal?.lessonNames || [];
           const topicName = classConfirmModal?.topicName || '';
+          if (
+            activePracticeMission &&
+            activePracticeMission.status === 'active' &&
+            activePracticeMission.type === 'lesson_fixation' &&
+            activePracticeMission.subjectId === classConfirmModal?.subjectId &&
+            activePracticeMission.topicName === topicName
+          ) {
+            setClassConfirmModal(null);
+            setInQgPracticeModalOpen?.(true);
+            return;
+          }
+          const resolvedDateStr = studyDate || classConfirmModal?.initialStudyDate || todayStrForModal;
           startPracticeMission?.({
             type: 'lesson_fixation',
             subjectId: classConfirmModal.subjectId,
@@ -881,7 +908,8 @@ export default function GlobalAppModals({
               slotIndex: classConfirmModal.slotIndex ?? null,
               amountWatched: count,
               speed,
-              studyDateStr: studyDate,
+              studyDateStr: resolvedDateStr,
+              isDelayedLesson: Boolean(resolvedDateStr && todayStrForModal && resolvedDateStr < todayStrForModal),
               plannedBlockCount: classConfirmModal.plannedBlockCount ?? null,
             },
           });

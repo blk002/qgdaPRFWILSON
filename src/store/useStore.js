@@ -6,6 +6,7 @@ import { PET_FOODS, PET_LEVELS } from '../data/petConstants';
 import { parseDurationToSeconds, calculateLessonsForGoal } from '../lib/durationHelpers';
 import { normalizeCourseLookupKey } from '../lib/courseIndexParser';
 import {
+  DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID,
   extractCourseIdFromUrl,
   extractModuleIdFromUrl,
   extractVideoIdFromUrl,
@@ -44,6 +45,8 @@ import {
   isMissionNewerThan,
   getMissionSyncSignature,
   doesQuestionMatchMissionSubject,
+  resolveFixationCompletionContext,
+  clearPastCheckedLessonsInStorage,
 } from '../lib/lessonMastery';
 import {
   LOCAL_TEST_ACCOUNT,
@@ -377,9 +380,9 @@ const normalizeHydratedState = (raw, currentCaveira = []) => {
     };
   }
 
-  // Normaliza vínculo de Português para Português do Zero (curso 197 raiz)
+  // Normaliza vínculo de Português para Português do Zero (curso 197 raiz) e recupera módulos do curso 12
   if (cleanData.subjects && typeof cleanData.subjects === 'object') {
-    cleanData.subjects = normalizePortuguesCaveiraBinding(cleanData.subjects);
+    cleanData.subjects = normalizePortuguesCaveiraBinding(cleanData.subjects, cleanData.caveiraCourseIndexMap || {});
   }
   if (cleanData.caveiraCourseIndexMap && typeof cleanData.caveiraCourseIndexMap === 'object') {
     cleanData.caveiraCourseIndexMap = sanitizeCaveiraCourseIndexMapForPortugues(cleanData.caveiraCourseIndexMap);
@@ -1714,6 +1717,22 @@ export const useStore = create(
           slotProgressToday: Array.isArray(nextCompleted) && nextCompleted.length === 0 ? {} : baseProgress
         };
       }),
+      reopenTodaySlot: (slotIndex) => {
+        if (slotIndex === null || slotIndex === undefined) return;
+        set((state) => {
+          const today = state.getLocalDateStr();
+          if (state.completedTodayDate !== today) return state;
+          const prevCompleted = Array.isArray(state.completedToday) ? state.completedToday : [];
+          const nextCompleted = prevCompleted.filter((idx) => idx !== slotIndex);
+          const nextProgress = { ...(state.slotProgressToday || {}) };
+          delete nextProgress[slotIndex];
+          return {
+            completedToday: nextCompleted,
+            completedTodayDate: today,
+            slotProgressToday: nextProgress,
+          };
+        });
+      },
       resetCycleCarryover: () => set({ cycleCarryoverOffset: 0, lastCarryoverCheckDate: get().getLocalDateStr() }),
 
       // Detecta a virada do dia real: zera os blocos concluídos de ontem e atualiza a chave de "hoje".
@@ -3222,10 +3241,11 @@ export const useStore = create(
         get().registerStudyActivity(targetDateStr);
       },
 
-      watchClass: (subjectId, slotIndex, amountWatched = 1, speed = null, studyDateStr = null, plannedBlockCount = null) => {
+      watchClass: (subjectId, slotIndex, amountWatched = 1, speed = null, studyDateStr = null, plannedBlockCount = null, options = null) => {
         const { subjects, getActiveTopic, addXP, setUserStats, setWeeklySprint, setCoins, setCompletedToday, getLocalDateStr, getStartOfWeek, getTodayDate } = get();
         const activeTopic = getActiveTopic(subjectId);
         if (!activeTopic) return;
+        const skipSlotCompletion = Boolean(options && options.skipSlotCompletion);
 
         const todayObj = getTodayDate();
         const todayStr = getLocalDateStr(todayObj);
@@ -3312,6 +3332,16 @@ export const useStore = create(
           }
 
           topics[topicIndex] = { ...topics[topicIndex], completed: newCompleted };
+          if (typeof localStorage !== 'undefined') {
+            try {
+              clearPastCheckedLessonsInStorage(localStorage, {
+                subjectId,
+                topicId: activeTopic.id,
+                completedThreshold: newCompleted,
+                todayDateStr: todayStr,
+              });
+            } catch (_) {}
+          }
         }
         subject.topics = topics;
         newSubjects[subjectId] = subject;
@@ -3327,7 +3357,7 @@ export const useStore = create(
           }
           get().registerStudyActivity(targetDateStr);
         }
-        if (!isRetroactive && slotIndex !== null && slotIndex !== undefined) {
+        if (!isRetroactive && !skipSlotCompletion && slotIndex !== null && slotIndex !== undefined) {
           const hasMoreLessonsInSubject = topics.some(
             (t) => (Number(t.completed) || 0) < (Number(t.total) || 0)
           );
@@ -4874,14 +4904,16 @@ export const useStore = create(
 
         if (mission.type === 'lesson_fixation') {
           const ctx = mission.lessonContext;
+          const fixationCtx = resolveFixationCompletionContext(mission, todayStr);
           if (ctx && ctx.subjectId) {
             get().watchClass(
               ctx.subjectId,
-              ctx.slotIndex ?? null,
+              fixationCtx.shouldKeepTodaySlotOpen ? null : (ctx.slotIndex ?? null),
               ctx.amountWatched || 1,
               ctx.speed ?? null,
-              ctx.studyDateStr || todayStr,
-              ctx.plannedBlockCount ?? null
+              fixationCtx.effectiveStudyDateStr,
+              ctx.plannedBlockCount ?? null,
+              { skipSlotCompletion: fixationCtx.shouldKeepTodaySlotOpen }
             );
             if (ctx.slotIndex !== undefined && ctx.slotIndex !== null) {
               try {
@@ -4970,7 +5002,9 @@ export const useStore = create(
           get().setCoins?.((c) => c + 15);
           get().playSound?.('levelUp');
           toast.success(
-            `🎯 Fixação concluída (${hits}/${total})! Aula registrada e 1ª revisão (Fácil · 5q) agendada para ${initialInterval === 3 ? 'daqui a 3 dias' : 'amanhã'}.`
+            fixationCtx.isDelayedLesson
+              ? `🎯 Fixação da aula atrasada concluída (${hits}/${total})! Aula registrada e a próxima aula já foi liberada em Teoria de hoje.`
+              : `🎯 Fixação concluída (${hits}/${total})! Aula registrada e 1ª revisão (Fácil · 5q) agendada para ${initialInterval === 3 ? 'daqui a 3 dias' : 'amanhã'}.`
           );
         } else if (mission.type === 'free_practice') {
           get().addXP?.(30, `Prática concluída: ${mission.title}`);
@@ -5885,9 +5919,10 @@ export const useStore = create(
                 if (!belongsToAnotherCourse) {
                   const incHasVerifiedVideo = Boolean(les.verifiedVideoUrl && les.url && String(les.url).includes('course_video_id='));
                   const incIsGenericModuleUrl = Boolean(les.url && extractModuleIdFromUrl(les.url) && !extractVideoIdFromUrl(les.url));
-                  const resolvedUrl = incIsGenericModuleUrl && !curHasSpecificVideo
+                  const isPortugues197 = incomingCourseId === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID;
+                  const resolvedUrl = (isPortugues197 && incIsGenericModuleUrl && !curHasSpecificVideo)
                     ? cur.caveiraUrl
-                    : (!curHasSpecificVideo || incHasVerifiedVideo || (les.url && curHasSpecificVideo))
+                    : (!curHasSpecificVideo || incHasVerifiedVideo)
                       ? (les.url || cur.caveiraUrl)
                       : cur.caveiraUrl;
                   bestTopic.lessons[bestIdx] = {
@@ -5934,9 +5969,20 @@ export const useStore = create(
 
           const existingSubCourseId = String(subObj.caveiraCourseId || extractCourseIdFromUrl(subObj.caveiraModuleUrl) || '');
           const canUpdateSubjectBinding = !existingSubCourseId || !incomingCourseId || existingSubCourseId === incomingCourseId;
-          const preferredSubjectUrl = incomingCourseId
-            ? `https://app.caveira.com/courses/${incomingCourseId}`
-            : mod.moduleUrl;
+          const existingHasSpecificModule = Boolean(
+            subObj.caveiraModuleUrl &&
+            extractCourseIdFromUrl(subObj.caveiraModuleUrl) === incomingCourseId &&
+            extractModuleIdFromUrl(subObj.caveiraModuleUrl)
+          );
+          const modHasSpecificModule = Boolean(mod.moduleUrl && extractModuleIdFromUrl(mod.moduleUrl));
+          const preferredSubjectUrl =
+            incomingCourseId === DEFAULT_PORTUGUES_CAVEIRA_COURSE_ID
+              ? `https://app.caveira.com/courses/${incomingCourseId}`
+              : modHasSpecificModule
+                ? mod.moduleUrl
+                : existingHasSpecificModule
+                  ? subObj.caveiraModuleUrl
+                  : (incomingCourseId ? `https://app.caveira.com/courses/${incomingCourseId}` : mod.moduleUrl);
 
           nextSubjects[subId] = {
             ...subObj,

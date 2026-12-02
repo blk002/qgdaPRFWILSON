@@ -12,6 +12,7 @@ import {
 } from '../lib/durationHelpers';
 import { getSubjectTextColorClass, getSubjectAccentBorderClass } from '../lib/subjectColors';
 import { resolveCaveiraLessonHref } from '../lib/caveiraLessonLinks';
+import { findDelayedCheckedLessonsInStorage } from '../lib/lessonMastery';
 import {
   DEFAULT_CAVEIRA_QUESTION_PREFS,
   formatCaveiraPrefsDifficultySummary,
@@ -88,6 +89,7 @@ export default function AbaHoje({ onGoToTab }) {
     getLocalDateStr,
     getCycleIndexForDate,
     setClassConfirmModal,
+    reopenTodaySlot,
     setReviewModal
   } = useStore();
 
@@ -502,6 +504,24 @@ export default function AbaHoje({ onGoToTab }) {
     [theoryBlocks]
   );
 
+  const delayedInfoBySlot = useMemo(() => {
+    const map = {};
+    if (typeof localStorage === 'undefined' || !todayDateStr) return map;
+    for (const block of theoryBlocks) {
+      if (!block || block.isSlotCompleted || !block.activeTopic) continue;
+      const info = findDelayedCheckedLessonsInStorage(localStorage, {
+        subjectId: block.subjectId,
+        topicId: block.activeTopic.id,
+        plannedLessons: block.plannedLessons,
+        todayDateStr,
+      });
+      if (info?.delayedDateStr) {
+        map[block.slotIndex] = info;
+      }
+    }
+    return map;
+  }, [theoryBlocks, todayDateStr, checkedLessonsMap]);
+
   const openLessonModal = (block, skipPrePrompt) => {
     if (!block?.activeTopic || !setClassConfirmModal) return;
     const {
@@ -518,7 +538,14 @@ export default function AbaHoje({ onGoToTab }) {
     const checkedInBlock = (plannedLessons || []).filter((les, lIdx) =>
       Boolean(checkedLessonsMap[getLessonCheckKey(block, les, lIdx)])
     );
-    const activeSelection = checkedInBlock.length > 0 ? checkedInBlock : (plannedLessons || []);
+    const delayedInfo = checkedInBlock.length === 0 ? delayedInfoBySlot?.[slotIndex] : null;
+    const delayedLessons = delayedInfo?.delayedLessons || [];
+    const activeSelection =
+      checkedInBlock.length > 0
+        ? checkedInBlock
+        : delayedLessons.length > 0
+          ? delayedLessons
+          : (plannedLessons || []);
     const blockLessonNames = activeSelection.map((pl) => pl?.name).filter(Boolean);
     const firstName = activeSelection?.[0]?.name || plannedLessons?.[0]?.name || '';
     const firstDur = activeSelection?.[0]?.durStr || plannedLessons?.[0]?.durStr || '';
@@ -533,9 +560,15 @@ export default function AbaHoje({ onGoToTab }) {
       maxClasses: Math.max(1, (Number(activeTopic.total) || 0) - (Number(activeTopic.completed) || 0)),
       lessonDuration: firstDur,
       allLessonsDurations: remainingLessons.map((l) => l?.duration || '60:00'),
-      suggestedClasses: checkedInBlock.length > 0 ? checkedInBlock.length : blockCount,
+      suggestedClasses:
+        checkedInBlock.length > 0
+          ? checkedInBlock.length
+          : delayedLessons.length > 0
+            ? delayedLessons.length
+            : blockCount,
       plannedBlockCount: slotTargetCount || (plannedLessons || []).length || blockCount || 1,
       timeGoalMinutes: goalMin || null,
+      ...(delayedInfo?.delayedDateStr ? { initialStudyDate: delayedInfo.delayedDateStr } : {}),
       skipPrePrompt,
       onConfirmed: () => clearCheckedLessonsForSlot(subjectId, slotIndex)
     });
@@ -633,6 +666,13 @@ export default function AbaHoje({ onGoToTab }) {
                   const key = getLessonCheckKey(block, les, lIdx);
                   return count + (checkedLessonsMap[key] ? 1 : 0);
                 }, 0);
+                const delayedInfo = checkedCountInBlock === 0 ? delayedInfoBySlot?.[block.slotIndex] : null;
+                const delayedBrDate = delayedInfo?.delayedDateStr
+                  ? `${delayedInfo.delayedDateStr.slice(8, 10)}/${delayedInfo.delayedDateStr.slice(5, 7)}`
+                  : '';
+                const hasMoreLessonsInSubject = (block.subject?.topics || []).some(
+                  (t) => (Number(t?.completed) || 0) < (Number(t?.total) || 0)
+                );
 
                 const remainingBlockAccelSec = (block.plannedLessons || []).reduce((acc, les, lIdx) => {
                   const key = getLessonCheckKey(block, les, lIdx);
@@ -679,6 +719,17 @@ export default function AbaHoje({ onGoToTab }) {
 
                         {!block.isSlotCompleted && (
                           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 shrink-0 tabular-nums flex-wrap">
+                            {delayedBrDate && (
+                              <>
+                                <span
+                                  className="px-2 py-0.5 rounded-md bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-300 font-semibold text-[11px]"
+                                  title={`Aula marcada como assistida em ${delayedBrDate} aguardando fixação`}
+                                >
+                                  Fixação atrasada ({delayedBrDate})
+                                </span>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            )}
                             {(block.isReplaced || block.isDoubled) && (
                               <>
                                 <span className="font-medium text-slate-600 dark:text-slate-300">
@@ -731,11 +782,23 @@ export default function AbaHoje({ onGoToTab }) {
                       </div>
 
                       {block.isSlotCompleted ? (
-                        <div className="py-2.5 px-3 rounded-lg bg-emerald-500/8 border border-emerald-500/20 flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle className="w-4 h-4 shrink-0" />
-                          <span className="text-xs font-semibold">
-                            Aula assistida · Bloco concluído hoje
-                          </span>
+                        <div className="py-2.5 px-3 rounded-lg bg-emerald-500/8 border border-emerald-500/20 flex items-center justify-between gap-2 text-emerald-600 dark:text-emerald-400">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <CheckCircle className="w-4 h-4 shrink-0" />
+                            <span className="text-xs font-semibold truncate">
+                              Aula assistida · Bloco concluído hoje
+                            </span>
+                          </div>
+                          {hasMoreLessonsInSubject && typeof reopenTodaySlot === 'function' && (
+                            <button
+                              type="button"
+                              onClick={() => reopenTodaySlot(block.slotIndex)}
+                              title="Se a aula concluída era atrasada de outro dia, libera a próxima aula neste bloco"
+                              className="shrink-0 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                            >
+                              Liberar próxima →
+                            </button>
+                          )}
                         </div>
                       ) : block.activeTopic ? (
                         <>
@@ -857,7 +920,9 @@ export default function AbaHoje({ onGoToTab }) {
                               <span className="truncate">
                                 {checkedCountInBlock > 0 && checkedCountInBlock < block.plannedLessons.length
                                   ? `Fazer exercícios de fixação para concluir (${checkedCountInBlock} ${checkedCountInBlock === 1 ? 'selecionada' : 'selecionadas'})`
-                                  : 'Fazer exercícios de fixação para concluir a aula'}
+                                  : delayedBrDate
+                                    ? `Finalizar fixação atrasada (${delayedBrDate}) e liberar próxima`
+                                    : 'Fazer exercícios de fixação para concluir a aula'}
                               </span>
                               <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-85" />
                             </button>
