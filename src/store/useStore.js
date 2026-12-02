@@ -5498,6 +5498,14 @@ export const useStore = create(
       setSimuladoTopicsIntel: (incoming, { replace = false } = {}) => {
         if (!incoming || typeof incoming !== 'object') return;
         const prev = get().simuladoTopicsIntel;
+        const isFullRecord = (ex) => {
+          if (!ex || typeof ex !== 'object') return false;
+          if (ex.examType === 'mini') return false;
+          if (/\bmini\b/i.test(String(ex.title || ''))) return false;
+          const qCount = Number(ex.numberQuestions);
+          if (Number.isFinite(qCount) && qCount > 0 && qCount <= 60) return false;
+          return true;
+        };
         const nextTeamsMap = new Map();
         if (!replace && Array.isArray(prev?.teams)) {
           prev.teams.forEach((t) => {
@@ -5508,10 +5516,15 @@ export const useStore = create(
           if (t && t.teamId) nextTeamsMap.set(Number(t.teamId), t);
         });
 
-        const nextExams = replace ? {} : { ...(prev?.exams || {}) };
+        const nextExams = {};
+        if (!replace && prev?.exams && typeof prev.exams === 'object') {
+          Object.entries(prev.exams).forEach(([eid, ex]) => {
+            if (isFullRecord(ex)) nextExams[String(eid)] = ex;
+          });
+        }
         if (incoming.exams && typeof incoming.exams === 'object') {
           Object.entries(incoming.exams).forEach(([eid, ex]) => {
-            if (ex && typeof ex === 'object') {
+            if (isFullRecord(ex)) {
               nextExams[String(eid)] = ex;
             }
           });

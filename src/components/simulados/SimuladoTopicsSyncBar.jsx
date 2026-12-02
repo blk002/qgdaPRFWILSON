@@ -11,6 +11,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
+import { isFullSimuladoRecord } from '../../lib/simuladoTopicsAnalytics';
 import {
   getInstalledExtensionInfo,
   isExtensionVersionAtLeast,
@@ -52,15 +53,21 @@ export default function SimuladoTopicsSyncBar({ compact = false, onSyncComplete 
   const hasMinExt = extInfo.installed && isExtensionVersionAtLeast(extInfo.version, [3, 9, 0]);
 
   const stats = useMemo(() => {
-    const exams = Object.values(simuladoTopicsIntel?.exams || {});
+    const exams = Object.values(simuladoTopicsIntel?.exams || {}).filter(isFullSimuladoRecord);
     const resolved = exams.filter((e) => e && e.resolved).length;
     const unresolved = exams.filter((e) => e && !e.resolved).length;
     const teams = Array.isArray(simuladoTopicsIntel?.teams) ? simuladoTopicsIntel.teams : [];
+    const teamsSummaryText =
+      teams.length > 4
+        ? `${teams.slice(0, 3).map((t) => t.teamName).join(' · ')} +${teams.length - 3} turmas`
+        : teams.map((t) => t.teamName).join(' · ');
     return {
       total: exams.length,
       resolved,
       unresolved,
       teams,
+      teamsSummaryText,
+      teamsFullText: teams.map((t) => t.teamName).join(' · '),
       syncedAtLabel: formatSyncTimestamp(simuladoTopicsIntel?.syncedAt),
     };
   }, [simuladoTopicsIntel]);
@@ -220,10 +227,13 @@ export default function SimuladoTopicsSyncBar({ compact = false, onSyncComplete 
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p
+              className="text-xs text-slate-500 dark:text-slate-400 mt-0.5"
+              title={stats.total > 0 ? stats.teamsFullText : undefined}
+            >
               {stats.total > 0
-                ? `${stats.teams.map((t) => t.teamName).join(' · ')}${stats.syncedAtLabel ? ` · Atualizado em ${stats.syncedAtLabel}` : ''}`
-                : 'Puxa automaticamente os assuntos dos simulados já feitos (com certeza/dúvida/chute) e dos simulados liberados ainda não feitos (sem spoiler).'}
+                ? `${stats.teamsSummaryText}${stats.syncedAtLabel ? ` · Atualizado em ${stats.syncedAtLabel}` : ''}`
+                : 'Puxa automaticamente os assuntos dos simulados completos (120q) já feitos e dos liberados ainda não feitos (mini-simulados ignorados).'}
             </p>
           </div>
         </div>

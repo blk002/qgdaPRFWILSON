@@ -30,6 +30,25 @@ const BLOCK_COLOR = {
   'Bloco III': '#059669',
 };
 
+function IncidenceTooltip({ active, payload }) {
+  if (!active || !Array.isArray(payload) || payload.length === 0) return null;
+  const d = payload[0]?.payload;
+  if (!d) return null;
+  return (
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg px-3 py-2 text-xs max-w-[280px]">
+      <div className="font-bold text-slate-900 dark:text-slate-100 leading-snug">
+        {d.fullName}
+      </div>
+      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+        {d.subjectName}
+      </div>
+      <div className="font-mono font-bold text-sky-600 dark:text-sky-400 mt-1 tabular-nums">
+        {d.questions} questões ({d.examsCount} sim. · {d.incidencePct}%)
+      </div>
+    </div>
+  );
+}
+
 export default function SimuladoTopicsIncidenceRadar() {
   const simuladoTopicsIntel = useStore((s) => s.simuladoTopicsIntel);
   const caveiraQuestions = useStore((s) => s.caveiraQuestions);
@@ -39,18 +58,19 @@ export default function SimuladoTopicsIncidenceRadar() {
 
   const [resolvedFilter, setResolvedFilter] = useState('all'); // 'all' | 'unresolved' | 'resolved'
   const [selectedTeamIds, setSelectedTeamIds] = useState([]);
-  const [examType, setExamType] = useState('all');
   const [blockFilter, setBlockFilter] = useState('all');
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [expandedKey, setExpandedKey] = useState(null);
+  const [openAppearancesKey, setOpenAppearancesKey] = useState(null);
+  const [appearancesFilter, setAppearancesFilter] = useState('all');
   const [visibleLimit, setVisibleLimit] = useState(35);
 
   const { topics, summary } = useMemo(
     () =>
       aggregateSimuladoTopics(simuladoTopicsIntel, {
         teamIds: selectedTeamIds,
-        examType,
+        examType: 'full',
         resolvedFilter,
         blockFilter,
         subjectFilter,
@@ -61,7 +81,6 @@ export default function SimuladoTopicsIncidenceRadar() {
     [
       simuladoTopicsIntel,
       selectedTeamIds,
-      examType,
       resolvedFilter,
       blockFilter,
       subjectFilter,
@@ -104,7 +123,7 @@ export default function SimuladoTopicsIncidenceRadar() {
             Radar de Incidência vazio
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg">
-            Sincronize acima para descobrir exatamente quais assuntos, capítulos do CTB e Resoluções do CONTRAN mais aparecem nos simulados da PRF.
+            Sincronize acima para descobrir exatamente quais assuntos, capítulos do CTB e Resoluções do CONTRAN mais aparecem nos simulados completos da PRF (mini-simulados ignorados).
           </p>
         </section>
       ) : (
@@ -114,7 +133,7 @@ export default function SimuladoTopicsIncidenceRadar() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1 flex-wrap">
                 {[
-                  { id: 'all', label: `Todos os Simulados (${summary.totalExams})` },
+                  { id: 'all', label: `Simulados Completos (${summary.totalExams})` },
                   { id: 'unresolved', label: 'Somente Não Feitos' },
                   { id: 'resolved', label: 'Somente Feitos' },
                 ].map((f) => (
@@ -125,7 +144,7 @@ export default function SimuladoTopicsIncidenceRadar() {
                     className={`h-7 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       resolvedFilter === f.id
                         ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {f.label}
@@ -133,38 +152,26 @@ export default function SimuladoTopicsIncidenceRadar() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70">
-                  {[
-                    { id: 'all', label: 'Todos' },
-                    { id: 'Bloco I', label: 'B1' },
-                    { id: 'Bloco II', label: 'B2' },
-                    { id: 'Bloco III', label: 'B3' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setBlockFilter(tab.id)}
-                      className={`h-6 px-2.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                        blockFilter === tab.id
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                <select
-                  value={examType}
-                  onChange={(e) => setExamType(e.target.value)}
-                  className="h-7 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200"
-                >
-                  <option value="all">Completos + Minis</option>
-                  <option value="full">Somente Completos (120q)</option>
-                  <option value="mini">Somente Minis (30q)</option>
-                </select>
+              <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70">
+                {[
+                  { id: 'all', label: 'Todos' },
+                  { id: 'Bloco I', label: 'B1' },
+                  { id: 'Bloco II', label: 'B2' },
+                  { id: 'Bloco III', label: 'B3' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setBlockFilter(tab.id)}
+                    className={`h-6 px-2.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      blockFilter === tab.id
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -180,7 +187,7 @@ export default function SimuladoTopicsIncidenceRadar() {
                   className={`h-6 px-2.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
                     selectedTeamIds.length === 0
                       ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-500'
-                      : 'bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      : 'bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   Todas
@@ -195,7 +202,7 @@ export default function SimuladoTopicsIncidenceRadar() {
                       className={`h-6 px-2.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
                         active
                           ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-500'
-                          : 'bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          : 'bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       {tm.teamName}
@@ -215,15 +222,15 @@ export default function SimuladoTopicsIncidenceRadar() {
                     setSearch(e.target.value);
                     setVisibleLimit(35);
                   }}
-                  placeholder="Filtrar assunto ou resolução..."
-                  className="w-full h-8 pl-8 pr-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-sky-500"
+                  placeholder="Filtrar assunto, resolução ou subassunto..."
+                  className="w-full h-8 pl-8 pr-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-sky-500"
                 />
               </div>
 
               <select
                 value={subjectFilter}
                 onChange={(e) => setSubjectFilter(e.target.value)}
-                className="h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-sky-500"
+                className="h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-sky-500"
               >
                 <option value="all">Todas as disciplinas ({summary.availableSubjects.length})</option>
                 {summary.availableSubjects.map((s) => (
@@ -244,10 +251,10 @@ export default function SimuladoTopicsIncidenceRadar() {
                     Top 12 Assuntos com Maior Incidência ({summary.totalQuestionsIndexed} questões mapeadas)
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Total de questões em que cada assunto aparece no recorte selecionado
+                    Apenas simulados completos (mini-simulados ignorados)
                   </p>
                 </div>
-                <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-300">
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#2563eb]" /> B1</span>
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#d97706]" /> B2</span>
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#059669]" /> B3</span>
@@ -257,15 +264,24 @@ export default function SimuladoTopicsIncidenceRadar() {
               <div className="w-full h-[320px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topChartData} layout="vertical" margin={{ top: 4, right: 20, left: 10, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" opacity={0.18} horizontal={false} />
-                    <XAxis type="number" tick={{ fontSize: 11 }} />
-                    <YAxis type="category" dataKey="name" width={190} tick={{ fontSize: 11 }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.16)" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      tickLine={false}
+                      axisLine={{ stroke: 'rgba(148, 163, 184, 0.25)' }}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      width={195}
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      tickLine={false}
+                      axisLine={{ stroke: 'rgba(148, 163, 184, 0.25)' }}
+                    />
                     <Tooltip
-                      formatter={(val, _name, props) => [
-                        `${val} questões (${props.payload.examsCount} sim. · ${props.payload.incidencePct}%)`,
-                        props.payload.subjectName,
-                      ]}
-                      labelFormatter={(_label, payload) => payload?.[0]?.payload?.fullName || ''}
+                      content={<IncidenceTooltip />}
+                      cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
                     />
                     <Bar dataKey="questions" radius={[0, 4, 4, 0]}>
                       {topChartData.map((entry, idx) => (
@@ -285,7 +301,7 @@ export default function SimuladoTopicsIncidenceRadar() {
                 Mapa Completo de Assuntos ({topics.length})
               </span>
               <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                {summary.totalExams} simulado(s) no filtro
+                {summary.totalExams} simulado(s) completo(s)
               </span>
             </div>
 
@@ -296,19 +312,26 @@ export default function SimuladoTopicsIncidenceRadar() {
                   <div key={t.key} className="flex flex-col">
                     <button
                       type="button"
-                      onClick={() => setExpandedKey(isExpanded ? null : t.key)}
+                      onClick={() => {
+                        setExpandedKey(isExpanded ? null : t.key);
+                        setOpenAppearancesKey(null);
+                        setAppearancesFilter('all');
+                      }}
                       className="w-full text-left px-4 py-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/35 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <div className="flex items-start gap-2.5 min-w-0 flex-1">
                         <span className="font-mono text-[11px] font-bold text-slate-400 w-7 shrink-0 pt-0.5">
                           #{t.incidenceRank}
                         </span>
-                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0 mt-0.5">
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0 mt-0.5">
                           {getBlockShortCode(t.bloco)}
                         </span>
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{t.name}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">{t.subjectName}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {t.subjectName}
+                            {t.subtopics.length > 0 && ` · ${t.subtopics.length} subassunto(s)`}
+                          </div>
                         </div>
                       </div>
 
@@ -393,20 +416,118 @@ export default function SimuladoTopicsIncidenceRadar() {
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap gap-1.5">
-                          {t.examAppearances.map((app) => (
-                            <span
-                              key={`${app.examId}-${app.teamId}`}
-                              className={`text-[11px] px-2 py-1 rounded-lg border font-mono tabular-nums ${
-                                app.resolved
-                                  ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                                  : 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                              }`}
-                            >
-                              {app.title} · {app.total}q
-                              {app.resolved ? ` (${app.pct}%)` : ' (não feito)'}
+                        {/* Subassuntos exatos cobrados (do mais ao menos cobrado) */}
+                        {t.subtopics.length > 0 && (
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                            <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Subassuntos exatos cobrados ({t.subtopics.length} · do mais ao menos cobrado)
+                            </div>
+                            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                              {t.subtopics.map((st) => (
+                                <div
+                                  key={st.key}
+                                  className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-semibold text-slate-800 dark:text-slate-100">
+                                      {st.name}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" title={st.path}>
+                                      {st.path}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums shrink-0 text-slate-700 dark:text-slate-200">
+                                    <span className="font-semibold">{st.total}q</span>
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{st.hits}✓</span>
+                                    <span className="text-red-600 dark:text-red-400 font-semibold">{st.errors}✗</span>
+                                    <span
+                                      className={`font-bold w-9 text-right ${
+                                        st.pct >= 75
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : st.pct >= 50
+                                            ? 'text-amber-600 dark:text-amber-400'
+                                            : 'text-red-600 dark:text-red-400'
+                                      }`}
+                                    >
+                                      {st.pct}%
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Simulados em que apareceu (recolhido por padrão) */}
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setOpenAppearancesKey(openAppearancesKey === t.key ? null : t.key)}
+                            className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                          >
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">
+                              Simulados em que apareceu ({t.examAppearances.length})
+                              <span className="ml-2 font-mono text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                {t.resolvedExamsCount} feitos · {t.unresolvedExamsCount} não feitos
+                              </span>
                             </span>
-                          ))}
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 shrink-0">
+                              {openAppearancesKey === t.key ? 'Ocultar' : 'Mostrar'}
+                              {openAppearancesKey === t.key ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </span>
+                          </button>
+
+                          {openAppearancesKey === t.key && (
+                            <div className="px-3 pb-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
+                              <div className="flex items-center gap-1">
+                                {[
+                                  { id: 'all', label: 'Todos' },
+                                  { id: 'resolved', label: `Feitos (${t.resolvedExamsCount})` },
+                                  { id: 'unresolved', label: `Não feitos (${t.unresolvedExamsCount})` },
+                                ].map((f) => (
+                                  <button
+                                    key={f.id}
+                                    type="button"
+                                    onClick={() => setAppearancesFilter(f.id)}
+                                    className={`h-6 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                                      appearancesFilter === f.id
+                                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {f.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="max-h-52 overflow-y-auto custom-scrollbar flex flex-wrap gap-1.5 pr-1">
+                                {t.examAppearances
+                                  .filter((app) =>
+                                    appearancesFilter === 'resolved'
+                                      ? app.resolved
+                                      : appearancesFilter === 'unresolved'
+                                        ? !app.resolved
+                                        : true
+                                  )
+                                  .map((app) => (
+                                    <span
+                                      key={`${app.examId}-${app.teamId}`}
+                                      className={`text-[11px] px-2 py-1 rounded-lg border font-mono tabular-nums ${
+                                        app.resolved
+                                          ? 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                          : 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {app.title} · {app.total}q
+                                      {app.resolved ? ` (${app.pct}%)` : ' (não feito)'}
+                                    </span>
+                                  ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}

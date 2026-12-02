@@ -27,6 +27,7 @@ import {
 import {
   extractResolvedExamPayload,
   extractUnresolvedExamRecord,
+  isFullSimuladoExam,
 } from '../content/simuladoTopicsParser.js';
 
 try {
@@ -1701,9 +1702,17 @@ async function handleSyncCaveiraSimuladoTopics(payload = {}, senderTabId = null)
     try {
       const td = await caveiraGetWithAuthRetry(`${CAVEIRA_API_BASE}/teams/${tid}`, authRef);
       const tName = String(td?.name || teamNameById.get(tid) || `Turma ${tid}`).trim();
-      const resolvedArr = Array.isArray(td?.practice_exams_resolved) ? td.practice_exams_resolved : [];
-      const examsArr = Array.isArray(td?.practice_exams) ? td.practice_exams : [];
-      // Se não foi seleção explícita e a turma é antiga (> top 3), só incluir se houver simulados resolvidos nela
+      const rawResolvedArr = Array.isArray(td?.practice_exams_resolved) ? td.practice_exams_resolved : [];
+      const rawExamsArr = Array.isArray(td?.practice_exams) ? td.practice_exams : [];
+      const examMetaMapForTeam = new Map(rawExamsArr.filter((e) => e && e.id).map((e) => [Number(e.id), e]));
+      const examsArr = rawExamsArr.filter((e) => isFullSimuladoExam(e));
+      const resolvedArr = rawResolvedArr.filter((r) => {
+        const eid = Number(r?.practice_exam_id || r?.practice_exam?.id);
+        const meta = examMetaMapForTeam.get(eid) || r?.practice_exam || r;
+        const qCount = meta?.number_questions ?? meta?.total_questions ?? r?.data?.number_questions;
+        return isFullSimuladoExam(meta, qCount);
+      });
+      // Se não foi seleção explícita e a turma é antiga (> top 3), só incluir se houver simulados completos resolvidos nela
       const isExtraOlderTeam = explicitTeamIds.length === 0 && i >= 3;
       if (!isExtraOlderTeam || resolvedArr.length > 0) {
         teamDetailsList.push({ teamId: tid, teamName: tName, resolvedArr, examsArr });
@@ -1744,9 +1753,12 @@ async function handleSyncCaveiraSimuladoTopics(payload = {}, senderTabId = null)
       resolvedCount: resolvedByExamId.size,
     });
 
-    // Primeiro enfileira todos os resolvidos desta turma
+    // Primeiro enfileira todos os simulados completos resolvidos desta turma
     resolvedByExamId.forEach((resolvedEntry, examId) => {
       if (seenExamIds.has(examId)) return;
+      const examMeta = examMetaById.get(examId) || resolvedEntry.practice_exam || null;
+      const qCount = examMeta?.number_questions ?? examMeta?.total_questions ?? resolvedEntry?.data?.number_questions;
+      if (!isFullSimuladoExam(examMeta || resolvedEntry, qCount)) return;
       seenExamIds.add(examId);
       if (!forceRefresh && cachedResolvedSet.has(examId)) {
         skippedCached += 1;
@@ -1757,16 +1769,17 @@ async function handleSyncCaveiraSimuladoTopics(payload = {}, senderTabId = null)
         teamId,
         teamName,
         examId,
-        examMeta: examMetaById.get(examId) || resolvedEntry.practice_exam || null,
+        examMeta,
         resolvedEntry,
       });
     });
 
-    // Depois enfileira simulados liberados ainda não resolvidos
+    // Depois enfileira simulados completos liberados ainda não resolvidos
     if (includeUnresolved) {
       examsArr.forEach((e) => {
         const examId = Number(e?.id);
         if (!examId || resolvedByExamId.has(examId) || seenExamIds.has(examId)) return;
+        if (!isFullSimuladoExam(e)) return;
         const isReleased = Boolean(
           e.download_released ||
           e.answer_key_released ||

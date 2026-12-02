@@ -52,16 +52,17 @@ export default function SimuladoTopTopicsPerformance() {
   const [blockFilter, setBlockFilter] = useState('all');
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [examType, setExamType] = useState('all');
   const [sortBy, setSortBy] = useState('incidence'); // 'incidence' | 'net_lost' | 'worst_pct' | 'blind_spot'
   const [search, setSearch] = useState('');
   const [expandedKey, setExpandedKey] = useState(null);
+  const [openAppearancesKey, setOpenAppearancesKey] = useState(null);
+  const [appearancesFilter, setAppearancesFilter] = useState('all');
   const [visibleLimit, setVisibleLimit] = useState(30);
 
   const { topics, summary } = useMemo(
     () =>
       aggregateSimuladoTopics(simuladoTopicsIntel, {
-        examType,
+        examType: 'full',
         resolvedFilter: 'all',
         blockFilter,
         subjectFilter,
@@ -69,7 +70,7 @@ export default function SimuladoTopTopicsPerformance() {
         caveiraQuestions,
         subjects,
       }),
-    [simuladoTopicsIntel, examType, blockFilter, subjectFilter, search, caveiraQuestions, subjects]
+    [simuladoTopicsIntel, blockFilter, subjectFilter, search, caveiraQuestions, subjects]
   );
 
   const filteredAndSorted = useMemo(() => {
@@ -268,7 +269,7 @@ export default function SimuladoTopTopicsPerformance() {
                     Desempenho nos Assuntos Mais Cobrados ({filteredAndSorted.length})
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Ranking baseado em todos os {summary.totalExams} simulado(s) indexados · clique em um assunto para ver subassuntos e ações
+                    Ranking baseado em {summary.totalExams} simulado(s) completo(s) (mini-simulados ignorados) · clique em um assunto para ver subassuntos e ações
                   </p>
                 </div>
 
@@ -336,29 +337,16 @@ export default function SimuladoTopTopicsPerformance() {
                   <option value="dominado">Dominados (≥ 80%)</option>
                 </select>
 
-                <div className="flex items-center gap-1.5">
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value)}
-                    className="flex-1 h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-sky-500"
+                    className="w-full h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-sky-500"
                   >
                     <option value="incidence">Mais Cobrados</option>
                     <option value="net_lost">Maior Perda Líquida</option>
                     <option value="worst_pct">Pior Aproveitamento</option>
                     <option value="blind_spot">Mais Pontos Cegos</option>
                   </select>
-
-                  <select
-                    value={examType}
-                    onChange={(e) => setExamType(e.target.value)}
-                    title="Tipo de simulado"
-                    className="h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-sky-500"
-                  >
-                    <option value="all">120q+30q</option>
-                    <option value="full">120q</option>
-                    <option value="mini">Minis</option>
-                  </select>
-                </div>
               </div>
             </div>
 
@@ -376,7 +364,11 @@ export default function SimuladoTopTopicsPerformance() {
                     <div key={t.key} className="flex flex-col">
                       <button
                         type="button"
-                        onClick={() => setExpandedKey(isExpanded ? null : t.key)}
+                        onClick={() => {
+                          setExpandedKey(isExpanded ? null : t.key);
+                          setOpenAppearancesKey(null);
+                          setAppearancesFilter('all');
+                        }}
                         className="w-full text-left px-4 py-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/35 transition-colors cursor-pointer flex flex-col lg:flex-row lg:items-center gap-3"
                       >
                         {/* Identificação */}
@@ -540,7 +532,7 @@ export default function SimuladoTopTopicsPerformance() {
                           {t.subtopics.length > 0 && (
                             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
                               <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                Subassuntos exatos cobrados ({t.subtopics.length})
+                                Subassuntos exatos cobrados ({t.subtopics.length} · do mais ao menos cobrado)
                               </div>
                               <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                                 {t.subtopics.map((st) => (
@@ -583,21 +575,76 @@ export default function SimuladoTopTopicsPerformance() {
                             </div>
                           )}
 
-                          {/* Simulados em que apareceu */}
-                          <div className="flex flex-wrap gap-1.5">
-                            {t.examAppearances.map((app) => (
-                              <span
-                                key={`${app.examId}-${app.teamId}`}
-                                className={`text-[11px] px-2 py-1 rounded-lg border font-mono tabular-nums ${
-                                  app.resolved
-                                    ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                                    : 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                                }`}
-                              >
-                                {app.title} · {app.total}q
-                                {app.resolved ? ` (${app.hits}✓ ${app.errors}✗ · ${app.pct}%)` : ' (não feito)'}
+                          {/* Simulados em que apareceu (recolhido por padrão) */}
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => setOpenAppearancesKey(openAppearancesKey === t.key ? null : t.key)}
+                              className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                            >
+                              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                                Simulados em que apareceu ({t.examAppearances.length})
+                                <span className="ml-2 font-mono text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                  {t.resolvedExamsCount} feitos · {t.unresolvedExamsCount} não feitos
+                                </span>
                               </span>
-                            ))}
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 shrink-0">
+                                {openAppearancesKey === t.key ? 'Ocultar' : 'Mostrar'}
+                                {openAppearancesKey === t.key ? (
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                )}
+                              </span>
+                            </button>
+
+                            {openAppearancesKey === t.key && (
+                              <div className="px-3 pb-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
+                                <div className="flex items-center gap-1">
+                                  {[
+                                    { id: 'all', label: 'Todos' },
+                                    { id: 'resolved', label: `Feitos (${t.resolvedExamsCount})` },
+                                    { id: 'unresolved', label: `Não feitos (${t.unresolvedExamsCount})` },
+                                  ].map((f) => (
+                                    <button
+                                      key={f.id}
+                                      type="button"
+                                      onClick={() => setAppearancesFilter(f.id)}
+                                      className={`h-6 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                                        appearancesFilter === f.id
+                                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                      }`}
+                                    >
+                                      {f.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <div className="max-h-52 overflow-y-auto custom-scrollbar flex flex-wrap gap-1.5 pr-1">
+                                  {t.examAppearances
+                                    .filter((app) =>
+                                      appearancesFilter === 'resolved'
+                                        ? app.resolved
+                                        : appearancesFilter === 'unresolved'
+                                          ? !app.resolved
+                                          : true
+                                    )
+                                    .map((app) => (
+                                      <span
+                                        key={`${app.examId}-${app.teamId}`}
+                                        className={`text-[11px] px-2 py-1 rounded-lg border font-mono tabular-nums ${
+                                          app.resolved
+                                            ? 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                            : 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                                        }`}
+                                      >
+                                        {app.title} · {app.total}q
+                                        {app.resolved ? ` (${app.hits}✓ ${app.errors}✗ · ${app.pct}%)` : ' (não feito)'}
+                                      </span>
+                                    ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
                       )}

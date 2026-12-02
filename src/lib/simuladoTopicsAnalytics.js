@@ -84,6 +84,15 @@ function mergeAssurance(target, src) {
   target.b += Number(src.b) || 0;
 }
 
+export function isFullSimuladoRecord(ex) {
+  if (!ex || typeof ex !== 'object') return false;
+  if (ex.examType === 'mini') return false;
+  if (/\bmini\b/i.test(String(ex.title || ''))) return false;
+  const qCount = Number(ex.numberQuestions);
+  if (Number.isFinite(qCount) && qCount > 0 && qCount <= 60) return false;
+  return true;
+}
+
 export function getExamListFromIntel(
   intel,
   { teamIds = [], examType = 'all', resolvedFilter = 'all' } = {}
@@ -96,10 +105,9 @@ export function getExamListFromIntel(
 
   return Object.values(examsObj)
     .filter((ex) => {
-      if (!ex || typeof ex !== 'object') return false;
+      if (!isFullSimuladoRecord(ex)) return false;
       if (teamSet && !teamSet.has(Number(ex.teamId))) return false;
-      if (examType === 'full' && ex.examType === 'mini') return false;
-      if (examType === 'mini' && ex.examType !== 'mini') return false;
+      if (examType === 'mini') return false;
       if (resolvedFilter === 'resolved' && !ex.resolved) return false;
       if (resolvedFilter === 'unresolved' && ex.resolved) return false;
       return true;
@@ -440,7 +448,7 @@ export function aggregateSimuladoTopics(
         blindSpotErrors: st.assurance.rE,
         fragileHits: st.assurance.kH + st.assurance.dH,
       }))
-      .sort((x, y) => x.liquida - y.liquida || y.errors - x.errors || y.total - x.total);
+      .sort((x, y) => y.total - x.total || y.errors - x.errors || x.liquida - y.liquida || x.name.localeCompare(y.name));
 
     const subtopicNames = subtopics.map((s) => s.name);
     const qgBankStats = findQgBankStats(acc.subjectName, acc.name, subtopicNames, qgIndexes);

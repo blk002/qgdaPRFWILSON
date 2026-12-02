@@ -1271,11 +1271,18 @@ export default function Simulados() {
                       {selectedExamTopicsBundle.topics.map((tp, idx) => {
                         const tKey = `${tp.subjectId}-${tp.topicId || tp.name}-${idx}`;
                         const isOpen = expandedSimTopicKey === tKey;
-                        const childSubs = selectedExamTopicsBundle.subtopics.filter(
-                          (st) =>
-                            (Number(tp.topicId) > 0 && Number(st.parentTopicId) === Number(tp.topicId)) ||
-                            String(st.parentTopicName || '').toLowerCase() === String(tp.name || '').toLowerCase()
-                        );
+                        const childSubs = selectedExamTopicsBundle.subtopics
+                          .filter(
+                            (st) =>
+                              (Number(tp.topicId) > 0 && Number(st.parentTopicId) === Number(tp.topicId)) ||
+                              String(st.parentTopicName || '').toLowerCase() === String(tp.name || '').toLowerCase()
+                          )
+                          .sort(
+                            (a, b) =>
+                              Number(b.total || 0) - Number(a.total || 0) ||
+                              Number(b.errors || 0) - Number(a.errors || 0) ||
+                              String(a.name || '').localeCompare(String(b.name || ''))
+                          );
                         const pctNum = Number(tp.pct) || 0;
 
                         return (

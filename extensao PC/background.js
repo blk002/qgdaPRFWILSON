@@ -29834,6 +29834,18 @@ ${suffix}`;
     if (Number(numberQuestions) > 0 && Number(numberQuestions) <= 45) return "mini";
     return "full";
   }
+  function isFullSimuladoExam(examMeta, numberQuestions = null) {
+    if (!examMeta || typeof examMeta !== "object") return false;
+    const typeRaw = String(examMeta.type || "").trim().toLowerCase();
+    if (typeRaw === "mini") return false;
+    const title = String(examMeta.title || examMeta.name || "").trim();
+    if (/\bmini\b/i.test(title)) return false;
+    const qCount = Number(
+      numberQuestions ?? examMeta.number_questions ?? examMeta.total_questions ?? examMeta.data?.number_questions
+    );
+    if (Number.isFinite(qCount) && qCount > 0 && qCount <= 60) return false;
+    return true;
+  }
   function extractResolvedExamPayload({
     teamId,
     teamName = "",
@@ -31710,8 +31722,16 @@ ${suffix}`;
       try {
         const td = await caveiraGetWithAuthRetry(`${CAVEIRA_API_BASE}/teams/${tid}`, authRef);
         const tName = String(td?.name || teamNameById.get(tid) || `Turma ${tid}`).trim();
-        const resolvedArr = Array.isArray(td?.practice_exams_resolved) ? td.practice_exams_resolved : [];
-        const examsArr = Array.isArray(td?.practice_exams) ? td.practice_exams : [];
+        const rawResolvedArr = Array.isArray(td?.practice_exams_resolved) ? td.practice_exams_resolved : [];
+        const rawExamsArr = Array.isArray(td?.practice_exams) ? td.practice_exams : [];
+        const examMetaMapForTeam = new Map(rawExamsArr.filter((e) => e && e.id).map((e) => [Number(e.id), e]));
+        const examsArr = rawExamsArr.filter((e) => isFullSimuladoExam(e));
+        const resolvedArr = rawResolvedArr.filter((r) => {
+          const eid = Number(r?.practice_exam_id || r?.practice_exam?.id);
+          const meta = examMetaMapForTeam.get(eid) || r?.practice_exam || r;
+          const qCount = meta?.number_questions ?? meta?.total_questions ?? r?.data?.number_questions;
+          return isFullSimuladoExam(meta, qCount);
+        });
         const isExtraOlderTeam = explicitTeamIds.length === 0 && i >= 3;
         if (!isExtraOlderTeam || resolvedArr.length > 0) {
           teamDetailsList.push({ teamId: tid, teamName: tName, resolvedArr, examsArr });
@@ -31749,6 +31769,9 @@ ${suffix}`;
       });
       resolvedByExamId.forEach((resolvedEntry, examId) => {
         if (seenExamIds.has(examId)) return;
+        const examMeta = examMetaById.get(examId) || resolvedEntry.practice_exam || null;
+        const qCount = examMeta?.number_questions ?? examMeta?.total_questions ?? resolvedEntry?.data?.number_questions;
+        if (!isFullSimuladoExam(examMeta || resolvedEntry, qCount)) return;
         seenExamIds.add(examId);
         if (!forceRefresh && cachedResolvedSet.has(examId)) {
           skippedCached += 1;
@@ -31759,7 +31782,7 @@ ${suffix}`;
           teamId,
           teamName,
           examId,
-          examMeta: examMetaById.get(examId) || resolvedEntry.practice_exam || null,
+          examMeta,
           resolvedEntry
         });
       });
@@ -31767,6 +31790,7 @@ ${suffix}`;
         examsArr.forEach((e) => {
           const examId = Number(e?.id);
           if (!examId || resolvedByExamId.has(examId) || seenExamIds.has(examId)) return;
+          if (!isFullSimuladoExam(e)) return;
           const isReleased = Boolean(
             e.download_released || e.answer_key_released || e.performance_released || e.revision_released
           );

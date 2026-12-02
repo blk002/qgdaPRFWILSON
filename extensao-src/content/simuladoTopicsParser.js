@@ -185,6 +185,19 @@ function resolveExamType(examMeta, numberQuestions) {
   return 'full';
 }
 
+export function isFullSimuladoExam(examMeta, numberQuestions = null) {
+  if (!examMeta || typeof examMeta !== 'object') return false;
+  const typeRaw = String(examMeta.type || '').trim().toLowerCase();
+  if (typeRaw === 'mini') return false;
+  const title = String(examMeta.title || examMeta.name || '').trim();
+  if (/\bmini\b/i.test(title)) return false;
+  const qCount = Number(
+    numberQuestions ?? examMeta.number_questions ?? examMeta.total_questions ?? examMeta.data?.number_questions
+  );
+  if (Number.isFinite(qCount) && qCount > 0 && qCount <= 60) return false;
+  return true;
+}
+
 export function extractResolvedExamPayload({
   teamId,
   teamName = '',

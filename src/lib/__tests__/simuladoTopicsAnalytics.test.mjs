@@ -6,6 +6,7 @@ import {
   extractTopicsFromQuestionSubjects,
   extractResolvedExamPayload,
   extractUnresolvedExamRecord,
+  isFullSimuladoExam,
 } from '../../../extensao-src/content/simuladoTopicsParser.js';
 import { aggregateSimuladoTopics } from '../simuladoTopicsAnalytics.js';
 
@@ -239,4 +240,74 @@ test('aggregateSimuladoTopics consolida simulados feitos + não feitos e cruza c
   assert.equal(anexo.tacticalStatus, 'nao_testado');
   assert.equal(anexo.qgBankStats.total, 2);
   assert.equal(anexo.qgBankStats.pct, 50);
+});
+
+test('isFullSimuladoExam rejeita mini-simulados e aceita simulados completos (120q)', () => {
+  assert.equal(isFullSimuladoExam({ id: 1, type: 'mini', title: '1º Mini - PRF 2026', number_questions: 30 }), false);
+  assert.equal(isFullSimuladoExam({ id: 2, type: 'full', title: '6º Mini (Física) - PRF 2025', number_questions: 30 }), false);
+  assert.equal(isFullSimuladoExam({ id: 3, type: '', title: 'Simulado Curto', number_questions: 15 }), false);
+  assert.equal(isFullSimuladoExam({ id: 4, type: 'full', title: '1º Simulado Completo - PRF 2026', number_questions: 120 }), true);
+});
+
+test('aggregateSimuladoTopics ignora mini-simulados e ordena subassuntos do mais ao menos cobrado', () => {
+  const miniExam = extractUnresolvedExamRecord({
+    teamId: 247,
+    teamName: 'PRF 2025',
+    examMeta: { id: 9991, title: '6º Mini (Física) - PRF 2025', number_questions: 30, type: 'mini' },
+    examDetailJson: {
+      question_subjects: [
+        {
+          variation_id: 0,
+          question_subjects: [
+            { id: 15926, name: 'Física', topics: [{ id: 15927, name: 'Mecânica', quantity: 30 }] },
+          ],
+        },
+      ],
+    },
+  });
+
+  const fullExam = extractResolvedExamPayload({
+    teamId: 247,
+    teamName: 'PRF 2025',
+    examMeta: { id: 1858, title: '1º Simulado Completo - PRF 2025', number_questions: 120, type: 'full' },
+    resolvedEntry: {
+      practice_exam_id: 1858,
+      score: '5.000',
+      resolved_at: '2025-02-12 14:05:49',
+      data: {
+        number_questions: 15,
+        subjects: [{ id: 15926, name: 'Física', right: 9, wrong: 6, blank: 0, count: 15 }],
+        topics: [
+          { id: 15927, subject_id: 15926, name: 'Mecânica', right: 9, wrong: 6, blank: 0, count: 15, enjoyment: 60 },
+        ],
+        questions: [
+          ...Array.from({ length: 8 }, (_, i) => ({ id: i + 1, order: i + 1, status: i < 2 ? 'R' : 'W', subject_id: 15926, topic_id: 15927, assurance: 'right' })),
+          ...Array.from({ length: 4 }, (_, i) => ({ id: i + 20, order: i + 20, status: 'R', subject_id: 15926, topic_id: 15927, assurance: 'right' })),
+          ...Array.from({ length: 2 }, (_, i) => ({ id: i + 30, order: i + 30, status: i === 0 ? 'R' : 'W', subject_id: 15926, topic_id: 15927, assurance: 'right' })),
+          { id: 40, order: 40, status: 'W', subject_id: 15926, topic_id: 15927, assurance: 'right' },
+        ],
+      },
+    },
+    revisionJson: {
+      questions: [
+        ...Array.from({ length: 8 }, (_, i) => ({ id: i + 1, order: i + 1, last_status: i < 2 ? 'R' : 'W', user_assurance: 'right', subtopic: { id: 10, name: 'MRUV', path: 'Física -> Mecânica -> MRUV' } })),
+        ...Array.from({ length: 4 }, (_, i) => ({ id: i + 20, order: i + 20, last_status: 'R', user_assurance: 'right', subtopic: { id: 11, name: 'Colisões', path: 'Física -> Mecânica -> Colisões' } })),
+        ...Array.from({ length: 2 }, (_, i) => ({ id: i + 30, order: i + 30, last_status: i === 0 ? 'R' : 'W', user_assurance: 'right', subtopic: { id: 12, name: 'Força de Atrito', path: 'Física -> Mecânica -> Força de Atrito' } })),
+        { id: 40, order: 40, last_status: 'W', user_assurance: 'right', subtopic: { id: 13, name: 'Movimentos Circulares', path: 'Física -> Mecânica -> Movimentos Circulares' } },
+      ],
+    },
+  }).examRecord;
+
+  const agg = aggregateSimuladoTopics({
+    teams: [{ teamId: 247, teamName: 'PRF 2025' }],
+    exams: { '9991': miniExam, '1858': fullExam },
+  });
+
+  assert.equal(agg.summary.totalExams, 1); // Mini foi ignorado
+  const mecanica = agg.topics.find((t) => t.name === 'Mecânica');
+  assert.equal(mecanica.totalQuestionsAll, 15); // Não somou as 30q do mini
+  assert.deepEqual(
+    mecanica.subtopics.map((s) => `${s.name}:${s.total}`),
+    ['MRUV:8', 'Colisões:4', 'Força de Atrito:2', 'Movimentos Circulares:1']
+  );
 });
