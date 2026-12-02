@@ -5520,7 +5520,19 @@ export const useStore = create(
         const nextTeams = Array.from(nextTeamsMap.values());
         const prevComparable = prev ? { teams: prev.teams || [], exams: prev.exams || {} } : null;
         const nextComparable = { teams: nextTeams, exams: nextExams };
-        if (prevComparable && arePlainValuesEqual(prevComparable, nextComparable)) {
+        const isPlainEqual = (a, b) => {
+          if (Object.is(a, b)) return true;
+          if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+          if (Array.isArray(a) !== Array.isArray(b)) return false;
+          if (Array.isArray(a)) {
+            return a.length === b.length && a.every((item, idx) => isPlainEqual(item, b[idx]));
+          }
+          const keysA = Object.keys(a);
+          const keysB = Object.keys(b);
+          if (keysA.length !== keysB.length) return false;
+          return keysA.every((k) => Object.prototype.hasOwnProperty.call(b, k) && isPlainEqual(a[k], b[k]));
+        };
+        if (prevComparable && isPlainEqual(prevComparable, nextComparable)) {
           return;
         }
 
