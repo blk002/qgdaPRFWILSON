@@ -10,6 +10,7 @@ import { splitStatementIntoClauses, evaluateErrorHuntSelection } from '../lib/qu
 import FsrsErrorHuntMode from './fsrs/FsrsErrorHuntMode';
 import FsrsPrecedentCard from './fsrs/FsrsPrecedentCard';
 import FsrsAiSurgeryPanel from './fsrs/FsrsAiSurgeryPanel';
+import RichQuestionText from './RichQuestionText';
 import {
   BrainCircuit,
   CheckCircle2,
@@ -98,11 +99,15 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     return {
       id: qId,
       content: decodeHtmlEntities(storeMatch?.content || review.questionData?.content || parsedContent || rawTitleClean),
+      contentHtml: storeMatch?.contentHtml || review.questionData?.contentHtml || '',
       supportingContent: decodeHtmlEntities(
         storeMatch
           ? (storeMatch.supportingContent ?? '')
           : (review.questionData?.supportingContent || '')
       ),
+      supportingHtml: storeMatch
+        ? (storeMatch.supportingHtml || '')
+        : (review.questionData?.supportingHtml || ''),
       supportingImages: storeMatch && Array.isArray(storeMatch.supportingImages)
         ? storeMatch.supportingImages
         : (Array.isArray(review.questionData?.supportingImages) ? review.questionData.supportingImages : []),
@@ -122,6 +127,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
       errorReason: storeMatch?.errorReason || review.questionData?.errorReason || '',
       userNote: storeMatch?.userNote || review.questionData?.userNote || '',
       teacherComment: decodeHtmlEntities(storeMatch?.teacherComment || review.questionData?.teacherComment || ''),
+      teacherCommentHtml: storeMatch?.teacherCommentHtml || review.questionData?.teacherCommentHtml || '',
       commentSource: storeMatch?.commentSource || review.questionData?.commentSource || '',
       communityCorrectPct: storeMatch?.communityCorrectPct ?? review.questionData?.communityCorrectPct ?? null,
       communityErrorPct: storeMatch?.communityErrorPct ?? review.questionData?.communityErrorPct ?? null,
@@ -337,6 +343,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
         .slice(0, 8);
       updateCaveiraQuestion(qData.id, {
         supportingContent: supportTextDraft.trim(),
+        supportingHtml: null,
         supportingImages: parsedImgs,
       });
     }
@@ -353,7 +360,10 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
 
   const handleSaveTeacherComment = () => {
     if (qData.id) {
-      updateCaveiraQuestion(qData.id, { teacherComment: teacherCommentDraft.trim() });
+      updateCaveiraQuestion(qData.id, {
+        teacherComment: teacherCommentDraft.trim(),
+        teacherCommentHtml: null,
+      });
     }
     setIsEditingTeacherComment(false);
   };
@@ -676,7 +686,10 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
             <div className="rounded-xl px-3.5 py-3 border border-slate-200/80 dark:border-slate-800 bg-sky-500/[0.03] dark:bg-slate-900/50 space-y-3">
               {qData.supportingContent && (
                 <div className="text-[13.5px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                  {qData.supportingContent}
+                  <RichQuestionText
+                    html={qData.supportingHtml}
+                    fallbackText={qData.supportingContent}
+                  />
                 </div>
               )}
               {safeSupportImages.length > 0 && (
@@ -712,7 +725,10 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
             />
           ) : (
             <div className="text-[15px] sm:text-[15.5px] font-normal text-slate-900 dark:text-slate-100 leading-[1.75] whitespace-pre-line">
-              {qData.content || 'Sem texto de enunciado cadastrado.'}
+              <RichQuestionText
+                html={qData.contentHtml}
+                fallbackText={qData.content || 'Sem texto de enunciado cadastrado.'}
+              />
             </div>
           )}
 
@@ -853,7 +869,11 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                     {alt.letter}
                   </span>
                   <span className="leading-snug flex-1">
-                    {cleanAlternativeText(alt.text || alt.label || alt.letter, alt.letter)}
+                    <RichQuestionText
+                      html={alt.html}
+                      fallbackText={cleanAlternativeText(alt.text || alt.label || alt.letter, alt.letter)}
+                      inheritStrongColor
+                    />
                   </span>
                 </button>
               );
@@ -1096,7 +1116,10 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                         </div>
                         {qData.teacherComment ? (
                           <div className="text-[13.5px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                            {qData.teacherComment}
+                            <RichQuestionText
+                              html={qData.teacherCommentHtml}
+                              fallbackText={qData.teacherComment}
+                            />
                           </div>
                         ) : (
                           <p className="text-xs text-slate-400 dark:text-slate-500">

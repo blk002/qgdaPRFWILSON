@@ -31,6 +31,7 @@ import { decodeHtmlEntities, getSafeImageUrl } from '../../lib/htmlEntities';
 import { CAVEIRA_DIFFICULTY_LEVELS, classifyQuestionDifficulty } from '../../lib/caveiraDifficulty';
 import { matchTextTrapsAgainstFingerprint, splitTextByTrapMatches } from '../../lib/cebraspeTraps';
 import { detectOutdatedLawRisk } from '../../lib/outdatedLawRadar';
+import RichQuestionText from '../RichQuestionText';
 
 const NOTEBOOK_DIFF_BADGE = {
   emerald: 'text-emerald-600 dark:text-emerald-400',
@@ -643,7 +644,10 @@ export default function RaioXNotebook({
                       <div className="px-3.5 pb-3 pt-1 space-y-2.5 border-t border-slate-200/70 dark:border-slate-800/70">
                         {decodedSupport && (
                           <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
-                            {decodedSupport}
+                            <RichQuestionText
+                              html={q.supportingHtml}
+                              fallbackText={decodedSupport}
+                            />
                           </p>
                         )}
                         {safeSupportImgs.length > 0 && (
@@ -677,17 +681,21 @@ export default function RaioXNotebook({
                     compactMode ? 'text-xs sm:text-sm line-clamp-3' : 'text-sm sm:text-[15px]'
                   }`}
                 >
-                  {contentSegments.map((seg, segIdx) =>
-                    seg.trap ? (
-                      <mark
-                        key={segIdx}
-                        title={`Pegadinha "${seg.trap.label}": ${seg.trap.errorRate}% de erro (${seg.trap.errors}/${seg.trap.total})`}
-                        className="bg-amber-500/20 dark:bg-amber-400/20 text-amber-900 dark:text-amber-200 px-0.5 rounded-xs underline decoration-amber-500/70 decoration-wavy underline-offset-2"
-                      >
-                        {seg.text}
-                      </mark>
-                    ) : (
-                      <React.Fragment key={segIdx}>{seg.text}</React.Fragment>
+                  {trapHits.length === 0 && q.contentHtml ? (
+                    <RichQuestionText html={q.contentHtml} fallbackText={decodedContent} />
+                  ) : (
+                    contentSegments.map((seg, segIdx) =>
+                      seg.trap ? (
+                        <mark
+                          key={segIdx}
+                          title={`Pegadinha "${seg.trap.label}": ${seg.trap.errorRate}% de erro (${seg.trap.errors}/${seg.trap.total})`}
+                          className="bg-amber-500/20 dark:bg-amber-400/20 text-amber-900 dark:text-amber-200 px-0.5 rounded-xs underline decoration-amber-500/70 decoration-wavy underline-offset-2"
+                        >
+                          {seg.text}
+                        </mark>
+                      ) : (
+                        <React.Fragment key={segIdx}>{seg.text}</React.Fragment>
+                      )
                     )
                   )}
                 </p>
@@ -882,7 +890,10 @@ export default function RaioXNotebook({
                             </>
                           )}
                         </span>
-                        {decodedTeacherComment}
+                        <RichQuestionText
+                          html={q.teacherCommentHtml}
+                          fallbackText={decodedTeacherComment}
+                        />
                       </div>
                     </motion.div>
                   )}

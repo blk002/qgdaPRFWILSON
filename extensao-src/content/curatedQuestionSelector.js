@@ -2,52 +2,16 @@
 // Prioridade: foco CEBRASPE + acerto > 85% (aceitando Caveira Inéditas/Adaptadas para manter >85%)
 // Suporta 2, 4 ou 5 alternativas.
 
-const NAMED_HTML_ENTITIES = {
-  aacute: 'á', Aacute: 'Á', agrave: 'à', Agrave: 'À', acirc: 'â', Acirc: 'Â', atilde: 'ã', Atilde: 'Ã', auml: 'ä', Auml: 'Ä',
-  eacute: 'é', Eacute: 'É', egrave: 'è', Egrave: 'È', ecirc: 'ê', Ecirc: 'Ê', euml: 'ë', Euml: 'Ë',
-  iacute: 'í', Iacute: 'Í', igrave: 'ì', Igrave: 'Ì', icirc: 'î', Icirc: 'Î', iuml: 'ï', Iuml: 'Ï',
-  oacute: 'ó', Oacute: 'Ó', ograve: 'ò', Ograve: 'Ò', ocirc: 'ô', Ocirc: 'Ô', otilde: 'õ', Otilde: 'Õ', ouml: 'ö', Ouml: 'Ö',
-  uacute: 'ú', Uacute: 'Ú', ugrave: 'ù', Ugrave: 'Ù', ucirc: 'û', Ucirc: 'Û', uuml: 'ü', Uuml: 'Ü',
-  ccedil: 'ç', Ccedil: 'Ç', ntilde: 'ñ', Ntilde: 'Ñ',
-  nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'",
-  ordm: 'º', ordf: 'ª', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', laquo: '«', raquo: '»',
-  ndash: '–', mdash: '—', hellip: '…', bull: '•', middot: '·', sect: '§', para: '¶',
-  copy: '©', reg: '®', trade: '™', euro: '€', cent: '¢', pound: '£',
-  deg: '°', sup1: '¹', sup2: '²', sup3: '³', frac12: '½', frac14: '¼', frac34: '¾',
-  times: '×', divide: '÷', plusmn: '±', minus: '−', micro: 'µ',
-  rarr: '→', larr: '←', harr: '↔',
-};
+import {
+  decodeBasicHtmlEntities,
+  extractFormattedCaveiraHtml,
+  stripLeadingLetterFromFormattedHtml,
+} from './caveiraHtmlSanitizer.js';
+
+export { decodeBasicHtmlEntities };
 
 const SAFE_RASTER_DATA_IMAGE_RX = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
 const MAX_SAFE_DATA_IMAGE_LEN = 1500000;
-
-export function decodeBasicHtmlEntities(raw = '') {
-  if (!raw || typeof raw !== 'string') return '';
-  if (!raw.includes('&')) return raw;
-  let current = raw;
-  const entityRx = /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g;
-  for (let pass = 0; pass < 2; pass += 1) {
-    if (!current.includes('&')) break;
-    const next = current.replace(entityRx, (full) => {
-      const inner = full.slice(1, -1);
-      if (Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, inner)) {
-        return NAMED_HTML_ENTITIES[inner];
-      }
-      if (inner.startsWith('#x') || inner.startsWith('#X')) {
-        const cp = parseInt(inner.slice(2), 16);
-        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
-      }
-      if (inner.startsWith('#')) {
-        const cp = parseInt(inner.slice(1), 10);
-        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
-      }
-      return full;
-    });
-    if (next === current) break;
-    current = next;
-  }
-  return current;
-}
 
 function isSafeExtractedImageUrl(rawUrl = '') {
   const trimmed = decodeBasicHtmlEntities(String(rawUrl || '')).trim();
@@ -84,7 +48,7 @@ function extractRawHtmlValue(val, depth = 0) {
 export function sanitizeCaveiraHtml(rawHtml = '', { maxChars = 3500, maxImages = 8 } = {}) {
   const rawString = extractRawHtmlValue(rawHtml);
   if (!rawString) {
-    return { text: '', images: [] };
+    return { text: '', html: '', images: [] };
   }
 
   // 1. Remove blocos de estilo/script/xml e comentários condicionais do MS Word antes de extrair texto
@@ -116,34 +80,22 @@ export function sanitizeCaveiraHtml(rawHtml = '', { maxChars = 3500, maxImages =
     }
   }
 
-  // 3. Converte quebras semânticas e remove tags restantes
-  const withBreaks = cleaned
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, '\n')
-    .replace(/<li\b[^>]*>/gi, '• ')
-    .replace(/<[^>]+>/g, ' ');
+  // 3. Extrai texto limpo + HTML inline seguro (negrito, itálico, sublinhado, destaque, etc.)
+  const { text, html } = extractFormattedCaveiraHtml(cleaned, { maxChars });
 
-  let text = decodeBasicHtmlEntities(withBreaks)
-    .replace(/\r\n?/g, '\n')
-    .replace(/\u00a0/g, ' ')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-  if (maxChars > 0 && text.length > maxChars) {
-    text = `${text.slice(0, Math.max(20, maxChars - 1)).trim()}…`;
-  }
-
-  return { text, images };
+  return { text, html, images };
 }
 
-function cleanAlternativeOptionText(rawText = '', letter = '') {
-  const { text } = sanitizeCaveiraHtml(String(rawText || ''), { maxChars: 1200, maxImages: 0 });
-  if (!text) return '';
+function cleanAlternativeOption(rawText = '', letter = '') {
+  const { text, html } = sanitizeCaveiraHtml(String(rawText || ''), { maxChars: 1200, maxImages: 0 });
+  if (!text) return { text: '', html: '' };
   const safeLetter = letter && /^[A-E]$/i.test(String(letter).trim()) ? String(letter).trim() : '[A-E]';
   const stripped = text.replace(new RegExp(`^\\(?\\s*${safeLetter}\\s*[\\).\\-–—:]\\s+`, 'i'), '').trim();
-  return stripped || text;
+  const cleanHtml = html && stripped !== text ? stripLeadingLetterFromFormattedHtml(html, letter) : html;
+  return {
+    text: stripped || text,
+    html: cleanHtml || '',
+  };
 }
 
 function normalizeTreeLookupName(raw = '') {
@@ -286,8 +238,10 @@ export function normalizeApiQuestion(raw = {}, stats = null, { treeSubject = nul
   const alternatives = rawAlts
     .map((alt, idx) => {
       const letter = String(alt?.answer || alt?.letter || String.fromCharCode(65 + idx)).trim().toUpperCase();
-      const text = cleanAlternativeOptionText(alt?.content || alt?.text || alt?.label || '', letter);
-      return letter && text ? { letter, text } : null;
+      const cleanedAlt = cleanAlternativeOption(alt?.content || alt?.text || alt?.label || '', letter);
+      return letter && cleanedAlt.text
+        ? { letter, text: cleanedAlt.text, ...(cleanedAlt.html ? { html: cleanedAlt.html } : {}) }
+        : null;
     })
     .filter(Boolean);
 
@@ -338,8 +292,10 @@ export function normalizeApiQuestion(raw = {}, stats = null, { treeSubject = nul
     apiId,
     id: `Q${apiId}`,
     content: contentClean.text,
+    ...(contentClean.html ? { contentHtml: contentClean.html } : {}),
     contentImages: contentClean.images,
     supportingContent: supportingClean.text,
+    ...(supportingClean.html ? { supportingHtml: supportingClean.html } : {}),
     supportingImages: supportingClean.images,
     alternatives,
     numAlternatives: alternatives.length || Number(raw.number_alternatives) || 0,

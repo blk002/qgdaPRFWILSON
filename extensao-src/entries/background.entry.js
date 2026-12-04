@@ -1556,6 +1556,7 @@ async function handleFetchQuestionComment(payload = {}) {
     return {
       ok: true,
       commentText: clean.text,
+      commentHtml: clean.html || '',
       commentImages: clean.images,
       teacherName,
     };

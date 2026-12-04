@@ -8201,8 +8201,17 @@
       if (!hasRawEntities(p) && hasRawEntities(i)) return p;
       return p.length > i.length + 25 ? p : i;
     };
+    const pickRicherHtml = (prevHtml, incHtml) => {
+      const p = typeof prevHtml === "string" ? prevHtml.trim() : "";
+      const i = typeof incHtml === "string" ? incHtml.trim() : "";
+      if (!i) return p;
+      if (!p) return i;
+      return p.length > i.length + 25 ? p : i;
+    };
     const content = pickRicherText(prev?.content, incoming.content);
+    const contentHtml = pickRicherHtml(prev?.contentHtml, incoming.contentHtml);
     const supportingContent = pickRicherText(prev?.supportingContent, incoming.supportingContent);
+    const supportingHtml = pickRicherHtml(prev?.supportingHtml, incoming.supportingHtml);
     const safeRasterDataRx = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
     const mergeImgUrls = (a, b, max = 8) => {
       const out = [];
@@ -8221,8 +8230,22 @@
     const supportingImages = mergeImgUrls(prev?.supportingImages, incoming.supportingImages);
     const contentImages = mergeImgUrls(prev?.contentImages, incoming.contentImages);
     const teacherComment = pickRicherText(prev?.teacherComment, incoming.teacherComment);
+    const teacherCommentHtml = pickRicherHtml(prev?.teacherCommentHtml, incoming.teacherCommentHtml);
     const userNote = incoming.userNote !== void 0 && incoming.userNote !== "" ? incoming.userNote : prev?.userNote || "";
-    const alternatives = Array.isArray(incoming.alternatives) && incoming.alternatives.length > 0 && (!Array.isArray(prev?.alternatives) || incoming.alternatives.length >= prev.alternatives.length) ? incoming.alternatives : prev?.alternatives || null;
+    const mergeAlts = (prevAlts, incAlts) => {
+      const pArr = Array.isArray(prevAlts) ? prevAlts : [];
+      const iArr = Array.isArray(incAlts) ? incAlts : [];
+      const base2 = iArr.length > 0 && iArr.length >= pArr.length ? iArr : pArr;
+      if (base2.length === 0) return null;
+      const other = base2 === iArr ? pArr : iArr;
+      return base2.map((alt) => {
+        if (!alt || alt.html) return alt;
+        const letter = String(alt.letter || alt.answer || "").trim().toUpperCase();
+        const match = other.find((o) => String(o?.letter || o?.answer || "").trim().toUpperCase() === letter);
+        return match?.html ? { ...alt, html: match.html } : alt;
+      });
+    };
+    const alternatives = mergeAlts(prev?.alternatives, incoming.alternatives);
     const communityCorrectPct = incoming.communityCorrectPct !== void 0 && incoming.communityCorrectPct !== null ? Number(incoming.communityCorrectPct) : prev?.communityCorrectPct !== void 0 && prev?.communityCorrectPct !== null ? Number(prev.communityCorrectPct) : void 0;
     const communityErrorPct = incoming.communityErrorPct !== void 0 && incoming.communityErrorPct !== null ? Number(incoming.communityErrorPct) : communityCorrectPct !== void 0 ? Math.max(0, Math.min(100, Math.round(100 - communityCorrectPct))) : prev?.communityErrorPct;
     const hitVal = Boolean(base.hit);
@@ -8239,11 +8262,14 @@
       ...base.data || prev?.data ? { data: incoming.data || prev?.data || base.data } : {},
       acertou: incoming.acertou !== void 0 ? Boolean(incoming.acertou) : incoming.hit !== void 0 ? Boolean(incoming.hit) : prev?.acertou !== void 0 ? Boolean(prev.acertou) : hitVal,
       ...content ? { content } : {},
+      ...contentHtml ? { contentHtml } : {},
       ...supportingContent ? { supportingContent } : {},
+      ...supportingHtml ? { supportingHtml } : {},
       ...supportingImages.length > 0 ? { supportingImages } : {},
       ...contentImages.length > 0 ? { contentImages } : {},
       attempts,
       teacherComment,
+      ...teacherCommentHtml ? { teacherCommentHtml } : {},
       commentSource: incoming.commentSource || prev?.commentSource || (teacherComment ? "professor" : ""),
       userNote,
       alternatives,

@@ -1,4 +1,5 @@
 import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
+import { extractFormattedCaveiraHtml } from '../content/caveiraHtmlSanitizer.js';
 
 // Sniffer passivo da API do Projeto Caveira (MAIN world — somente leitura de respostas JSON) — v3.2.5
 (function () {
@@ -366,7 +367,9 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
 
     const rawContentVal = item.content || item.enunciado || item.statement || item.question || '';
     const rawContentHtml = extractRawHtml(rawContentVal);
-    const contentText = stripHtml(rawContentHtml).slice(0, 3500);
+    const contentFmt = extractFormattedCaveiraHtml(rawContentHtml, { maxChars: 6000 });
+    const contentText = (contentFmt.text || stripHtml(rawContentHtml)).slice(0, 3500);
+    const contentHtml = contentFmt.html || '';
 
     const rawSupportSources = [
       item.supporting_content,
@@ -390,9 +393,12 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
       item.question_text_support,
     ].filter(Boolean);
     const rawSupportHtml = rawSupportSources.map((s) => extractRawHtml(s)).filter(Boolean).join('\n\n');
-    let supportingText = stripHtml(rawSupportHtml).slice(0, 5000);
+    const supportFmt = extractFormattedCaveiraHtml(rawSupportHtml, { maxChars: 12000 });
+    let supportingText = (supportFmt.text || stripHtml(rawSupportHtml)).slice(0, 5000);
+    let supportingHtml = supportFmt.html || '';
     if (supportingText && supportingText === contentText) {
       supportingText = '';
+      supportingHtml = '';
     }
 
     const dedupeUrls = (arr, max = 8) => {
@@ -440,8 +446,13 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
       item.gabarito_comentado ||
       '';
     const charlieRaw = item.charlie_comment || item.charlie || item.ai_explanation || '';
-    const commentText = stripHtml(typeof teacherRaw === 'string' ? teacherRaw : (teacherRaw?.text || teacherRaw?.content || ''))
-      || stripHtml(typeof charlieRaw === 'string' ? charlieRaw : (charlieRaw?.text || charlieRaw?.content || ''));
+    const rawTeacherHtml = typeof teacherRaw === 'string' ? teacherRaw : (teacherRaw?.text || teacherRaw?.content || '');
+    const rawCharlieHtml = typeof charlieRaw === 'string' ? charlieRaw : (charlieRaw?.text || charlieRaw?.content || '');
+    const teacherFmt = extractFormattedCaveiraHtml(rawTeacherHtml, { maxChars: 6000 });
+    const charlieFmt = !teacherFmt.text ? extractFormattedCaveiraHtml(rawCharlieHtml, { maxChars: 6000 }) : null;
+    const commentText = (teacherFmt.text || stripHtml(rawTeacherHtml))
+      || (charlieFmt?.text || stripHtml(rawCharlieHtml));
+    const commentHtml = (teacherFmt.text ? teacherFmt.html : charlieFmt?.html) || '';
     const commentSource = teacherRaw ? 'professor' : (charlieRaw ? 'charlie' : '');
 
     const stats = item.statistics || item.stats || item.estatisticas || {};
@@ -469,12 +480,17 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
       : String(item.ano || '').trim();
 
     const alternatives = Array.isArray(item.alternatives)
-      ? item.alternatives.map((alt) => ({
-          answer: alt?.answer ?? alt?.letter ?? '',
-          letter: String(alt?.letter ?? alt?.answer ?? '').trim(),
-          text: stripHtml(alt?.content || alt?.text || '').slice(0, 800),
-          ...(alt?.is_correct !== undefined ? { isCorrect: Boolean(alt.is_correct) } : {}),
-        })).filter((a) => a.letter || a.text)
+      ? item.alternatives.map((alt) => {
+          const rawAltHtml = alt?.content || alt?.text || '';
+          const altFmt = extractFormattedCaveiraHtml(rawAltHtml, { maxChars: 1200 });
+          return {
+            answer: alt?.answer ?? alt?.letter ?? '',
+            letter: String(alt?.letter ?? alt?.answer ?? '').trim(),
+            text: (altFmt.text || stripHtml(rawAltHtml)).slice(0, 800),
+            ...(altFmt.html ? { html: altFmt.html } : {}),
+            ...(alt?.is_correct !== undefined ? { isCorrect: Boolean(alt.is_correct) } : {}),
+          };
+        }).filter((a) => a.letter || a.text)
       : [];
 
     const lastStatus = item.last_answer_status !== undefined ? item.last_answer_status : (item.lastAnswerStatus ?? null);
@@ -511,7 +527,9 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
       ...(apiId ? { apiId } : {}),
       ...(explicitCode ? { code: explicitCode, id: explicitCode } : {}),
       ...(contentText ? { content: contentText } : {}),
+      ...(contentHtml ? { contentHtml } : {}),
       ...(supportingText ? { supportingContent: supportingText } : {}),
+      ...(supportingHtml ? { supportingHtml } : {}),
       ...(supportingImages.length > 0 ? { supportingImages } : {}),
       ...(contentImages.length > 0 ? { contentImages } : {}),
       ...(subjectStr ? { subject: subjectStr } : {}),
@@ -528,6 +546,7 @@ import { extractTreeNodesFromApiJson } from '../tree/dynamicTreeManager.js';
       ...(item.user_assurance !== undefined && item.user_assurance !== null ? { userAssurance: String(item.user_assurance).trim() } : {}),
       ...(lastStatus !== undefined && lastStatus !== null ? { lastAnswerStatus: lastStatus } : {}),
       ...(commentText ? { teacherComment: commentText, commentSource } : {}),
+      ...(commentHtml ? { teacherCommentHtml: commentHtml } : {}),
       ...(hasPct ? { communityCorrectPct: Math.round(corrPct), communityErrorPct: Math.max(0, 100 - Math.round(corrPct)) } : {}),
       ...(noteRaw ? { userNote: stripHtml(String(noteRaw)).slice(0, 1000) } : {}),
       ...(banca ? { banca } : {}),

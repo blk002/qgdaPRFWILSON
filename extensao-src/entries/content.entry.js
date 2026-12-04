@@ -26,6 +26,10 @@ import {
 } from '../content/mirrorHelper.js';
 import { mergeBaselineAndDynamicTree } from '../tree/dynamicTreeManager.js';
 import {
+  extractFormattedCaveiraHtml,
+  stripLeadingLetterFromFormattedHtml,
+} from '../content/caveiraHtmlSanitizer.js';
+import {
   QG_WEB_URL,
   STORAGE_KEY,
   SESSION_KEY,
@@ -100,7 +104,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 
 (function() {
   if (isExcludedCaveiraHost(window.location.hostname)) return;
-  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.4';
+  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.5';
   console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
 
   // Encerra eventual instância anterior do content script (quando a extensão é recarregada)
@@ -1308,7 +1312,40 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
             Array.isArray(mergedApi.contentImages) &&
             mergedApi.contentImages.length > (Array.isArray(existing.contentImages) ? existing.contentImages.length : 0)
           );
-          if (needsCleanContent || needsComment || needsStats || needsNote || needsIds || needsSupport || needsSupportImgs || needsContentImgs) {
+          const needsContentHtml = Boolean(mergedApi.contentHtml && !existing.contentHtml);
+          const needsSupportHtml = Boolean(mergedApi.supportingHtml && !existing.supportingHtml);
+          const needsCommentHtml = Boolean(mergedApi.teacherCommentHtml && !existing.teacherCommentHtml);
+          const needsAltHtml = Boolean(
+            Array.isArray(mergedApi.alternatives) &&
+            mergedApi.alternatives.some((a) => a && a.html) &&
+            (!Array.isArray(existing.alternatives) || existing.alternatives.every((a) => !a?.html))
+          );
+          if (
+            needsCleanContent ||
+            needsComment ||
+            needsStats ||
+            needsNote ||
+            needsIds ||
+            needsSupport ||
+            needsSupportImgs ||
+            needsContentImgs ||
+            needsContentHtml ||
+            needsSupportHtml ||
+            needsCommentHtml ||
+            needsAltHtml
+          ) {
+            const mergedAltsWithHtml = needsAltHtml
+              ? (Array.isArray(existing.alternatives) && existing.alternatives.length > 0
+                  ? existing.alternatives.map((exAlt) => {
+                      if (!exAlt || exAlt.html) return exAlt;
+                      const letter = String(exAlt.letter || '').trim().toUpperCase();
+                      const match = mergedApi.alternatives.find(
+                        (a) => String(a?.letter || a?.answer || '').trim().toUpperCase() === letter
+                      );
+                      return match?.html ? { ...exAlt, html: match.html } : exAlt;
+                    })
+                  : mergedApi.alternatives)
+              : null;
             saveQuestion({
               ...existing,
               ...(numericApiId ? { apiId: numericApiId } : {}),
@@ -1317,12 +1354,16 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
               ...(mergedApi.banca && !existing.banca ? { banca: mergedApi.banca } : {}),
               ...(mergedApi.ano && !existing.ano ? { ano: mergedApi.ano } : {}),
               ...(needsCleanContent ? { content: mergedApi.content } : {}),
+              ...(needsContentHtml ? { contentHtml: mergedApi.contentHtml } : {}),
               ...(needsComment ? { teacherComment: mergedApi.teacherComment, commentSource: mergedApi.commentSource || 'professor' } : {}),
+              ...(needsCommentHtml ? { teacherCommentHtml: mergedApi.teacherCommentHtml } : {}),
               ...(needsStats ? { communityCorrectPct: mergedApi.communityCorrectPct, communityErrorPct: mergedApi.communityErrorPct } : {}),
               ...(needsNote ? { userNote: mergedApi.userNote } : {}),
               ...(needsSupport ? { supportingContent: mergedApi.supportingContent } : {}),
+              ...(needsSupportHtml ? { supportingHtml: mergedApi.supportingHtml } : {}),
               ...(needsSupportImgs ? { supportingImages: mergedApi.supportingImages } : {}),
-              ...(needsContentImgs ? { contentImages: mergedApi.contentImages } : {})
+              ...(needsContentImgs ? { contentImages: mergedApi.contentImages } : {}),
+              ...(mergedAltsWithHtml ? { alternatives: mergedAltsWithHtml } : {})
             }, true);
           }
         }
@@ -8720,8 +8761,9 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
   }
 
   function extractSupportingContentFromCard(card, contentEl) {
-    if (!card) return { text: '', images: [] };
+    if (!card) return { text: '', html: '', images: [] };
     const textParts = [];
+    const htmlParts = [];
     const seenTexts = new Set();
     const imgs = [];
     const seenImgs = new Set();
@@ -8743,6 +8785,10 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
       if (rawTxt && !seenTexts.has(rawTxt)) {
         seenTexts.add(rawTxt);
         textParts.push(rawTxt);
+        if (typeof node.innerHTML === 'string' && node.innerHTML) {
+          const fmt = extractFormattedCaveiraHtml(node.innerHTML, { maxChars: 12000 });
+          if (fmt.html) htmlParts.push(fmt.html);
+        }
       }
       extractImagesFromElement(node, 8).forEach((u) => {
         if (!seenImgs.has(u) && imgs.length < 8) {
@@ -8784,6 +8830,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 
     return {
       text: textParts.join('\n\n').slice(0, 5000),
+      html: htmlParts.join('<br><br>').slice(0, 12000),
       images: imgs,
     };
   }
@@ -8852,6 +8899,10 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
     const contentEl = card.querySelector('.content');
     const domContent = contentEl?.innerText?.trim() || '';
     const content = domContent || apiData?.content || '';
+    const domContentFmt = contentEl && typeof contentEl.innerHTML === 'string'
+      ? extractFormattedCaveiraHtml(contentEl.innerHTML, { maxChars: 6000 })
+      : { html: '' };
+    const contentHtml = apiData?.contentHtml || domContentFmt.html || '';
     const domSupport = extractSupportingContentFromCard(card, contentEl);
     const apiSupportText = String(apiData?.supportingContent || '').trim();
     const pickRicherSupportText = (a, b) => {
@@ -8862,8 +8913,10 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
       return sb.length > sa.length ? sb : sa;
     };
     let supportingContent = pickRicherSupportText(domSupport.text, apiSupportText).slice(0, 5000);
+    let supportingHtml = apiData?.supportingHtml || domSupport.html || '';
     if (supportingContent && supportingContent === content) {
       supportingContent = '';
+      supportingHtml = '';
     }
     const supportingImages = mergeImageLists(apiData?.supportingImages, domSupport.images, null, 8);
     const supportingImgSet = new Set(supportingImages);
@@ -9007,13 +9060,24 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
       clone.querySelectorAll('.alternative-letter, .q-radio__inner, button, .q-icon, i.material-icons, .q-badge, .q-linear-progress, .q-tooltip, [class*="percent"], [class*="badge"], [class*="stat"], [class*="progress"]').forEach(el => el.remove());
       let altText = (clone.innerText || clone.textContent || '').replace(/\s+/g, ' ').trim();
       // Remove eventual letra solta duplicada no começo ou porcentagem de estatística
-      altText = cleanAlternativeText(altText, rawLetter);
+      const cleanedAltText = cleanAlternativeText(altText, rawLetter);
+      const altFmt = typeof clone.innerHTML === 'string'
+        ? extractFormattedCaveiraHtml(clone.innerHTML, { maxChars: 1200 })
+        : { html: '' };
+      let altHtml = altFmt.html ? stripLeadingLetterFromFormattedHtml(altFmt.html, rawLetter) : '';
+      if (!altHtml && Array.isArray(apiData?.alternatives)) {
+        const apiAlt = apiData.alternatives.find(
+          (a) => String(a?.letter || a?.answer || '').trim().toUpperCase() === rawLetter
+        );
+        if (apiAlt?.html) altHtml = apiAlt.html;
+      }
 
-      if (altText) {
+      if (cleanedAltText) {
         seenLetters.add(rawLetter);
         alternatives.push({
           letter: rawLetter,
-          text: altText
+          text: cleanedAltText,
+          ...(altHtml ? { html: altHtml } : {}),
         });
       }
     });
@@ -9042,10 +9106,15 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 
     // Captura Comentário do Professor caso esteja aberto no card
     const teacherComment = extractTeacherCommentFromCard(card) || apiData?.teacherComment || '';
+    const teacherCommentHtml = apiData?.teacherCommentHtml || '';
     const finalAlternatives = alternatives.length > 0
       ? alternatives
       : (Array.isArray(apiData?.alternatives) && apiData.alternatives.length > 0
-          ? apiData.alternatives.map((a) => ({ letter: String(a.letter || a.answer || '').toUpperCase(), text: a.text || '' })).filter((a) => a.letter || a.text)
+          ? apiData.alternatives.map((a) => ({
+              letter: String(a.letter || a.answer || '').toUpperCase(),
+              text: a.text || '',
+              ...(a.html ? { html: a.html } : {}),
+            })).filter((a) => a.letter || a.text)
           : null);
 
     const treeMapped = cachedCaveiraTree
@@ -9081,11 +9150,14 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
       ...(subtopicPath ? { subtopicPath } : {}),
       difficulty,
       content: content.slice(0, 2500),
+      ...(contentHtml ? { contentHtml } : {}),
       ...(supportingContent ? { supportingContent } : {}),
+      ...(supportingHtml ? { supportingHtml } : {}),
       ...(supportingImages.length > 0 ? { supportingImages } : {}),
       ...(contentImages.length > 0 ? { contentImages } : {}),
       alternatives: finalAlternatives,
       teacherComment: teacherComment || undefined,
+      ...(teacherCommentHtml ? { teacherCommentHtml } : {}),
       ...(commCorrectPct !== undefined ? { communityCorrectPct: commCorrectPct, communityErrorPct: commErrorPct } : {}),
       ...(apiData?.userNote ? { userNote: apiData.userNote } : {}),
       ...(apiData?.outdated !== undefined ? { outdated: Boolean(apiData.outdated) } : {}),

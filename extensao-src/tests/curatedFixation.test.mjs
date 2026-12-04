@@ -7,6 +7,10 @@ import {
   selectCuratedBatch,
   deduplicateQuestionCandidates,
 } from '../content/curatedQuestionSelector.js';
+import {
+  extractFormattedCaveiraHtml,
+  stripLeadingLetterFromFormattedHtml,
+} from '../content/caveiraHtmlSanitizer.js';
 
 const require = createRequire(import.meta.url);
 const { loadExtensionResolver } = require('./loadResolver.js');
@@ -471,6 +475,79 @@ test('normalizeApiQuestion preserva imagem base64 >80KB do texto de apoio (caso 
     { stats: { correct: 90, incorrect: 10 }, correct_answer: 'C' }
   );
   assert.ok(qLong.supportingContent.length > 4000);
+});
+
+test('extractFormattedCaveiraHtml e normalizeApiQuestion preservam destaque inline (Q50773, Q82422), ignoram mso-bidi e bloqueiam XSS', () => {
+  // 1. Q50773 com span + strong + em
+  const q50773 = normalizeApiQuestion(
+    {
+      id: 50773,
+      content: '<p>O termo destacado em &ldquo;Esse novo cen&aacute;rio levou <span style="text-decoration: underline;"><strong><em>os cr&iacute;ticos</em></strong></span> da decis&atilde;o do STF [...]&rdquo; &eacute; complemento direto.</p>',
+      alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+    },
+    { stats: { correct: 90, incorrect: 10 }, correct_answer: 'C' }
+  );
+  assert.equal(
+    q50773.content,
+    'O termo destacado em “Esse novo cenário levou os críticos da decisão do STF [...]” é complemento direto.'
+  );
+  assert.equal(
+    q50773.contentHtml,
+    'O termo destacado em “Esse novo cenário levou <u><strong><em>os críticos</em></strong></u> da decisão do STF [...]” é complemento direto.'
+  );
+
+  // 2. Estilo inline combinado (font-weight + font-style + text-decoration)
+  const inlineCombo = extractFormattedCaveiraHtml(
+    '<p>Trecho <span style="font-weight: bold; font-style: italic; text-decoration: underline;">destacado</span> aqui.</p>'
+  );
+  assert.equal(inlineCombo.html, 'Trecho <strong><em><u>destacado</u></em></strong> aqui.');
+
+  // 3. Q82422 com sublinhado nas alternativas e remoção segura do prefixo "A) "
+  const q82422 = normalizeApiQuestion(
+    {
+      id: 82422,
+      content: '<p>Assinale a op&ccedil;&atilde;o que indica a frase cuja estrutura n&atilde;o permite identificar o autor da a&ccedil;&atilde;o sublinhada:</p>',
+      alternatives: [
+        { answer: 'A', content: '<p>A) <u>Foi decidido</u> pelos deputados que a sess&atilde;o iria terminar.</p>' },
+        { answer: 'B', content: '<p>B) Os novos projetos <span style="text-decoration: underline;">ser&atilde;o avaliados</span> pela C&acirc;mara.</p>' },
+      ],
+    },
+    { stats: { correct: 81, incorrect: 19 }, correct_answer: 'C' }
+  );
+  assert.equal(q82422.alternatives[0].text, 'Foi decidido pelos deputados que a sessão iria terminar.');
+  assert.equal(q82422.alternatives[0].html, '<u>Foi decidido</u> pelos deputados que a sessão iria terminar.');
+  assert.equal(q82422.alternatives[1].html, 'Os novos projetos <u>serão avaliados</u> pela Câmara.');
+
+  // Teste direto de stripLeadingLetterFromFormattedHtml com tag envolvendo prefixo
+  assert.equal(
+    stripLeadingLetterFromFormattedHtml('<strong>A) <u>Foi decidido</u></strong> pelos deputados', 'A'),
+    '<strong><u>Foi decidido</u></strong> pelos deputados'
+  );
+
+  // 4. Spans aninhados, mso-bidi-font-weight não deve virar bold, cor cromática vs cinza, mark, sup/sub
+  const nestedAndWord = extractFormattedCaveiraHtml(
+    '<p><span style="mso-bidi-font-weight: bold; color: #333333;">Normal</span> <span style="color: #dc2626;"><span>Alerta</span></span> <span style="background-color: yellow;">Grifado</span> x<sup>2</sup> H<sub>2</sub>O</p>'
+  );
+  assert.equal(
+    nestedAndWord.html,
+    'Normal <strong>Alerta</strong> <mark>Grifado</mark> x<sup>2</sup> H<sub>2</sub>O'
+  );
+
+  // 5. Texto sem formatação retorna html vazio
+  const plain = extractFormattedCaveiraHtml('<p>Apenas texto simples sem destaque.</p>');
+  assert.equal(plain.text, 'Apenas texto simples sem destaque.');
+  assert.equal(plain.html, '');
+
+  // 6. Truncamento balanceado em maxChars
+  const trunc = extractFormattedCaveiraHtml('<p>Inicio <strong>muito longo que vai cortar aqui</strong> fim</p>', { maxChars: 18 });
+  assert.ok(trunc.html.endsWith('</strong>…'));
+
+  // 7. XSS removido por completo
+  const xss = extractFormattedCaveiraHtml(
+    '<p>Seguro <script>alert(1)</script><img src=x onerror=alert(1)><a href="javascript:alert(1)" onclick="alert(2)"><u>clicável</u></a></p>'
+  );
+  assert.equal(xss.html, 'Seguro <u>clicável</u>');
+  assert.ok(!/script|onerror|onclick|javascript:/i.test(xss.html));
 });
 
 console.log(`\n🎉 ${passed} suítes de curadoria passaram 100%!`);

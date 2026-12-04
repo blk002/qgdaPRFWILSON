@@ -155,8 +155,18 @@ export function mergeQuestionRecords(prev = null, incoming = {}) {
     return p.length > i.length + 25 ? p : i;
   };
 
+  const pickRicherHtml = (prevHtml, incHtml) => {
+    const p = typeof prevHtml === 'string' ? prevHtml.trim() : '';
+    const i = typeof incHtml === 'string' ? incHtml.trim() : '';
+    if (!i) return p;
+    if (!p) return i;
+    return p.length > i.length + 25 ? p : i;
+  };
+
   const content = pickRicherText(prev?.content, incoming.content);
+  const contentHtml = pickRicherHtml(prev?.contentHtml, incoming.contentHtml);
   const supportingContent = pickRicherText(prev?.supportingContent, incoming.supportingContent);
+  const supportingHtml = pickRicherHtml(prev?.supportingHtml, incoming.supportingHtml);
   const safeRasterDataRx = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
   const mergeImgUrls = (a, b, max = 8) => {
     const out = [];
@@ -175,12 +185,24 @@ export function mergeQuestionRecords(prev = null, incoming = {}) {
   const supportingImages = mergeImgUrls(prev?.supportingImages, incoming.supportingImages);
   const contentImages = mergeImgUrls(prev?.contentImages, incoming.contentImages);
   const teacherComment = pickRicherText(prev?.teacherComment, incoming.teacherComment);
+  const teacherCommentHtml = pickRicherHtml(prev?.teacherCommentHtml, incoming.teacherCommentHtml);
   const userNote = (incoming.userNote !== undefined && incoming.userNote !== '')
     ? incoming.userNote
     : (prev?.userNote || '');
-  const alternatives = (Array.isArray(incoming.alternatives) && incoming.alternatives.length > 0 && (!Array.isArray(prev?.alternatives) || incoming.alternatives.length >= prev.alternatives.length))
-    ? incoming.alternatives
-    : (prev?.alternatives || null);
+  const mergeAlts = (prevAlts, incAlts) => {
+    const pArr = Array.isArray(prevAlts) ? prevAlts : [];
+    const iArr = Array.isArray(incAlts) ? incAlts : [];
+    const base = iArr.length > 0 && iArr.length >= pArr.length ? iArr : pArr;
+    if (base.length === 0) return null;
+    const other = base === iArr ? pArr : iArr;
+    return base.map((alt) => {
+      if (!alt || alt.html) return alt;
+      const letter = String(alt.letter || alt.answer || '').trim().toUpperCase();
+      const match = other.find((o) => String(o?.letter || o?.answer || '').trim().toUpperCase() === letter);
+      return match?.html ? { ...alt, html: match.html } : alt;
+    });
+  };
+  const alternatives = mergeAlts(prev?.alternatives, incoming.alternatives);
 
   const communityCorrectPct = incoming.communityCorrectPct !== undefined && incoming.communityCorrectPct !== null
     ? Number(incoming.communityCorrectPct)
@@ -210,11 +232,14 @@ export function mergeQuestionRecords(prev = null, incoming = {}) {
     ...(base.data || prev?.data ? { data: incoming.data || prev?.data || base.data } : {}),
     acertou: incoming.acertou !== undefined ? Boolean(incoming.acertou) : (incoming.hit !== undefined ? Boolean(incoming.hit) : (prev?.acertou !== undefined ? Boolean(prev.acertou) : hitVal)),
     ...(content ? { content } : {}),
+    ...(contentHtml ? { contentHtml } : {}),
     ...(supportingContent ? { supportingContent } : {}),
+    ...(supportingHtml ? { supportingHtml } : {}),
     ...(supportingImages.length > 0 ? { supportingImages } : {}),
     ...(contentImages.length > 0 ? { contentImages } : {}),
     attempts,
     teacherComment,
+    ...(teacherCommentHtml ? { teacherCommentHtml } : {}),
     commentSource: incoming.commentSource || prev?.commentSource || (teacherComment ? 'professor' : ''),
     userNote,
     alternatives,

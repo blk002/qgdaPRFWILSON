@@ -170,6 +170,34 @@ const pickRicherText = (prevText, incText) => {
   return p.length > i.length + 25 ? p : i;
 };
 
+const pickRicherHtml = (prevHtml, incHtml) => {
+  if (incHtml === null) return '';
+  const p = typeof prevHtml === 'string' ? prevHtml.trim() : '';
+  const i = typeof incHtml === 'string' ? incHtml.trim() : '';
+  if (!i) return p;
+  if (!p) return i;
+  return p.length > i.length + 25 ? p : i;
+};
+
+const mergeAlternativesWithHtml = (prevAlts, incAlts) => {
+  const pArr = Array.isArray(prevAlts) ? prevAlts : [];
+  const iArr = Array.isArray(incAlts) ? incAlts : [];
+  const base = iArr.length > 0 && iArr.length >= pArr.length ? iArr : pArr;
+  if (base.length === 0) return incAlts;
+  const other = base === iArr ? pArr : iArr;
+  return base.map((a) => {
+    if (!a) return a;
+    const letter = String(a.letter || a.answer || '').trim().toUpperCase();
+    const match = other.find((o) => String(o?.letter || o?.answer || '').trim().toUpperCase() === letter);
+    const html = a.html || match?.html || '';
+    return {
+      ...a,
+      text: decodeHtmlEntities(a.text || ''),
+      ...(html ? { html } : {}),
+    };
+  });
+};
+
 const mergeImageUrlArrays = (a, b, max = 8) => {
   const out = [];
   const seen = new Set();
@@ -202,13 +230,14 @@ const enrichCaveiraQuestionPayload = (prev = null, incoming = {}) => {
   const merged = prev ? { ...prev, ...incoming } : { ...incoming };
   const attempts = mergeAttempts(prev, incoming);
   const content = decodeHtmlEntities(merged.content || '');
+  const contentHtml = pickRicherHtml(prev?.contentHtml, incoming.contentHtml);
   const supportingContent = pickRicherText(prev?.supportingContent, incoming.supportingContent);
+  const supportingHtml = pickRicherHtml(prev?.supportingHtml, incoming.supportingHtml);
   const teacherComment = decodeHtmlEntities(merged.teacherComment || '');
+  const teacherCommentHtml = pickRicherHtml(prev?.teacherCommentHtml, incoming.teacherCommentHtml);
   const supportingImages = mergeImageUrlArrays(prev?.supportingImages, incoming.supportingImages);
   const contentImages = mergeImageUrlArrays(prev?.contentImages, incoming.contentImages);
-  const alternatives = Array.isArray(merged.alternatives)
-    ? merged.alternatives.map((a) => (a ? { ...a, text: decodeHtmlEntities(a.text || '') } : a))
-    : merged.alternatives;
+  const alternatives = mergeAlternativesWithHtml(prev?.alternatives, incoming.alternatives);
   const communityCorrectPct = incoming.communityCorrectPct !== undefined && incoming.communityCorrectPct !== null
     ? Number(incoming.communityCorrectPct)
     : (prev?.communityCorrectPct !== undefined && prev?.communityCorrectPct !== null ? Number(prev.communityCorrectPct) : null);
@@ -219,8 +248,11 @@ const enrichCaveiraQuestionPayload = (prev = null, incoming = {}) => {
   return {
     ...merged,
     ...(content ? { content } : {}),
+    ...(contentHtml ? { contentHtml } : { contentHtml: '' }),
     ...(supportingContent ? { supportingContent } : {}),
+    ...(supportingHtml ? { supportingHtml } : { supportingHtml: '' }),
     ...(teacherComment ? { teacherComment } : {}),
+    ...(teacherCommentHtml ? { teacherCommentHtml } : { teacherCommentHtml: '' }),
     ...(alternatives !== undefined ? { alternatives } : {}),
     ...(supportingImages.length > 0 ? { supportingImages } : {}),
     ...(contentImages.length > 0 ? { contentImages } : {}),
@@ -2240,15 +2272,16 @@ export const useStore = create(
                   priorityReview: prev.priorityReview,
                   userNote: (prev.userNote !== undefined && prev.userNote !== '') ? prev.userNote : (q.userNote || ''),
                   teacherComment: prev.teacherComment || q.teacherComment || '',
+                  teacherCommentHtml: pickRicherHtml(prev.teacherCommentHtml, q.teacherCommentHtml),
+                  contentHtml: pickRicherHtml(prev.contentHtml, q.contentHtml),
                   supportingContent: pickRicherText(prev.supportingContent, q.supportingContent),
+                  supportingHtml: pickRicherHtml(prev.supportingHtml, q.supportingHtml),
                   supportingImages: mergeImageUrlArrays(prev.supportingImages, q.supportingImages),
                   contentImages: mergeImageUrlArrays(prev.contentImages, q.contentImages),
                   mirrorProven: Boolean(prev.mirrorProven || q.mirrorProven),
                   mirrorQuestionId: prev.mirrorQuestionId || q.mirrorQuestionId || '',
                   mirrorProvenAt: prev.mirrorProvenAt || q.mirrorProvenAt || null,
-                  alternatives: (Array.isArray(q.alternatives) && q.alternatives.length > (Array.isArray(prev.alternatives) ? prev.alternatives.length : 0))
-                    ? q.alternatives
-                    : (prev.alternatives || q.alternatives || null),
+                  alternatives: mergeAlternativesWithHtml(prev.alternatives, q.alternatives),
                   updatedAt: prev.updatedAt
                 }
               : {
@@ -2258,13 +2291,14 @@ export const useStore = create(
                   mirrorQuestionId: q.mirrorQuestionId || prev.mirrorQuestionId || '',
                   mirrorProvenAt: q.mirrorProvenAt || prev.mirrorProvenAt || null,
                   teacherComment: q.teacherComment || prev.teacherComment || '',
+                  teacherCommentHtml: pickRicherHtml(prev.teacherCommentHtml, q.teacherCommentHtml),
+                  contentHtml: pickRicherHtml(prev.contentHtml, q.contentHtml),
                   supportingContent: pickRicherText(prev.supportingContent, q.supportingContent),
+                  supportingHtml: pickRicherHtml(prev.supportingHtml, q.supportingHtml),
                   supportingImages: mergeImageUrlArrays(prev.supportingImages, q.supportingImages),
                   contentImages: mergeImageUrlArrays(prev.contentImages, q.contentImages),
                   userNote: (q.userNote !== undefined && q.userNote !== '') ? q.userNote : (prev.userNote || ''),
-                  alternatives: (Array.isArray(q.alternatives) && q.alternatives.length >= (Array.isArray(prev.alternatives) ? prev.alternatives.length : 0))
-                    ? q.alternatives
-                    : (prev.alternatives || null)
+                  alternatives: mergeAlternativesWithHtml(prev.alternatives, q.alternatives)
                 };
             const mergedItem = enrichCaveiraQuestionPayload(prev, baseMerged);
 
@@ -2276,7 +2310,10 @@ export const useStore = create(
               Boolean(prev.mirrorProven) !== Boolean(mergedItem.mirrorProven) ||
               (prev.userNote || '') !== (mergedItem.userNote || '') ||
               (prev.teacherComment || '') !== (mergedItem.teacherComment || '') ||
+              (prev.teacherCommentHtml || '') !== (mergedItem.teacherCommentHtml || '') ||
+              (prev.contentHtml || '') !== (mergedItem.contentHtml || '') ||
               (prev.supportingContent || '') !== (mergedItem.supportingContent || '') ||
+              (prev.supportingHtml || '') !== (mergedItem.supportingHtml || '') ||
               JSON.stringify(prev.supportingImages || []) !== JSON.stringify(mergedItem.supportingImages || []) ||
               JSON.stringify(prev.contentImages || []) !== JSON.stringify(mergedItem.contentImages || []) ||
               (prev.commentSource || '') !== (mergedItem.commentSource || '') ||
@@ -2288,7 +2325,7 @@ export const useStore = create(
               prev.userChoice !== mergedItem.userChoice ||
               prev.correctChoice !== mergedItem.correctChoice ||
               (!prev.alternatives && mergedItem.alternatives) ||
-              (Array.isArray(mergedItem.alternatives) && mergedItem.alternatives.length > (Array.isArray(prev.alternatives) ? prev.alternatives.length : 0))
+              JSON.stringify(prev.alternatives || null) !== JSON.stringify(mergedItem.alternatives || null)
             ) {
               updatedExisting = true;
             }
@@ -2422,7 +2459,9 @@ export const useStore = create(
         const qDataPayload = {
           id: question.id,
           content: decodeHtmlEntities(question.content || ''),
+          contentHtml: question.contentHtml || '',
           supportingContent: decodeHtmlEntities(question.supportingContent || ''),
+          supportingHtml: question.supportingHtml || '',
           supportingImages: Array.isArray(question.supportingImages) ? question.supportingImages : [],
           contentImages: Array.isArray(question.contentImages) ? question.contentImages : [],
           alternatives: sanitizedAlternatives,
@@ -2438,6 +2477,7 @@ export const useStore = create(
           errorReason: normalizeErrorReason(question.errorReason),
           userNote: question.userNote || '',
           teacherComment: decodeHtmlEntities(question.teacherComment || ''),
+          teacherCommentHtml: question.teacherCommentHtml || '',
           timestamp: question.timestamp || null,
           mirrorProven: Boolean(question.mirrorProven),
           mirrorQuestionId: question.mirrorQuestionId || '',
@@ -2614,9 +2654,13 @@ export const useStore = create(
           const mergedQuestionData = {
             id: qId,
             content: decodeHtmlEntities(matchedQ?.content || rev.questionData?.content || parsedContent || rawTitleClean),
+            contentHtml: pickRicherHtml(rev.questionData?.contentHtml, matchedQ?.contentHtml),
             supportingContent: decodeHtmlEntities(
               matchedQ ? (matchedQ.supportingContent ?? '') : (rev.questionData?.supportingContent || '')
             ),
+            supportingHtml: matchedQ
+              ? (matchedQ.supportingHtml || '')
+              : (rev.questionData?.supportingHtml || ''),
             supportingImages: matchedQ && Array.isArray(matchedQ.supportingImages)
               ? matchedQ.supportingImages
               : (Array.isArray(rev.questionData?.supportingImages) ? rev.questionData.supportingImages : []),
@@ -2636,6 +2680,7 @@ export const useStore = create(
             errorReason: normalizeErrorReason(matchedQ?.errorReason || rev.questionData?.errorReason || 'base'),
             userNote: matchedQ?.userNote || rev.questionData?.userNote || '',
             teacherComment: decodeHtmlEntities(matchedQ?.teacherComment || rev.questionData?.teacherComment || ''),
+            teacherCommentHtml: pickRicherHtml(rev.questionData?.teacherCommentHtml, matchedQ?.teacherCommentHtml),
             timestamp: resolvedTimestamp,
             mirrorProven: Boolean(matchedQ?.mirrorProven || rev.questionData?.mirrorProven || rev.mirrorDowngraded),
             mirrorQuestionId: matchedQ?.mirrorQuestionId || rev.questionData?.mirrorQuestionId || '',
@@ -2685,7 +2730,9 @@ export const useStore = create(
             rev.createdAt !== resolvedTimestamp ||
             !rev.questionData ||
             rev.questionData.content !== mergedQuestionData.content ||
+            (rev.questionData.contentHtml || '') !== (mergedQuestionData.contentHtml || '') ||
             (rev.questionData.supportingContent || '') !== (mergedQuestionData.supportingContent || '') ||
+            (rev.questionData.supportingHtml || '') !== (mergedQuestionData.supportingHtml || '') ||
             JSON.stringify(rev.questionData.supportingImages || []) !== JSON.stringify(mergedQuestionData.supportingImages || []) ||
             JSON.stringify(rev.questionData.contentImages || []) !== JSON.stringify(mergedQuestionData.contentImages || []) ||
             rev.questionData.confidence !== mergedQuestionData.confidence ||
@@ -2693,6 +2740,7 @@ export const useStore = create(
             Boolean(rev.questionData.mirrorProven) !== Boolean(mergedQuestionData.mirrorProven) ||
             rev.questionData.userNote !== mergedQuestionData.userNote ||
             rev.questionData.teacherComment !== mergedQuestionData.teacherComment ||
+            (rev.questionData.teacherCommentHtml || '') !== (mergedQuestionData.teacherCommentHtml || '') ||
             rev.questionData.timestamp !== resolvedTimestamp ||
             altsMismatch
           ) {
@@ -2784,7 +2832,9 @@ export const useStore = create(
               questionData: {
                 id: q.id,
                 content: q.content || '',
+                contentHtml: q.contentHtml || '',
                 supportingContent: q.supportingContent || '',
+                supportingHtml: q.supportingHtml || '',
                 supportingImages: Array.isArray(q.supportingImages) ? q.supportingImages : [],
                 contentImages: Array.isArray(q.contentImages) ? q.contentImages : [],
                 alternatives: sanitizedQAlts || null,
@@ -2800,6 +2850,7 @@ export const useStore = create(
                 errorReason: q.errorReason || 'conteudo',
                 userNote: q.userNote || '',
                 teacherComment: q.teacherComment || '',
+                teacherCommentHtml: q.teacherCommentHtml || '',
                 timestamp: q.timestamp || null,
                 mirrorProven: isMirrorProven,
                 mirrorQuestionId: q.mirrorQuestionId || '',

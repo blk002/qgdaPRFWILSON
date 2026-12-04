@@ -24,6 +24,7 @@ import { ERROR_CAUSES } from '../lib/errorAutopsy';
 import { getSafeImageUrl } from '../lib/htmlEntities';
 import { formatDifficultyIdsLabel } from '../lib/caveiraDifficulty';
 import { resolveFixationCompletionContext } from '../lib/lessonMastery';
+import RichQuestionText from './RichQuestionText';
 import { toast } from 'sonner';
 
 const CAUSE_OPTIONS = Object.values(ERROR_CAUSES || {});
@@ -219,12 +220,16 @@ export default function InQgPracticeModal() {
         ...prev,
         [q.id]: {
           text: res.commentText || '',
+          html: res.commentHtml || '',
           images: res.commentImages || [],
           teacherName: res.teacherName || '',
         },
       }));
-      if (res.commentText) {
-        updateCaveiraQuestion?.(q.id, { teacherComment: res.commentText });
+      if (res.commentText || res.commentHtml) {
+        updateCaveiraQuestion?.(q.id, {
+          teacherComment: res.commentText || '',
+          ...(res.commentHtml ? { teacherCommentHtml: res.commentHtml } : {}),
+        });
       }
     } else {
       setCommentMap((prev) => ({
@@ -250,7 +255,9 @@ export default function InQgPracticeModal() {
       banca: currentQuestion.banca || '',
       ano: currentQuestion.ano || '',
       content: currentQuestion.content || '',
+      contentHtml: currentQuestion.contentHtml || '',
       supportingContent: currentQuestion.supportingContent || '',
+      supportingHtml: currentQuestion.supportingHtml || '',
       contentImages: currentQuestion.contentImages || [],
       supportingImages: currentQuestion.supportingImages || [],
       alternatives: currentQuestion.alternatives || [],
@@ -717,7 +724,14 @@ export default function InQgPracticeModal() {
 
                   {supportExpanded && (
                     <div className="mt-2.5 pl-3 border-l-2 border-slate-200 dark:border-slate-800 text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-line space-y-2.5 max-h-[440px] overflow-y-auto custom-scrollbar pr-1">
-                      {currentQuestion.supportingContent && <p>{currentQuestion.supportingContent}</p>}
+                      {currentQuestion.supportingContent && (
+                        <p>
+                          <RichQuestionText
+                            html={currentQuestion.supportingHtml}
+                            fallbackText={currentQuestion.supportingContent}
+                          />
+                        </p>
+                      )}
                       {currentSupportImages.map((src, idx) => (
                         <button
                           key={`${src}-${idx}`}
@@ -744,7 +758,10 @@ export default function InQgPracticeModal() {
               {/* Enunciado */}
               <div className="space-y-3">
                 <p className="text-[15px] leading-relaxed text-slate-900 dark:text-slate-100 whitespace-pre-line font-normal">
-                  {currentQuestion.content}
+                  <RichQuestionText
+                    html={currentQuestion.contentHtml}
+                    fallbackText={currentQuestion.content}
+                  />
                 </p>
                 {currentContentImages.map((src, idx) => (
                   <button
@@ -806,7 +823,13 @@ export default function InQgPracticeModal() {
                       <span className="font-mono font-bold text-xs mt-0.5 shrink-0 opacity-80">
                         {alt.letter}
                       </span>
-                      <span className="leading-snug flex-1">{alt.text}</span>
+                      <span className="leading-snug flex-1">
+                        <RichQuestionText
+                          html={alt.html}
+                          fallbackText={alt.text}
+                          inheritStrongColor
+                        />
+                      </span>
                     </button>
                   );
                 })}
@@ -900,11 +923,26 @@ export default function InQgPracticeModal() {
                       <p className="text-slate-400 italic">Carregando comentário…</p>
                     ) : currentComment?.text || (currentComment?.images && currentComment.images.length > 0) ? (
                       <div className="space-y-2">
-                        {currentComment.text && <p className="whitespace-pre-line">{currentComment.text}</p>}
+                        {currentComment.text && (
+                          <p className="whitespace-pre-line">
+                            <RichQuestionText
+                              html={currentComment.html}
+                              fallbackText={currentComment.text}
+                            />
+                          </p>
+                        )}
                         {(currentComment.images || []).map((src, idx) => {
                           const safe = getSafeImageUrl(src);
                           return safe ? (
-                            <img key={idx} src={safe} alt="Comentário do professor" className="max-h-72 rounded-lg border border-slate-200 dark:border-slate-800" />
+                            <button
+                              key={`${safe}-${idx}`}
+                              type="button"
+                              onClick={() => setZoomedImageUrl(safe)}
+                              className="bg-white p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full block"
+                              title="Clique para ampliar imagem do comentário"
+                            >
+                              <img src={safe} alt="Comentário do professor" className="w-auto max-w-full h-auto rounded block mx-auto" />
+                            </button>
                           ) : null;
                         })}
                       </div>
