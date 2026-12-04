@@ -104,7 +104,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 
 (function() {
   if (isExcludedCaveiraHost(window.location.hostname)) return;
-  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.5';
+  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.6';
   console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
 
   // Encerra eventual instância anterior do content script (quando a extensão é recarregada)
@@ -405,14 +405,14 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
     return questions.slice(0, maxItems).map((q, idx) => {
       if (!q || idx < 150) return q;
       const compacted = { ...q };
-      if (typeof compacted.content === 'string' && compacted.content.length > 600) {
-        compacted.content = compacted.content.slice(0, 600);
+      if (typeof compacted.content === 'string' && compacted.content.length > 2000) {
+        compacted.content = `${compacted.content.slice(0, 1999)}…`;
       }
-      if (typeof compacted.supportingContent === 'string' && compacted.supportingContent.length > 1500) {
-        compacted.supportingContent = compacted.supportingContent.slice(0, 1500);
+      if (typeof compacted.supportingContent === 'string' && compacted.supportingContent.length > 3000) {
+        compacted.supportingContent = `${compacted.supportingContent.slice(0, 2999)}…`;
       }
-      if (typeof compacted.teacherComment === 'string' && compacted.teacherComment.length > 500) {
-        compacted.teacherComment = compacted.teacherComment.slice(0, 500);
+      if (typeof compacted.teacherComment === 'string' && compacted.teacherComment.length > 4000) {
+        compacted.teacherComment = `${compacted.teacherComment.slice(0, 3999)}…`;
       }
       if (Array.isArray(compacted.alternatives) && compacted.alternatives.length > 6) {
         compacted.alternatives = compacted.alternatives.slice(0, 6);
@@ -1294,7 +1294,12 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
         if (existing) {
           const hasRawEntities = (s) => /&(?:[a-zA-Z][a-zA-Z0-9]{1,20}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/.test(String(s || ''));
           const needsCleanContent = Boolean(mergedApi.content && hasRawEntities(existing.content) && !hasRawEntities(mergedApi.content));
-          const needsComment = Boolean(mergedApi.teacherComment && (!existing.teacherComment || (hasRawEntities(existing.teacherComment) && !hasRawEntities(mergedApi.teacherComment))));
+          const needsComment = Boolean(
+            mergedApi.teacherComment &&
+            (!existing.teacherComment ||
+              (hasRawEntities(existing.teacherComment) && !hasRawEntities(mergedApi.teacherComment)) ||
+              mergedApi.teacherComment.length > existing.teacherComment.length + 20)
+          );
           const needsStats = existing.communityCorrectPct === undefined && mergedApi.communityCorrectPct !== undefined;
           const needsNote = !existing.userNote && mergedApi.userNote;
           const needsIds = (!existing.apiId && numericApiId) || (!existing.subjectId && mappedIds.subjectId) || (!existing.subtopicId && mappedIds.subtopicId);
@@ -1311,6 +1316,10 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
           const needsContentImgs = Boolean(
             Array.isArray(mergedApi.contentImages) &&
             mergedApi.contentImages.length > (Array.isArray(existing.contentImages) ? existing.contentImages.length : 0)
+          );
+          const needsCommentImgs = Boolean(
+            Array.isArray(mergedApi.teacherCommentImages) &&
+            mergedApi.teacherCommentImages.length > (Array.isArray(existing.teacherCommentImages) ? existing.teacherCommentImages.length : 0)
           );
           const needsContentHtml = Boolean(mergedApi.contentHtml && !existing.contentHtml);
           const needsSupportHtml = Boolean(mergedApi.supportingHtml && !existing.supportingHtml);
@@ -1329,6 +1338,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
             needsSupport ||
             needsSupportImgs ||
             needsContentImgs ||
+            needsCommentImgs ||
             needsContentHtml ||
             needsSupportHtml ||
             needsCommentHtml ||
@@ -1357,6 +1367,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
               ...(needsContentHtml ? { contentHtml: mergedApi.contentHtml } : {}),
               ...(needsComment ? { teacherComment: mergedApi.teacherComment, commentSource: mergedApi.commentSource || 'professor' } : {}),
               ...(needsCommentHtml ? { teacherCommentHtml: mergedApi.teacherCommentHtml } : {}),
+              ...(needsCommentImgs ? { teacherCommentImages: mergedApi.teacherCommentImages } : {}),
               ...(needsStats ? { communityCorrectPct: mergedApi.communityCorrectPct, communityErrorPct: mergedApi.communityErrorPct } : {}),
               ...(needsNote ? { userNote: mergedApi.userNote } : {}),
               ...(needsSupport ? { supportingContent: mergedApi.supportingContent } : {}),
@@ -9105,8 +9116,11 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
     const durationSeconds = Math.max(3, elapsedForThisQ);
 
     // Captura Comentário do Professor caso esteja aberto no card
-    const teacherComment = extractTeacherCommentFromCard(card) || apiData?.teacherComment || '';
-    const teacherCommentHtml = apiData?.teacherCommentHtml || '';
+    const domComment = extractTeacherCommentDataFromCard(card);
+    const apiCommentText = String(apiData?.teacherComment || '').trim();
+    const teacherComment = (apiCommentText.length >= (domComment.text || '').length ? apiCommentText : domComment.text) || '';
+    const teacherCommentHtml = apiData?.teacherCommentHtml || domComment.html || '';
+    const teacherCommentImages = mergeImageLists(apiData?.teacherCommentImages, domComment.images, null, 8);
     const finalAlternatives = alternatives.length > 0
       ? alternatives
       : (Array.isArray(apiData?.alternatives) && apiData.alternatives.length > 0
@@ -9158,6 +9172,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
       alternatives: finalAlternatives,
       teacherComment: teacherComment || undefined,
       ...(teacherCommentHtml ? { teacherCommentHtml } : {}),
+      ...(teacherCommentImages.length > 0 ? { teacherCommentImages } : {}),
       ...(commCorrectPct !== undefined ? { communityCorrectPct: commCorrectPct, communityErrorPct: commErrorPct } : {}),
       ...(apiData?.userNote ? { userNote: apiData.userNote } : {}),
       ...(apiData?.outdated !== undefined ? { outdated: Boolean(apiData.outdated) } : {}),
@@ -9961,14 +9976,15 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
     } catch (_) {}
   }
 
-  function extractTeacherCommentFromCard(card) {
-    if (!card) return '';
+  function extractTeacherCommentDataFromCard(card) {
+    if (!card) return { text: '', html: '', images: [] };
     const commentNodes = card.querySelectorAll(
       '.teacher-comment, .comment-teacher, .professor-comment, .comentario-professor, [class*="teacher-comment"], [class*="comentario"], [class*="gabarito-comentado"], .q-tab-panel'
     );
     for (const node of commentNodes) {
       const txt = (node.innerText || node.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
-      if (!txt || txt.length <= 45) continue;
+      const images = extractImagesFromElement(node, 8);
+      if ((!txt || txt.length <= 45) && images.length === 0) continue;
       const upper = txt.toUpperCase();
       if (
         upper.startsWith('SELECIONE') ||
@@ -9979,9 +9995,20 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
       ) {
         continue;
       }
-      return txt.slice(0, 2500);
+      const fmt = typeof node.innerHTML === 'string' && node.innerHTML
+        ? extractFormattedCaveiraHtml(node.innerHTML, { maxChars: 12000 })
+        : { text: '', html: '' };
+      return {
+        text: (fmt.text || txt).slice(0, 12000),
+        html: fmt.html || '',
+        images,
+      };
     }
-    return '';
+    return { text: '', html: '', images: [] };
+  }
+
+  function extractTeacherCommentFromCard(card) {
+    return extractTeacherCommentDataFromCard(card).text;
   }
 
   function extractCommunityStatsFromNode(rootNode) {
@@ -10043,7 +10070,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
       ) {
         continue;
       }
-      return txt.slice(0, 2500);
+      return txt.slice(0, 12000);
     }
     return '';
   }
@@ -10091,6 +10118,12 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
         patch.teacherComment = apiData.teacherComment;
         patch.commentSource = apiData.commentSource || 'professor';
       }
+      if (apiData.teacherCommentHtml) {
+        patch.teacherCommentHtml = apiData.teacherCommentHtml;
+      }
+      if (Array.isArray(apiData.teacherCommentImages) && apiData.teacherCommentImages.length > 0) {
+        patch.teacherCommentImages = apiData.teacherCommentImages;
+      }
       if (apiData.communityCorrectPct !== undefined) {
         patch.communityCorrectPct = apiData.communityCorrectPct;
         patch.communityErrorPct = apiData.communityErrorPct;
@@ -10104,9 +10137,11 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
     const inlineStats = extractCommunityStatsFromNode(card.querySelector('.stats-box') || card);
     if (inlineStats && patch.communityCorrectPct === undefined) Object.assign(patch, inlineStats);
 
-    const immediateProf = extractTeacherCommentFromCard(card);
-    if (immediateProf && !patch.teacherComment) {
-      patch.teacherComment = immediateProf;
+    const immediateProf = extractTeacherCommentDataFromCard(card);
+    if ((immediateProf.text || immediateProf.images.length > 0) && !patch.teacherComment) {
+      if (immediateProf.text) patch.teacherComment = immediateProf.text;
+      if (immediateProf.html) patch.teacherCommentHtml = immediateProf.html;
+      if (immediateProf.images.length > 0) patch.teacherCommentImages = immediateProf.images;
       patch.commentSource = 'professor';
     }
 
@@ -10127,9 +10162,11 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
         const existing = questionsCache.find(item => item && item.id === qId) || {};
         if (!patch.teacherComment && !existing.teacherComment && teacherTab && teacherTab !== activeTabBefore) {
           if (await saveScrollAndClick(teacherTab, 320)) {
-            const profTxt = extractTeacherCommentFromCard(card);
-            if (profTxt) {
-              patch.teacherComment = profTxt;
+            const profData = extractTeacherCommentDataFromCard(card);
+            if (profData.text || profData.images.length > 0) {
+              if (profData.text) patch.teacherComment = profData.text;
+              if (profData.html) patch.teacherCommentHtml = profData.html;
+              if (profData.images.length > 0) patch.teacherCommentImages = profData.images;
               patch.commentSource = 'professor';
             }
           }

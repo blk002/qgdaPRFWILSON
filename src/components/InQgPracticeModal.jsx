@@ -225,10 +225,13 @@ export default function InQgPracticeModal() {
           teacherName: res.teacherName || '',
         },
       }));
-      if (res.commentText || res.commentHtml) {
+      if (res.commentText || res.commentHtml || (res.commentImages && res.commentImages.length > 0)) {
         updateCaveiraQuestion?.(q.id, {
-          teacherComment: res.commentText || '',
+          ...(res.commentText ? { teacherComment: res.commentText } : {}),
           ...(res.commentHtml ? { teacherCommentHtml: res.commentHtml } : {}),
+          ...(res.commentImages && res.commentImages.length > 0
+            ? { teacherCommentImages: res.commentImages }
+            : {}),
         });
       }
     } else {

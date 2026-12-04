@@ -8231,6 +8231,7 @@
     const contentImages = mergeImgUrls(prev?.contentImages, incoming.contentImages);
     const teacherComment = pickRicherText(prev?.teacherComment, incoming.teacherComment);
     const teacherCommentHtml = pickRicherHtml(prev?.teacherCommentHtml, incoming.teacherCommentHtml);
+    const teacherCommentImages = mergeImgUrls(prev?.teacherCommentImages, incoming.teacherCommentImages);
     const userNote = incoming.userNote !== void 0 && incoming.userNote !== "" ? incoming.userNote : prev?.userNote || "";
     const mergeAlts = (prevAlts, incAlts) => {
       const pArr = Array.isArray(prevAlts) ? prevAlts : [];
@@ -8270,6 +8271,7 @@
       attempts,
       teacherComment,
       ...teacherCommentHtml ? { teacherCommentHtml } : {},
+      ...teacherCommentImages.length > 0 ? { teacherCommentImages } : {},
       commentSource: incoming.commentSource || prev?.commentSource || (teacherComment ? "professor" : ""),
       userNote,
       alternatives,
@@ -29339,7 +29341,7 @@ ${suffix}`;
   }
   function truncateFormattedHtml(rawHtml = "", maxChars = 6e3) {
     if (!rawHtml || maxChars <= 0) return rawHtml;
-    const tagOrTextRx = /(<\/?[a-z]+>|[^<]+)/gi;
+    const tagOrTextRx = /(<\/?[a-z]+>|[^<]+|<)/gi;
     const openStack = [];
     let visibleLen = 0;
     let out = "";
@@ -29347,7 +29349,7 @@ ${suffix}`;
     let m;
     while ((m = tagOrTextRx.exec(rawHtml)) !== null) {
       const tok = m[0];
-      if (tok.startsWith("<")) {
+      if (/^<\/?[a-z]+>$/i.test(tok)) {
         const closeMatch = tok.match(/^<\/([a-z]+)>$/i);
         if (closeMatch) {
           const name = closeMatch[1].toLowerCase();
@@ -29421,19 +29423,21 @@ ${suffix}`;
         tokens.push({ type: "close", tag: fmt });
       }
     };
-    const tokenRx = /(<[^>]+>|[^<]+)/g;
+    const tokenRx = /(<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?\/?>|[^<]+|<)/g;
     let match;
     while ((match = tokenRx.exec(cleaned)) !== null) {
       const part = match[0];
-      if (!part.startsWith("<")) {
+      if (!part.startsWith("<") || !part.endsWith(">")) {
         pushTextChunk(part);
         continue;
       }
-      const closeMatch = part.match(/^<\/\s*([a-zA-Z0-9]+)\b[^>]*>$/);
+      const closeMatch = part.match(/^<\/([a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*>$/);
       if (closeMatch) {
         const closeTag = closeMatch[1].toLowerCase();
         if (BLOCK_BREAK_CLOSE_TAGS.has(closeTag)) {
           pushBreak();
+        } else if (closeTag === "td" || closeTag === "th") {
+          pushTextChunk(" ");
         }
         for (let i = tagStack.length - 1; i >= 0; i -= 1) {
           if (tagStack[i].tagName === closeTag) {
@@ -29448,11 +29452,14 @@ ${suffix}`;
         }
         continue;
       }
-      const openMatch = part.match(/^<\s*([a-zA-Z0-9]+)\b([\s\S]*?)>$/);
-      if (!openMatch) continue;
+      const openMatch = part.match(/^<([a-zA-Z][a-zA-Z0-9:-]*)(\s[\s\S]*?)?\/?>$/);
+      if (!openMatch) {
+        pushTextChunk(part);
+        continue;
+      }
       const openTag = openMatch[1].toLowerCase();
       const attrsRaw = openMatch[2] || "";
-      const isSelfClosing = /\/\s*$/.test(attrsRaw) || VOID_TAGS.has(openTag);
+      const isSelfClosing = /\/\s*>$/.test(part) || VOID_TAGS.has(openTag);
       if (openTag === "br") {
         pushBreak();
         continue;
@@ -32168,7 +32175,7 @@ ${suffix}`;
     try {
       const json = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${apiId}/teacher-comment`, authHeader);
       const rawComment = json?.comment || json?.data?.comment || "";
-      const clean = sanitizeCaveiraHtml(rawComment, { maxChars: 6e3, maxImages: 4 });
+      const clean = sanitizeCaveiraHtml(rawComment, { maxChars: 12e3, maxImages: 8 });
       const teacherName = String(json?.teacher?.name || json?.data?.teacher?.name || "").trim();
       return {
         ok: true,

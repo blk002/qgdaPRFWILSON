@@ -364,7 +364,7 @@
   }
   function truncateFormattedHtml(rawHtml = "", maxChars = 6e3) {
     if (!rawHtml || maxChars <= 0) return rawHtml;
-    const tagOrTextRx = /(<\/?[a-z]+>|[^<]+)/gi;
+    const tagOrTextRx = /(<\/?[a-z]+>|[^<]+|<)/gi;
     const openStack = [];
     let visibleLen = 0;
     let out = "";
@@ -372,7 +372,7 @@
     let m;
     while ((m = tagOrTextRx.exec(rawHtml)) !== null) {
       const tok = m[0];
-      if (tok.startsWith("<")) {
+      if (/^<\/?[a-z]+>$/i.test(tok)) {
         const closeMatch = tok.match(/^<\/([a-z]+)>$/i);
         if (closeMatch) {
           const name = closeMatch[1].toLowerCase();
@@ -446,19 +446,21 @@
         tokens.push({ type: "close", tag: fmt });
       }
     };
-    const tokenRx = /(<[^>]+>|[^<]+)/g;
+    const tokenRx = /(<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?\/?>|[^<]+|<)/g;
     let match;
     while ((match = tokenRx.exec(cleaned)) !== null) {
       const part = match[0];
-      if (!part.startsWith("<")) {
+      if (!part.startsWith("<") || !part.endsWith(">")) {
         pushTextChunk(part);
         continue;
       }
-      const closeMatch = part.match(/^<\/\s*([a-zA-Z0-9]+)\b[^>]*>$/);
+      const closeMatch = part.match(/^<\/([a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*>$/);
       if (closeMatch) {
         const closeTag = closeMatch[1].toLowerCase();
         if (BLOCK_BREAK_CLOSE_TAGS.has(closeTag)) {
           pushBreak();
+        } else if (closeTag === "td" || closeTag === "th") {
+          pushTextChunk(" ");
         }
         for (let i = tagStack.length - 1; i >= 0; i -= 1) {
           if (tagStack[i].tagName === closeTag) {
@@ -473,11 +475,14 @@
         }
         continue;
       }
-      const openMatch = part.match(/^<\s*([a-zA-Z0-9]+)\b([\s\S]*?)>$/);
-      if (!openMatch) continue;
+      const openMatch = part.match(/^<([a-zA-Z][a-zA-Z0-9:-]*)(\s[\s\S]*?)?\/?>$/);
+      if (!openMatch) {
+        pushTextChunk(part);
+        continue;
+      }
       const openTag = openMatch[1].toLowerCase();
       const attrsRaw = openMatch[2] || "";
-      const isSelfClosing = /\/\s*$/.test(attrsRaw) || VOID_TAGS.has(openTag);
+      const isSelfClosing = /\/\s*>$/.test(part) || VOID_TAGS.has(openTag);
       if (openTag === "br") {
         pushBreak();
         continue;
@@ -1024,10 +1029,14 @@
       const charlieRaw = item.charlie_comment || item.charlie || item.ai_explanation || "";
       const rawTeacherHtml = typeof teacherRaw === "string" ? teacherRaw : teacherRaw?.text || teacherRaw?.content || "";
       const rawCharlieHtml = typeof charlieRaw === "string" ? charlieRaw : charlieRaw?.text || charlieRaw?.content || "";
-      const teacherFmt = extractFormattedCaveiraHtml(rawTeacherHtml, { maxChars: 6e3 });
-      const charlieFmt = !teacherFmt.text ? extractFormattedCaveiraHtml(rawCharlieHtml, { maxChars: 6e3 }) : null;
+      const teacherFmt = extractFormattedCaveiraHtml(rawTeacherHtml, { maxChars: 12e3 });
+      const charlieFmt = !teacherFmt.text ? extractFormattedCaveiraHtml(rawCharlieHtml, { maxChars: 12e3 }) : null;
       const commentText = teacherFmt.text || stripHtml(rawTeacherHtml) || (charlieFmt?.text || stripHtml(rawCharlieHtml));
       const commentHtml = (teacherFmt.text ? teacherFmt.html : charlieFmt?.html) || "";
+      const commentImages = dedupeUrls(
+        extractImageUrlsFromHtml(teacherFmt.text || rawTeacherHtml ? rawTeacherHtml : rawCharlieHtml, 8),
+        8
+      );
       const commentSource = teacherRaw ? "professor" : charlieRaw ? "charlie" : "";
       const stats = item.statistics || item.stats || item.estatisticas || {};
       let corrPct = Number(stats.correct_percentage ?? stats.hits_percentage ?? item.correct_percentage ?? item.hits_percentage);
@@ -1064,7 +1073,7 @@
         });
       }
       const hasQuestionSignal = Boolean(
-        explicitCode || contentText || subtopicPathStr || alternatives.length > 0 || commentText || banca || hasPct || item.last_answer_status !== void 0 || item.question_code
+        explicitCode || contentText || subtopicPathStr || alternatives.length > 0 || commentText || commentImages.length > 0 || banca || hasPct || item.last_answer_status !== void 0 || item.question_code
       );
       if (!hasQuestionSignal) {
         return null;
@@ -1093,6 +1102,7 @@
         ...lastStatus !== void 0 && lastStatus !== null ? { lastAnswerStatus: lastStatus } : {},
         ...commentText ? { teacherComment: commentText, commentSource } : {},
         ...commentHtml ? { teacherCommentHtml: commentHtml } : {},
+        ...commentImages.length > 0 ? { teacherCommentImages: commentImages } : {},
         ...hasPct ? { communityCorrectPct: Math.round(corrPct), communityErrorPct: Math.max(0, 100 - Math.round(corrPct)) } : {},
         ...noteRaw ? { userNote: stripHtml(String(noteRaw)).slice(0, 1e3) } : {},
         ...banca ? { banca } : {},

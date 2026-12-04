@@ -375,6 +375,9 @@ export default function RaioXNotebook({
             const safeContentImgs = Array.isArray(q.contentImages)
               ? q.contentImages.map((u) => getSafeImageUrl(u)).filter(Boolean)
               : [];
+            const safeTeacherCommentImgs = Array.isArray(q.teacherCommentImages)
+              ? q.teacherCommentImages.map((u) => getSafeImageUrl(u)).filter(Boolean)
+              : [];
             const hasSupport = Boolean(decodedSupport || safeSupportImgs.length > 0);
             const isSupportExpanded = expandedSupports[q.id] !== undefined ? Boolean(expandedSupports[q.id]) : !compactMode;
 
@@ -831,7 +834,7 @@ export default function RaioXNotebook({
                     )}
                   </div>
 
-                  {decodedTeacherComment && (
+                  {(decodedTeacherComment || safeTeacherCommentImgs.length > 0) && (
                     <button
                       type="button"
                       onClick={() => toggleComment(q.id)}
@@ -864,14 +867,14 @@ export default function RaioXNotebook({
 
                 {/* Comentário Expansível */}
                 <AnimatePresence>
-                  {decodedTeacherComment && isCommentOpen && (
+                  {(decodedTeacherComment || safeTeacherCommentImgs.length > 0) && isCommentOpen && (
                     <motion.div
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
                       className="overflow-hidden"
                     >
-                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line space-y-2.5">
                         <span className="font-semibold text-sky-700 dark:text-sky-400 flex items-center gap-1.5 mb-1.5">
                           {q.commentSource === 'charlie' ? (
                             <>
@@ -890,10 +893,32 @@ export default function RaioXNotebook({
                             </>
                           )}
                         </span>
-                        <RichQuestionText
-                          html={q.teacherCommentHtml}
-                          fallbackText={decodedTeacherComment}
-                        />
+                        {decodedTeacherComment && (
+                          <RichQuestionText
+                            html={q.teacherCommentHtml}
+                            fallbackText={decodedTeacherComment}
+                          />
+                        )}
+                        {safeTeacherCommentImgs.length > 0 && (
+                          <div className="flex flex-wrap gap-2.5 pt-1">
+                            {safeTeacherCommentImgs.map((imgUrl, idx) => (
+                              <button
+                                key={`${imgUrl}-${idx}`}
+                                type="button"
+                                onClick={() => setZoomedImageUrl(imgUrl)}
+                                className="bg-white rounded-xl p-2 border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full"
+                                title="Clique para ampliar imagem do comentário"
+                              >
+                                <img
+                                  src={imgUrl}
+                                  alt={`Imagem do comentário ${idx + 1}`}
+                                  loading="lazy"
+                                  className="max-h-72 max-w-full object-contain rounded-lg mx-auto"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </motion.div>
                   )}

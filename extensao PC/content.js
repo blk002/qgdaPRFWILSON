@@ -2615,7 +2615,7 @@ ${EXTRA_SHADOW_CSS}`;
   }
   function truncateFormattedHtml(rawHtml = "", maxChars = 6e3) {
     if (!rawHtml || maxChars <= 0) return rawHtml;
-    const tagOrTextRx = /(<\/?[a-z]+>|[^<]+)/gi;
+    const tagOrTextRx = /(<\/?[a-z]+>|[^<]+|<)/gi;
     const openStack = [];
     let visibleLen = 0;
     let out = "";
@@ -2623,7 +2623,7 @@ ${EXTRA_SHADOW_CSS}`;
     let m;
     while ((m = tagOrTextRx.exec(rawHtml)) !== null) {
       const tok = m[0];
-      if (tok.startsWith("<")) {
+      if (/^<\/?[a-z]+>$/i.test(tok)) {
         const closeMatch = tok.match(/^<\/([a-z]+)>$/i);
         if (closeMatch) {
           const name = closeMatch[1].toLowerCase();
@@ -2697,19 +2697,21 @@ ${EXTRA_SHADOW_CSS}`;
         tokens.push({ type: "close", tag: fmt });
       }
     };
-    const tokenRx = /(<[^>]+>|[^<]+)/g;
+    const tokenRx = /(<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?\/?>|[^<]+|<)/g;
     let match;
     while ((match = tokenRx.exec(cleaned)) !== null) {
       const part = match[0];
-      if (!part.startsWith("<")) {
+      if (!part.startsWith("<") || !part.endsWith(">")) {
         pushTextChunk(part);
         continue;
       }
-      const closeMatch = part.match(/^<\/\s*([a-zA-Z0-9]+)\b[^>]*>$/);
+      const closeMatch = part.match(/^<\/([a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*>$/);
       if (closeMatch) {
         const closeTag = closeMatch[1].toLowerCase();
         if (BLOCK_BREAK_CLOSE_TAGS.has(closeTag)) {
           pushBreak();
+        } else if (closeTag === "td" || closeTag === "th") {
+          pushTextChunk(" ");
         }
         for (let i = tagStack.length - 1; i >= 0; i -= 1) {
           if (tagStack[i].tagName === closeTag) {
@@ -2724,11 +2726,14 @@ ${EXTRA_SHADOW_CSS}`;
         }
         continue;
       }
-      const openMatch = part.match(/^<\s*([a-zA-Z0-9]+)\b([\s\S]*?)>$/);
-      if (!openMatch) continue;
+      const openMatch = part.match(/^<([a-zA-Z][a-zA-Z0-9:-]*)(\s[\s\S]*?)?\/?>$/);
+      if (!openMatch) {
+        pushTextChunk(part);
+        continue;
+      }
       const openTag = openMatch[1].toLowerCase();
       const attrsRaw = openMatch[2] || "";
-      const isSelfClosing = /\/\s*$/.test(attrsRaw) || VOID_TAGS.has(openTag);
+      const isSelfClosing = /\/\s*>$/.test(part) || VOID_TAGS.has(openTag);
       if (openTag === "br") {
         pushBreak();
         continue;
@@ -3762,7 +3767,7 @@ ${EXTRA_SHADOW_CSS}`;
   // extensao-src/entries/content.entry.js
   (function() {
     if (isExcludedCaveiraHost(window.location.hostname)) return;
-    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.9.5";
+    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.9.6";
     console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
     try {
       window.dispatchEvent(new CustomEvent("qg-caveira-teardown"));
@@ -4022,14 +4027,14 @@ ${EXTRA_SHADOW_CSS}`;
       return questions.slice(0, maxItems).map((q, idx) => {
         if (!q || idx < 150) return q;
         const compacted = { ...q };
-        if (typeof compacted.content === "string" && compacted.content.length > 600) {
-          compacted.content = compacted.content.slice(0, 600);
+        if (typeof compacted.content === "string" && compacted.content.length > 2e3) {
+          compacted.content = `${compacted.content.slice(0, 1999)}…`;
         }
-        if (typeof compacted.supportingContent === "string" && compacted.supportingContent.length > 1500) {
-          compacted.supportingContent = compacted.supportingContent.slice(0, 1500);
+        if (typeof compacted.supportingContent === "string" && compacted.supportingContent.length > 3e3) {
+          compacted.supportingContent = `${compacted.supportingContent.slice(0, 2999)}…`;
         }
-        if (typeof compacted.teacherComment === "string" && compacted.teacherComment.length > 500) {
-          compacted.teacherComment = compacted.teacherComment.slice(0, 500);
+        if (typeof compacted.teacherComment === "string" && compacted.teacherComment.length > 4e3) {
+          compacted.teacherComment = `${compacted.teacherComment.slice(0, 3999)}…`;
         }
         if (Array.isArray(compacted.alternatives) && compacted.alternatives.length > 6) {
           compacted.alternatives = compacted.alternatives.slice(0, 6);
@@ -4846,7 +4851,9 @@ ${EXTRA_SHADOW_CSS}`;
           if (existing) {
             const hasRawEntities = (s) => /&(?:[a-zA-Z][a-zA-Z0-9]{1,20}|#\d{1,7}|#x[0-9a-fA-F]{1,6});/.test(String(s || ""));
             const needsCleanContent = Boolean(mergedApi.content && hasRawEntities(existing.content) && !hasRawEntities(mergedApi.content));
-            const needsComment = Boolean(mergedApi.teacherComment && (!existing.teacherComment || hasRawEntities(existing.teacherComment) && !hasRawEntities(mergedApi.teacherComment)));
+            const needsComment = Boolean(
+              mergedApi.teacherComment && (!existing.teacherComment || hasRawEntities(existing.teacherComment) && !hasRawEntities(mergedApi.teacherComment) || mergedApi.teacherComment.length > existing.teacherComment.length + 20)
+            );
             const needsStats = existing.communityCorrectPct === void 0 && mergedApi.communityCorrectPct !== void 0;
             const needsNote = !existing.userNote && mergedApi.userNote;
             const needsIds = !existing.apiId && numericApiId || !existing.subjectId && mappedIds.subjectId || !existing.subtopicId && mappedIds.subtopicId;
@@ -4859,13 +4866,16 @@ ${EXTRA_SHADOW_CSS}`;
             const needsContentImgs = Boolean(
               Array.isArray(mergedApi.contentImages) && mergedApi.contentImages.length > (Array.isArray(existing.contentImages) ? existing.contentImages.length : 0)
             );
+            const needsCommentImgs = Boolean(
+              Array.isArray(mergedApi.teacherCommentImages) && mergedApi.teacherCommentImages.length > (Array.isArray(existing.teacherCommentImages) ? existing.teacherCommentImages.length : 0)
+            );
             const needsContentHtml = Boolean(mergedApi.contentHtml && !existing.contentHtml);
             const needsSupportHtml = Boolean(mergedApi.supportingHtml && !existing.supportingHtml);
             const needsCommentHtml = Boolean(mergedApi.teacherCommentHtml && !existing.teacherCommentHtml);
             const needsAltHtml = Boolean(
               Array.isArray(mergedApi.alternatives) && mergedApi.alternatives.some((a) => a && a.html) && (!Array.isArray(existing.alternatives) || existing.alternatives.every((a) => !a?.html))
             );
-            if (needsCleanContent || needsComment || needsStats || needsNote || needsIds || needsSupport || needsSupportImgs || needsContentImgs || needsContentHtml || needsSupportHtml || needsCommentHtml || needsAltHtml) {
+            if (needsCleanContent || needsComment || needsStats || needsNote || needsIds || needsSupport || needsSupportImgs || needsContentImgs || needsCommentImgs || needsContentHtml || needsSupportHtml || needsCommentHtml || needsAltHtml) {
               const mergedAltsWithHtml = needsAltHtml ? Array.isArray(existing.alternatives) && existing.alternatives.length > 0 ? existing.alternatives.map((exAlt) => {
                 if (!exAlt || exAlt.html) return exAlt;
                 const letter = String(exAlt.letter || "").trim().toUpperCase();
@@ -4885,6 +4895,7 @@ ${EXTRA_SHADOW_CSS}`;
                 ...needsContentHtml ? { contentHtml: mergedApi.contentHtml } : {},
                 ...needsComment ? { teacherComment: mergedApi.teacherComment, commentSource: mergedApi.commentSource || "professor" } : {},
                 ...needsCommentHtml ? { teacherCommentHtml: mergedApi.teacherCommentHtml } : {},
+                ...needsCommentImgs ? { teacherCommentImages: mergedApi.teacherCommentImages } : {},
                 ...needsStats ? { communityCorrectPct: mergedApi.communityCorrectPct, communityErrorPct: mergedApi.communityErrorPct } : {},
                 ...needsNote ? { userNote: mergedApi.userNote } : {},
                 ...needsSupport ? { supportingContent: mergedApi.supportingContent } : {},
@@ -11594,8 +11605,11 @@ ${EXTRA_SHADOW_CSS}`;
       }
       const elapsedForThisQ = questionTimers.get(qId) || timerSeconds || 10;
       const durationSeconds = Math.max(3, elapsedForThisQ);
-      const teacherComment = extractTeacherCommentFromCard(card) || apiData?.teacherComment || "";
-      const teacherCommentHtml = apiData?.teacherCommentHtml || "";
+      const domComment = extractTeacherCommentDataFromCard(card);
+      const apiCommentText = String(apiData?.teacherComment || "").trim();
+      const teacherComment = (apiCommentText.length >= (domComment.text || "").length ? apiCommentText : domComment.text) || "";
+      const teacherCommentHtml = apiData?.teacherCommentHtml || domComment.html || "";
+      const teacherCommentImages = mergeImageLists(apiData?.teacherCommentImages, domComment.images, null, 8);
       const finalAlternatives = alternatives.length > 0 ? alternatives : Array.isArray(apiData?.alternatives) && apiData.alternatives.length > 0 ? apiData.alternatives.map((a) => ({
         letter: String(a.letter || a.answer || "").toUpperCase(),
         text: a.text || "",
@@ -11638,6 +11652,7 @@ ${EXTRA_SHADOW_CSS}`;
         alternatives: finalAlternatives,
         teacherComment: teacherComment || void 0,
         ...teacherCommentHtml ? { teacherCommentHtml } : {},
+        ...teacherCommentImages.length > 0 ? { teacherCommentImages } : {},
         ...commCorrectPct !== void 0 ? { communityCorrectPct: commCorrectPct, communityErrorPct: commErrorPct } : {},
         ...apiData?.userNote ? { userNote: apiData.userNote } : {},
         ...apiData?.outdated !== void 0 ? { outdated: Boolean(apiData.outdated) } : {},
@@ -12311,21 +12326,30 @@ ${EXTRA_SHADOW_CSS}`;
       } catch (_) {
       }
     }
-    function extractTeacherCommentFromCard(card) {
-      if (!card) return "";
+    function extractTeacherCommentDataFromCard(card) {
+      if (!card) return { text: "", html: "", images: [] };
       const commentNodes = card.querySelectorAll(
         '.teacher-comment, .comment-teacher, .professor-comment, .comentario-professor, [class*="teacher-comment"], [class*="comentario"], [class*="gabarito-comentado"], .q-tab-panel'
       );
       for (const node of commentNodes) {
         const txt = (node.innerText || node.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
-        if (!txt || txt.length <= 45) continue;
+        const images = extractImagesFromElement(node, 8);
+        if ((!txt || txt.length <= 45) && images.length === 0) continue;
         const upper = txt.toUpperCase();
         if (upper.startsWith("SELECIONE") || txt.includes("Estatísticas da questão") || txt.includes("Acertos e erros") || txt.includes("Digite seu comentário") || txt.includes("Nenhum comentário ainda")) {
           continue;
         }
-        return txt.slice(0, 2500);
+        const fmt = typeof node.innerHTML === "string" && node.innerHTML ? extractFormattedCaveiraHtml(node.innerHTML, { maxChars: 12e3 }) : { text: "", html: "" };
+        return {
+          text: (fmt.text || txt).slice(0, 12e3),
+          html: fmt.html || "",
+          images
+        };
       }
-      return "";
+      return { text: "", html: "", images: [] };
+    }
+    function extractTeacherCommentFromCard(card) {
+      return extractTeacherCommentDataFromCard(card).text;
     }
     function extractCommunityStatsFromNode(rootNode) {
       if (!rootNode) return null;
@@ -12381,7 +12405,7 @@ ${EXTRA_SHADOW_CSS}`;
         if (/^(?:carregando|gerando|nenhum coment|pergunte ao charlie|digite seu coment)/i.test(txt) || txt.includes("Estatísticas da questão")) {
           continue;
         }
-        return txt.slice(0, 2500);
+        return txt.slice(0, 12e3);
       }
       return "";
     }
@@ -12413,6 +12437,12 @@ ${EXTRA_SHADOW_CSS}`;
           patch.teacherComment = apiData.teacherComment;
           patch.commentSource = apiData.commentSource || "professor";
         }
+        if (apiData.teacherCommentHtml) {
+          patch.teacherCommentHtml = apiData.teacherCommentHtml;
+        }
+        if (Array.isArray(apiData.teacherCommentImages) && apiData.teacherCommentImages.length > 0) {
+          patch.teacherCommentImages = apiData.teacherCommentImages;
+        }
         if (apiData.communityCorrectPct !== void 0) {
           patch.communityCorrectPct = apiData.communityCorrectPct;
           patch.communityErrorPct = apiData.communityErrorPct;
@@ -12423,9 +12453,11 @@ ${EXTRA_SHADOW_CSS}`;
       }
       const inlineStats = extractCommunityStatsFromNode(card.querySelector(".stats-box") || card);
       if (inlineStats && patch.communityCorrectPct === void 0) Object.assign(patch, inlineStats);
-      const immediateProf = extractTeacherCommentFromCard(card);
-      if (immediateProf && !patch.teacherComment) {
-        patch.teacherComment = immediateProf;
+      const immediateProf = extractTeacherCommentDataFromCard(card);
+      if ((immediateProf.text || immediateProf.images.length > 0) && !patch.teacherComment) {
+        if (immediateProf.text) patch.teacherComment = immediateProf.text;
+        if (immediateProf.html) patch.teacherCommentHtml = immediateProf.html;
+        if (immediateProf.images.length > 0) patch.teacherCommentImages = immediateProf.images;
         patch.commentSource = "professor";
       }
       const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -12444,9 +12476,11 @@ ${EXTRA_SHADOW_CSS}`;
           const existing = questionsCache.find((item) => item && item.id === qId) || {};
           if (!patch.teacherComment && !existing.teacherComment && teacherTab && teacherTab !== activeTabBefore) {
             if (await saveScrollAndClick(teacherTab, 320)) {
-              const profTxt = extractTeacherCommentFromCard(card);
-              if (profTxt) {
-                patch.teacherComment = profTxt;
+              const profData = extractTeacherCommentDataFromCard(card);
+              if (profData.text || profData.images.length > 0) {
+                if (profData.text) patch.teacherComment = profData.text;
+                if (profData.html) patch.teacherCommentHtml = profData.html;
+                if (profData.images.length > 0) patch.teacherCommentImages = profData.images;
                 patch.commentSource = "professor";
               }
             }

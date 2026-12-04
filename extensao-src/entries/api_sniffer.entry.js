@@ -448,11 +448,15 @@ import { extractFormattedCaveiraHtml } from '../content/caveiraHtmlSanitizer.js'
     const charlieRaw = item.charlie_comment || item.charlie || item.ai_explanation || '';
     const rawTeacherHtml = typeof teacherRaw === 'string' ? teacherRaw : (teacherRaw?.text || teacherRaw?.content || '');
     const rawCharlieHtml = typeof charlieRaw === 'string' ? charlieRaw : (charlieRaw?.text || charlieRaw?.content || '');
-    const teacherFmt = extractFormattedCaveiraHtml(rawTeacherHtml, { maxChars: 6000 });
-    const charlieFmt = !teacherFmt.text ? extractFormattedCaveiraHtml(rawCharlieHtml, { maxChars: 6000 }) : null;
+    const teacherFmt = extractFormattedCaveiraHtml(rawTeacherHtml, { maxChars: 12000 });
+    const charlieFmt = !teacherFmt.text ? extractFormattedCaveiraHtml(rawCharlieHtml, { maxChars: 12000 }) : null;
     const commentText = (teacherFmt.text || stripHtml(rawTeacherHtml))
       || (charlieFmt?.text || stripHtml(rawCharlieHtml));
     const commentHtml = (teacherFmt.text ? teacherFmt.html : charlieFmt?.html) || '';
+    const commentImages = dedupeUrls(
+      extractImageUrlsFromHtml(teacherFmt.text || rawTeacherHtml ? rawTeacherHtml : rawCharlieHtml, 8),
+      8
+    );
     const commentSource = teacherRaw ? 'professor' : (charlieRaw ? 'charlie' : '');
 
     const stats = item.statistics || item.stats || item.estatisticas || {};
@@ -514,6 +518,7 @@ import { extractFormattedCaveiraHtml } from '../content/caveiraHtmlSanitizer.js'
       subtopicPathStr ||
       alternatives.length > 0 ||
       commentText ||
+      commentImages.length > 0 ||
       banca ||
       hasPct ||
       item.last_answer_status !== undefined ||
@@ -547,6 +552,7 @@ import { extractFormattedCaveiraHtml } from '../content/caveiraHtmlSanitizer.js'
       ...(lastStatus !== undefined && lastStatus !== null ? { lastAnswerStatus: lastStatus } : {}),
       ...(commentText ? { teacherComment: commentText, commentSource } : {}),
       ...(commentHtml ? { teacherCommentHtml: commentHtml } : {}),
+      ...(commentImages.length > 0 ? { teacherCommentImages: commentImages } : {}),
       ...(hasPct ? { communityCorrectPct: Math.round(corrPct), communityErrorPct: Math.max(0, 100 - Math.round(corrPct)) } : {}),
       ...(noteRaw ? { userNote: stripHtml(String(noteRaw)).slice(0, 1000) } : {}),
       ...(banca ? { banca } : {}),

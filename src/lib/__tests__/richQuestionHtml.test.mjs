@@ -39,3 +39,16 @@ test('hasRichQuestionFormatting retorna false para texto simples', () => {
   assert.equal(hasRichQuestionFormatting(''), false);
   assert.equal(hasRichQuestionFormatting('Texto puro sem tags'), false);
 });
+
+test('parseRichQuestionHtml preserva "<" literal sem truncar nem engolir texto', () => {
+  const serialize = (nodes) =>
+    nodes
+      .map((n) => (n.type === 'text' ? n.value : n.type === 'br' ? '<br>' : `<${n.tag}>${serialize(n.children)}</${n.tag}>`))
+      .join('');
+
+  const r1 = serialize(parseRichQuestionHtml('Resposta: “Ninguém” (sujeito <- simples) e <strong>continua</strong>.'));
+  assert.equal(r1, 'Resposta: “Ninguém” (sujeito <- simples) e <strong>continua</strong>.');
+
+  const r2 = serialize(parseRichQuestionHtml('Se x < 5 e y > 2, então <u>OK</u>.'));
+  assert.equal(r2, 'Se x < 5 e y > 2, então <u>OK</u>.');
+});

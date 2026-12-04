@@ -32,12 +32,12 @@ export function parseRichQuestionHtml(html = '') {
 
   const root = { type: 'root', children: [] };
   const stack = [{ tag: 'root', node: root }];
-  const tokenRx = /(<[^>]+>|[^<]+)/g;
+  const tokenRx = /(<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?\/?>|[^<]+|<)/g;
   let match;
 
   while ((match = tokenRx.exec(cleaned)) !== null) {
     const token = match[0];
-    if (!token.startsWith('<')) {
+    if (!token.startsWith('<') || !token.endsWith('>')) {
       const decoded = decodeHtmlEntities(token);
       if (decoded) {
         stack[stack.length - 1].node.children.push({ type: 'text', value: decoded });
@@ -45,7 +45,7 @@ export function parseRichQuestionHtml(html = '') {
       continue;
     }
 
-    const closeMatch = token.match(/^<\/\s*([a-zA-Z0-9]+)\b[^>]*>$/);
+    const closeMatch = token.match(/^<\/([a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*>$/);
     if (closeMatch) {
       const rawTag = closeMatch[1].toLowerCase();
       const canonical = TAG_CANONICAL[rawTag];
@@ -59,8 +59,14 @@ export function parseRichQuestionHtml(html = '') {
       continue;
     }
 
-    const openMatch = token.match(/^<\s*([a-zA-Z0-9]+)\b([\s\S]*?)>$/);
-    if (!openMatch) continue;
+    const openMatch = token.match(/^<([a-zA-Z][a-zA-Z0-9:-]*)(\s[\s\S]*?)?\/?>$/);
+    if (!openMatch) {
+      const decoded = decodeHtmlEntities(token);
+      if (decoded) {
+        stack[stack.length - 1].node.children.push({ type: 'text', value: decoded });
+      }
+      continue;
+    }
     const rawTag = openMatch[1].toLowerCase();
 
     if (rawTag === 'br') {
@@ -70,7 +76,7 @@ export function parseRichQuestionHtml(html = '') {
 
     if (!ALLOWED_TAGS.has(rawTag)) continue;
     const canonical = TAG_CANONICAL[rawTag];
-    const isSelfClosing = /\/\s*$/.test(openMatch[2] || '');
+    const isSelfClosing = /\/\s*>$/.test(token);
     if (isSelfClosing) continue;
 
     const tagNode = { type: 'tag', tag: canonical, children: [] };

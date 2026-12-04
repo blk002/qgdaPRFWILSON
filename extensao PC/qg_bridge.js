@@ -200,14 +200,14 @@
       return questions.slice(0, maxItems).map((q, idx) => {
         if (!q || idx < 150) return q;
         const compacted = { ...q };
-        if (typeof compacted.content === "string" && compacted.content.length > 600) {
-          compacted.content = compacted.content.slice(0, 600);
+        if (typeof compacted.content === "string" && compacted.content.length > 2e3) {
+          compacted.content = `${compacted.content.slice(0, 1999)}…`;
         }
-        if (typeof compacted.supportingContent === "string" && compacted.supportingContent.length > 1500) {
-          compacted.supportingContent = compacted.supportingContent.slice(0, 1500);
+        if (typeof compacted.supportingContent === "string" && compacted.supportingContent.length > 3e3) {
+          compacted.supportingContent = `${compacted.supportingContent.slice(0, 2999)}…`;
         }
-        if (typeof compacted.teacherComment === "string" && compacted.teacherComment.length > 500) {
-          compacted.teacherComment = compacted.teacherComment.slice(0, 500);
+        if (typeof compacted.teacherComment === "string" && compacted.teacherComment.length > 4e3) {
+          compacted.teacherComment = `${compacted.teacherComment.slice(0, 3999)}…`;
         }
         if (Array.isArray(compacted.alternatives) && compacted.alternatives.length > 6) {
           compacted.alternatives = compacted.alternatives.slice(0, 6);

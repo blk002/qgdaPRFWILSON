@@ -200,7 +200,7 @@ function detectFormatsForOpenTag(tagName, attrsRaw) {
 
 function truncateFormattedHtml(rawHtml = '', maxChars = 6000) {
   if (!rawHtml || maxChars <= 0) return rawHtml;
-  const tagOrTextRx = /(<\/?[a-z]+>|[^<]+)/gi;
+  const tagOrTextRx = /(<\/?[a-z]+>|[^<]+|<)/gi;
   const openStack = [];
   let visibleLen = 0;
   let out = '';
@@ -209,7 +209,7 @@ function truncateFormattedHtml(rawHtml = '', maxChars = 6000) {
 
   while ((m = tagOrTextRx.exec(rawHtml)) !== null) {
     const tok = m[0];
-    if (tok.startsWith('<')) {
+    if (/^<\/?[a-z]+>$/i.test(tok)) {
       const closeMatch = tok.match(/^<\/([a-z]+)>$/i);
       if (closeMatch) {
         const name = closeMatch[1].toLowerCase();
@@ -306,20 +306,22 @@ export function extractFormattedCaveiraHtml(rawHtml = '', { maxChars = 6000 } = 
     }
   };
 
-  const tokenRx = /(<[^>]+>|[^<]+)/g;
+  const tokenRx = /(<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?\/?>|[^<]+|<)/g;
   let match;
   while ((match = tokenRx.exec(cleaned)) !== null) {
     const part = match[0];
-    if (!part.startsWith('<')) {
+    if (!part.startsWith('<') || !part.endsWith('>')) {
       pushTextChunk(part);
       continue;
     }
 
-    const closeMatch = part.match(/^<\/\s*([a-zA-Z0-9]+)\b[^>]*>$/);
+    const closeMatch = part.match(/^<\/([a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*>$/);
     if (closeMatch) {
       const closeTag = closeMatch[1].toLowerCase();
       if (BLOCK_BREAK_CLOSE_TAGS.has(closeTag)) {
         pushBreak();
+      } else if (closeTag === 'td' || closeTag === 'th') {
+        pushTextChunk(' ');
       }
       for (let i = tagStack.length - 1; i >= 0; i -= 1) {
         if (tagStack[i].tagName === closeTag) {
@@ -335,11 +337,14 @@ export function extractFormattedCaveiraHtml(rawHtml = '', { maxChars = 6000 } = 
       continue;
     }
 
-    const openMatch = part.match(/^<\s*([a-zA-Z0-9]+)\b([\s\S]*?)>$/);
-    if (!openMatch) continue;
+    const openMatch = part.match(/^<([a-zA-Z][a-zA-Z0-9:-]*)(\s[\s\S]*?)?\/?>$/);
+    if (!openMatch) {
+      pushTextChunk(part);
+      continue;
+    }
     const openTag = openMatch[1].toLowerCase();
     const attrsRaw = openMatch[2] || '';
-    const isSelfClosing = /\/\s*$/.test(attrsRaw) || VOID_TAGS.has(openTag);
+    const isSelfClosing = /\/\s*>$/.test(part) || VOID_TAGS.has(openTag);
 
     if (openTag === 'br') {
       pushBreak();

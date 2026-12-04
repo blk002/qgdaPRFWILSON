@@ -186,6 +186,7 @@ export function mergeQuestionRecords(prev = null, incoming = {}) {
   const contentImages = mergeImgUrls(prev?.contentImages, incoming.contentImages);
   const teacherComment = pickRicherText(prev?.teacherComment, incoming.teacherComment);
   const teacherCommentHtml = pickRicherHtml(prev?.teacherCommentHtml, incoming.teacherCommentHtml);
+  const teacherCommentImages = mergeImgUrls(prev?.teacherCommentImages, incoming.teacherCommentImages);
   const userNote = (incoming.userNote !== undefined && incoming.userNote !== '')
     ? incoming.userNote
     : (prev?.userNote || '');
@@ -240,6 +241,7 @@ export function mergeQuestionRecords(prev = null, incoming = {}) {
     attempts,
     teacherComment,
     ...(teacherCommentHtml ? { teacherCommentHtml } : {}),
+    ...(teacherCommentImages.length > 0 ? { teacherCommentImages } : {}),
     commentSource: incoming.commentSource || prev?.commentSource || (teacherComment ? 'professor' : ''),
     userNote,
     alternatives,

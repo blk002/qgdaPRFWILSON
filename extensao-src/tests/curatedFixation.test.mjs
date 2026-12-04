@@ -550,4 +550,38 @@ test('extractFormattedCaveiraHtml e normalizeApiQuestion preservam destaque inli
   assert.ok(!/script|onerror|onclick|javascript:/i.test(xss.html));
 });
 
+test('extractFormattedCaveiraHtml e sanitizeCaveiraHtml não truncam em "<" literal, separam células de tabela e preservam imagens de comentário', () => {
+  const unclosedLt = extractFormattedCaveiraHtml(
+    '<p>Resposta: &ldquo;Ningu&eacute;m&rdquo; (sujeito < simples) e continua o texto completo aqui.</p>'
+  );
+  assert.equal(
+    unclosedLt.text,
+    'Resposta: “Ninguém” (sujeito < simples) e continua o texto completo aqui.'
+  );
+
+  const literalLtRaw = extractFormattedCaveiraHtml(
+    '<p>Resposta: “Ninguém” (sujeito <- simples) e continua <strong>normalmente</strong>.</p>'
+  );
+  assert.equal(
+    literalLtRaw.text,
+    'Resposta: “Ninguém” (sujeito <- simples) e continua normalmente.'
+  );
+  assert.equal(
+    literalLtRaw.html,
+    'Resposta: “Ninguém” (sujeito &lt;- simples) e continua <strong>normalmente</strong>.'
+  );
+
+  const mathInequality = extractFormattedCaveiraHtml('<p>Se x < 5 e y > 2, então <b>vale</b>.</p>');
+  assert.equal(mathInequality.text, 'Se x < 5 e y > 2, então vale.');
+  assert.equal(mathInequality.html, 'Se x &lt; 5 e y &gt; 2, então <strong>vale</strong>.');
+
+  const tableHtml = sanitizeCaveiraHtml(
+    '<p>Veja s&oacute;:</p><table><tr><td>TRECHO ORIGINAL</td><td>Ningu&eacute;m ignora</td></tr></table><p><img src="https://cdn.caveira.com/comentario.png"></p><p>Conclus&atilde;o final.</p>',
+    { maxChars: 12000, maxImages: 8 }
+  );
+  assert.match(tableHtml.text, /TRECHO ORIGINAL Ninguém ignora/);
+  assert.match(tableHtml.text, /Conclusão final\./);
+  assert.deepEqual(tableHtml.images, ['https://cdn.caveira.com/comentario.png']);
+});
+
 console.log(`\n🎉 ${passed} suítes de curadoria passaram 100%!`);

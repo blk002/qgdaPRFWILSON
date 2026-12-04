@@ -1551,7 +1551,7 @@ async function handleFetchQuestionComment(payload = {}) {
   try {
     const json = await caveiraApiGetJson(`${CAVEIRA_API_BASE}/question-database/${apiId}/teacher-comment`, authHeader);
     const rawComment = json?.comment || json?.data?.comment || '';
-    const clean = sanitizeCaveiraHtml(rawComment, { maxChars: 6000, maxImages: 4 });
+    const clean = sanitizeCaveiraHtml(rawComment, { maxChars: 12000, maxImages: 8 });
     const teacherName = String(json?.teacher?.name || json?.data?.teacher?.name || '').trim();
     return {
       ok: true,

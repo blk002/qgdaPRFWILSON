@@ -233,8 +233,9 @@ const enrichCaveiraQuestionPayload = (prev = null, incoming = {}) => {
   const contentHtml = pickRicherHtml(prev?.contentHtml, incoming.contentHtml);
   const supportingContent = pickRicherText(prev?.supportingContent, incoming.supportingContent);
   const supportingHtml = pickRicherHtml(prev?.supportingHtml, incoming.supportingHtml);
-  const teacherComment = decodeHtmlEntities(merged.teacherComment || '');
+  const teacherComment = pickRicherText(prev?.teacherComment, incoming.teacherComment);
   const teacherCommentHtml = pickRicherHtml(prev?.teacherCommentHtml, incoming.teacherCommentHtml);
+  const teacherCommentImages = mergeImageUrlArrays(prev?.teacherCommentImages, incoming.teacherCommentImages);
   const supportingImages = mergeImageUrlArrays(prev?.supportingImages, incoming.supportingImages);
   const contentImages = mergeImageUrlArrays(prev?.contentImages, incoming.contentImages);
   const alternatives = mergeAlternativesWithHtml(prev?.alternatives, incoming.alternatives);
@@ -253,6 +254,7 @@ const enrichCaveiraQuestionPayload = (prev = null, incoming = {}) => {
     ...(supportingHtml ? { supportingHtml } : { supportingHtml: '' }),
     ...(teacherComment ? { teacherComment } : {}),
     ...(teacherCommentHtml ? { teacherCommentHtml } : { teacherCommentHtml: '' }),
+    ...(teacherCommentImages.length > 0 ? { teacherCommentImages } : {}),
     ...(alternatives !== undefined ? { alternatives } : {}),
     ...(supportingImages.length > 0 ? { supportingImages } : {}),
     ...(contentImages.length > 0 ? { contentImages } : {}),
@@ -2271,8 +2273,9 @@ export const useStore = create(
                   fsrsRequested: prev.fsrsRequested,
                   priorityReview: prev.priorityReview,
                   userNote: (prev.userNote !== undefined && prev.userNote !== '') ? prev.userNote : (q.userNote || ''),
-                  teacherComment: prev.teacherComment || q.teacherComment || '',
+                  teacherComment: pickRicherText(prev.teacherComment, q.teacherComment),
                   teacherCommentHtml: pickRicherHtml(prev.teacherCommentHtml, q.teacherCommentHtml),
+                  teacherCommentImages: mergeImageUrlArrays(prev.teacherCommentImages, q.teacherCommentImages),
                   contentHtml: pickRicherHtml(prev.contentHtml, q.contentHtml),
                   supportingContent: pickRicherText(prev.supportingContent, q.supportingContent),
                   supportingHtml: pickRicherHtml(prev.supportingHtml, q.supportingHtml),
@@ -2290,8 +2293,9 @@ export const useStore = create(
                   mirrorProven: Boolean(prev.mirrorProven || q.mirrorProven),
                   mirrorQuestionId: q.mirrorQuestionId || prev.mirrorQuestionId || '',
                   mirrorProvenAt: q.mirrorProvenAt || prev.mirrorProvenAt || null,
-                  teacherComment: q.teacherComment || prev.teacherComment || '',
+                  teacherComment: pickRicherText(prev.teacherComment, q.teacherComment),
                   teacherCommentHtml: pickRicherHtml(prev.teacherCommentHtml, q.teacherCommentHtml),
+                  teacherCommentImages: mergeImageUrlArrays(prev.teacherCommentImages, q.teacherCommentImages),
                   contentHtml: pickRicherHtml(prev.contentHtml, q.contentHtml),
                   supportingContent: pickRicherText(prev.supportingContent, q.supportingContent),
                   supportingHtml: pickRicherHtml(prev.supportingHtml, q.supportingHtml),
@@ -2311,6 +2315,7 @@ export const useStore = create(
               (prev.userNote || '') !== (mergedItem.userNote || '') ||
               (prev.teacherComment || '') !== (mergedItem.teacherComment || '') ||
               (prev.teacherCommentHtml || '') !== (mergedItem.teacherCommentHtml || '') ||
+              JSON.stringify(prev.teacherCommentImages || []) !== JSON.stringify(mergedItem.teacherCommentImages || []) ||
               (prev.contentHtml || '') !== (mergedItem.contentHtml || '') ||
               (prev.supportingContent || '') !== (mergedItem.supportingContent || '') ||
               (prev.supportingHtml || '') !== (mergedItem.supportingHtml || '') ||
@@ -2478,6 +2483,7 @@ export const useStore = create(
           userNote: question.userNote || '',
           teacherComment: decodeHtmlEntities(question.teacherComment || ''),
           teacherCommentHtml: question.teacherCommentHtml || '',
+          teacherCommentImages: Array.isArray(question.teacherCommentImages) ? question.teacherCommentImages : [],
           timestamp: question.timestamp || null,
           mirrorProven: Boolean(question.mirrorProven),
           mirrorQuestionId: question.mirrorQuestionId || '',
@@ -2681,6 +2687,9 @@ export const useStore = create(
             userNote: matchedQ?.userNote || rev.questionData?.userNote || '',
             teacherComment: decodeHtmlEntities(matchedQ?.teacherComment || rev.questionData?.teacherComment || ''),
             teacherCommentHtml: pickRicherHtml(rev.questionData?.teacherCommentHtml, matchedQ?.teacherCommentHtml),
+            teacherCommentImages: matchedQ && Array.isArray(matchedQ.teacherCommentImages)
+              ? matchedQ.teacherCommentImages
+              : (Array.isArray(rev.questionData?.teacherCommentImages) ? rev.questionData.teacherCommentImages : []),
             timestamp: resolvedTimestamp,
             mirrorProven: Boolean(matchedQ?.mirrorProven || rev.questionData?.mirrorProven || rev.mirrorDowngraded),
             mirrorQuestionId: matchedQ?.mirrorQuestionId || rev.questionData?.mirrorQuestionId || '',
@@ -2741,6 +2750,7 @@ export const useStore = create(
             rev.questionData.userNote !== mergedQuestionData.userNote ||
             rev.questionData.teacherComment !== mergedQuestionData.teacherComment ||
             (rev.questionData.teacherCommentHtml || '') !== (mergedQuestionData.teacherCommentHtml || '') ||
+            JSON.stringify(rev.questionData.teacherCommentImages || []) !== JSON.stringify(mergedQuestionData.teacherCommentImages || []) ||
             rev.questionData.timestamp !== resolvedTimestamp ||
             altsMismatch
           ) {
@@ -2851,6 +2861,7 @@ export const useStore = create(
                 userNote: q.userNote || '',
                 teacherComment: q.teacherComment || '',
                 teacherCommentHtml: q.teacherCommentHtml || '',
+                teacherCommentImages: Array.isArray(q.teacherCommentImages) ? q.teacherCommentImages : [],
                 timestamp: q.timestamp || null,
                 mirrorProven: isMirrorProven,
                 mirrorQuestionId: q.mirrorQuestionId || '',

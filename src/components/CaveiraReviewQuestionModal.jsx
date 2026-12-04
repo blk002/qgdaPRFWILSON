@@ -1,8 +1,9 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useStore, cleanAlternativeText } from '../store/useStore';
 import { findCourseVideoMatch } from '../utils/caveiraAnalytics';
 import { getSafeExternalUrl } from '../lib/safeUrl';
 import { decodeHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
+import { getInstalledExtensionInfo, requestCaveiraQuestionComment } from '../hooks/useExtensionBridge';
 import { analyzeQuestionErrorFocus, evaluateLuckyHitAudit } from '../lib/luckyHitDetector';
 import { detectOutdatedLawRisk } from '../lib/outdatedLawRadar';
 import { findHitPrecedentsForQuestion } from '../lib/precedentDetective';
@@ -30,6 +31,7 @@ import {
   GraduationCap,
   Bot,
   RotateCcw,
+  RefreshCw,
   Plus,
   Microscope,
   Link2,
@@ -37,6 +39,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 
 const KNOWN_CAVEIRA_ALTERNATIVES = {
   Q111903: [
@@ -128,6 +131,9 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
       userNote: storeMatch?.userNote || review.questionData?.userNote || '',
       teacherComment: decodeHtmlEntities(storeMatch?.teacherComment || review.questionData?.teacherComment || ''),
       teacherCommentHtml: storeMatch?.teacherCommentHtml || review.questionData?.teacherCommentHtml || '',
+      teacherCommentImages: storeMatch && Array.isArray(storeMatch.teacherCommentImages)
+        ? storeMatch.teacherCommentImages
+        : (Array.isArray(review.questionData?.teacherCommentImages) ? review.questionData.teacherCommentImages : []),
       commentSource: storeMatch?.commentSource || review.questionData?.commentSource || '',
       communityCorrectPct: storeMatch?.communityCorrectPct ?? review.questionData?.communityCorrectPct ?? null,
       communityErrorPct: storeMatch?.communityErrorPct ?? review.questionData?.communityErrorPct ?? null,
@@ -153,6 +159,8 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
   const [bizuDraft, setBizuDraft] = useState('');
   const [isEditingTeacherComment, setIsEditingTeacherComment] = useState(false);
   const [teacherCommentDraft, setTeacherCommentDraft] = useState('');
+  const [isRefreshingComment, setIsRefreshingComment] = useState(false);
+  const autoFetchedCommentIdsRef = useRef(new Set());
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [zoomedImageUrl, setZoomedImageUrl] = useState('');
   const [isEditingSupport, setIsEditingSupport] = useState(false);
@@ -189,7 +197,71 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     () => (Array.isArray(qData.contentImages) ? qData.contentImages.map((u) => getSafeImageUrl(u)).filter(Boolean) : []),
     [qData.contentImages]
   );
+  const safeTeacherCommentImages = useMemo(
+    () => (Array.isArray(qData.teacherCommentImages) ? qData.teacherCommentImages.map((u) => getSafeImageUrl(u)).filter(Boolean) : []),
+    [qData.teacherCommentImages]
+  );
+  const numericApiId = useMemo(() => {
+    const m = String(qData.id || '').match(/(\d{3,})/);
+    return m ? Number(m[1]) : null;
+  }, [qData.id]);
   const hasSupport = Boolean(qData.supportingContent || safeSupportImages.length > 0);
+
+  const refreshTeacherCommentFromCaveira = useCallback(async (silent = false) => {
+    if (!numericApiId) return;
+    if (!silent) setIsRefreshingComment(true);
+    const res = await requestCaveiraQuestionComment(numericApiId);
+    if (!silent) setIsRefreshingComment(false);
+    if (res?.ok && (res.commentText || res.commentHtml || (Array.isArray(res.commentImages) && res.commentImages.length > 0))) {
+      const nextText = String(res.commentText || '').trim();
+      const prevText = String(qData.teacherComment || '').trim();
+      const nextImages = Array.isArray(res.commentImages) ? res.commentImages : [];
+      const patch = {
+        ...(nextText.length >= prevText.length ? { teacherComment: nextText } : {}),
+        ...(res.commentHtml ? { teacherCommentHtml: res.commentHtml } : {}),
+        ...(nextImages.length > 0 ? { teacherCommentImages: nextImages } : {}),
+        commentSource: 'professor',
+      };
+      if (Object.keys(patch).length > 0) {
+        const hasStoreQuestion = caveiraQuestions.some((q) => String(q.id || '').toUpperCase() === String(qData.id || '').toUpperCase());
+        if (hasStoreQuestion) {
+          updateCaveiraQuestion(qData.id, patch);
+        } else {
+          updateFsrsCard?.(review.id, {
+            questionData: {
+              ...(review.questionData || {}),
+              ...patch,
+            },
+          });
+        }
+      }
+      if (!silent) toast.success('Comentário atualizado do Projeto Caveira!');
+    } else if (!silent) {
+      toast.info('Não foi possível obter comentário completo do Caveira agora.');
+    }
+  }, [numericApiId, qData.id, qData.teacherComment, caveiraQuestions, updateCaveiraQuestion, updateFsrsCard, review.id, review.questionData]);
+
+  const looksIncompleteComment = useMemo(() => {
+    const txt = String(qData.teacherComment || '').trim();
+    if (!txt) return safeTeacherCommentImages.length === 0;
+    const hasUnclosedParen = (txt.match(/\(/g) || []).length > (txt.match(/\)/g) || []).length;
+    const endsMidWordOrColon = /[A-Za-zÀ-ÿ0-9,:;(\-–—]\s*$/.test(txt) && !/[.!?…)"'”’\]\d]\s*$/.test(txt);
+    const hasBlankImageGap = /\n{2,}/.test(txt) && safeTeacherCommentImages.length === 0 && !qData.teacherCommentHtml;
+    return hasUnclosedParen || endsMidWordOrColon || hasBlankImageGap;
+  }, [qData.teacherComment, qData.teacherCommentHtml, safeTeacherCommentImages.length]);
+
+  useEffect(() => {
+    if (!hasSubmitted || !numericApiId || !looksIncompleteComment) return;
+    const { installed } = getInstalledExtensionInfo();
+    if (!installed) return;
+    const qKey = qData.id || String(numericApiId);
+    if (autoFetchedCommentIdsRef.current.has(qKey)) return;
+    autoFetchedCommentIdsRef.current.add(qKey);
+    const t = setTimeout(() => {
+      refreshTeacherCommentFromCaveira(true);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [hasSubmitted, numericApiId, looksIncompleteComment, qData.id, refreshTeacherCommentFromCaveira]);
 
   const correctChoice = (qData.correctChoice || 'C').toUpperCase();
   const userPrevChoice = (qData.userChoice || '').toUpperCase();
@@ -1103,23 +1175,64 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                               </>
                             )}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTeacherCommentDraft(qData.teacherComment || '');
-                              setIsEditingTeacherComment(true);
-                            }}
-                            className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline shrink-0 cursor-pointer"
-                          >
-                            {qData.teacherComment ? 'Editar' : '+ Colar comentário'}
-                          </button>
+                          <div className="flex items-center gap-3 shrink-0">
+                            {numericApiId && (
+                              <button
+                                type="button"
+                                disabled={isRefreshingComment}
+                                onClick={() => refreshTeacherCommentFromCaveira(false)}
+                                className="text-xs font-medium text-slate-500 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                title="Buscar comentário e imagens atualizados no Caveira"
+                              >
+                                <RefreshCw className={`w-3 h-3 ${isRefreshingComment ? 'animate-spin' : ''}`} />
+                                <span>Atualizar</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTeacherCommentDraft(qData.teacherComment || '');
+                                setIsEditingTeacherComment(true);
+                              }}
+                              className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline shrink-0 cursor-pointer"
+                            >
+                              {qData.teacherComment ? 'Editar' : '+ Colar comentário'}
+                            </button>
+                          </div>
                         </div>
-                        {qData.teacherComment ? (
-                          <div className="text-[13.5px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                            <RichQuestionText
-                              html={qData.teacherCommentHtml}
-                              fallbackText={qData.teacherComment}
-                            />
+                        {(qData.teacherComment || safeTeacherCommentImages.length > 0) ? (
+                          <div className="space-y-2.5 max-h-[420px] overflow-y-auto custom-scrollbar pr-1">
+                            {qData.teacherComment && (
+                              <div className="text-[13.5px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                                <RichQuestionText
+                                  html={qData.teacherCommentHtml}
+                                  fallbackText={qData.teacherComment}
+                                />
+                              </div>
+                            )}
+                            {safeTeacherCommentImages.length > 0 && (
+                              <div className="flex flex-wrap gap-2.5 pt-1">
+                                {safeTeacherCommentImages.map((imgUrl, idx) => (
+                                  <button
+                                    key={`${imgUrl}-${idx}`}
+                                    type="button"
+                                    onClick={() => setZoomedImageUrl(imgUrl)}
+                                    className="bg-white rounded-lg p-2 border border-slate-200 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-zoom-in max-w-full block text-left"
+                                    title="Clique para ampliar imagem do comentário"
+                                  >
+                                    <img
+                                      src={imgUrl}
+                                      alt={`Imagem do comentário ${idx + 1}`}
+                                      loading="lazy"
+                                      className="max-h-[460px] max-w-full object-contain mx-auto rounded-md"
+                                    />
+                                    <span className="block mt-1 text-[10px] text-slate-400 text-center">
+                                      Clique na imagem para ampliar
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <p className="text-xs text-slate-400 dark:text-slate-500">

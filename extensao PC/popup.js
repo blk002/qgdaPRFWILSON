@@ -8231,6 +8231,7 @@
     const contentImages = mergeImgUrls(prev?.contentImages, incoming.contentImages);
     const teacherComment = pickRicherText(prev?.teacherComment, incoming.teacherComment);
     const teacherCommentHtml = pickRicherHtml(prev?.teacherCommentHtml, incoming.teacherCommentHtml);
+    const teacherCommentImages = mergeImgUrls(prev?.teacherCommentImages, incoming.teacherCommentImages);
     const userNote = incoming.userNote !== void 0 && incoming.userNote !== "" ? incoming.userNote : prev?.userNote || "";
     const mergeAlts = (prevAlts, incAlts) => {
       const pArr = Array.isArray(prevAlts) ? prevAlts : [];
@@ -8270,6 +8271,7 @@
       attempts,
       teacherComment,
       ...teacherCommentHtml ? { teacherCommentHtml } : {},
+      ...teacherCommentImages.length > 0 ? { teacherCommentImages } : {},
       commentSource: incoming.commentSource || prev?.commentSource || (teacherComment ? "professor" : ""),
       userNote,
       alternatives,
