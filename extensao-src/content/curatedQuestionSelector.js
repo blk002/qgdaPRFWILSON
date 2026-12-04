@@ -7,6 +7,7 @@ import {
   extractFormattedCaveiraHtml,
   stripLeadingLetterFromFormattedHtml,
 } from './caveiraHtmlSanitizer.js';
+import { evaluateQuestionScopeContamination } from './questionScopeGuard.js';
 
 export { decodeBasicHtmlEntities };
 
@@ -595,14 +596,31 @@ export function selectCuratedBatch(
     excludeSubtopicIds = [],
     excludeQuestionIds = [],
     excludeFingerprints = [],
+    scopeContext = null,
   } = {}
 ) {
   const safeTarget = Math.max(1, Number(targetCount) || 10);
   const excludeSubtopicSet = new Set((excludeSubtopicIds || []).map(Number).filter(Number.isFinite));
   const excludeQuestionSet = new Set((excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
 
+  let contaminatedCount = 0;
+  const contaminatedReasons = [];
+
   const valid = (Array.isArray(candidates) ? candidates : [])
-    .filter((q) => isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet))
+    .filter((q) => {
+      if (!isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet)) return false;
+      if (scopeContext) {
+        const check = evaluateQuestionScopeContamination(q, scopeContext);
+        if (check.contaminated) {
+          contaminatedCount += 1;
+          if (check.reason && contaminatedReasons.length < 15 && !contaminatedReasons.includes(check.reason)) {
+            contaminatedReasons.push(check.reason);
+          }
+          return false;
+        }
+      }
+      return true;
+    })
     .map((q) => ({
       ...q,
       curatedScore: scoreCuratedCandidate(q, { subtopicWeights, beginnerMode }),
@@ -700,6 +718,8 @@ export function selectCuratedBatch(
       minAccuracyPct,
       relaxedFallbackUsed,
       dedupedCount,
+      contaminatedCount,
+      contaminatedReasons,
     },
   };
 }

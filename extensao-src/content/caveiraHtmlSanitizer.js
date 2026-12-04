@@ -12,6 +12,10 @@ const NAMED_HTML_ENTITIES = {
   deg: '°', sup1: '¹', sup2: '²', sup3: '³', frac12: '½', frac14: '¼', frac34: '¾',
   times: '×', divide: '÷', plusmn: '±', minus: '−', micro: 'µ',
   rarr: '→', larr: '←', harr: '↔',
+  Delta: 'Δ', delta: 'δ', alpha: 'α', beta: 'β', gamma: 'γ', theta: 'θ',
+  lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', omega: 'ω', Omega: 'Ω',
+  phi: 'φ', rho: 'ρ', tau: 'τ', epsilon: 'ε',
+  le: '≤', ge: '≥', ne: '≠', asymp: '≈', infin: '∞', radic: '√',
 };
 
 const VOID_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'wbr', 'area', 'base', 'col', 'embed', 'param', 'source', 'track']);

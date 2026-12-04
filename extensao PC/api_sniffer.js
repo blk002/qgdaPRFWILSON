@@ -153,7 +153,29 @@
     micro: "µ",
     rarr: "→",
     larr: "←",
-    harr: "↔"
+    harr: "↔",
+    Delta: "Δ",
+    delta: "δ",
+    alpha: "α",
+    beta: "β",
+    gamma: "γ",
+    theta: "θ",
+    lambda: "λ",
+    mu: "μ",
+    pi: "π",
+    sigma: "σ",
+    omega: "ω",
+    Omega: "Ω",
+    phi: "φ",
+    rho: "ρ",
+    tau: "τ",
+    epsilon: "ε",
+    le: "≤",
+    ge: "≥",
+    ne: "≠",
+    asymp: "≈",
+    infin: "∞",
+    radic: "√"
   };
   var VOID_TAGS = /* @__PURE__ */ new Set(["br", "hr", "img", "input", "meta", "link", "wbr", "area", "base", "col", "embed", "param", "source", "track"]);
   var BLOCK_BREAK_CLOSE_TAGS = /* @__PURE__ */ new Set(["p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"]);

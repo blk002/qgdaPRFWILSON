@@ -2404,7 +2404,29 @@ ${EXTRA_SHADOW_CSS}`;
     micro: "µ",
     rarr: "→",
     larr: "←",
-    harr: "↔"
+    harr: "↔",
+    Delta: "Δ",
+    delta: "δ",
+    alpha: "α",
+    beta: "β",
+    gamma: "γ",
+    theta: "θ",
+    lambda: "λ",
+    mu: "μ",
+    pi: "π",
+    sigma: "σ",
+    omega: "ω",
+    Omega: "Ω",
+    phi: "φ",
+    rho: "ρ",
+    tau: "τ",
+    epsilon: "ε",
+    le: "≤",
+    ge: "≥",
+    ne: "≠",
+    asymp: "≈",
+    infin: "∞",
+    radic: "√"
   };
   var VOID_TAGS = /* @__PURE__ */ new Set(["br", "hr", "img", "input", "meta", "link", "wbr", "area", "base", "col", "embed", "param", "source", "track"]);
   var BLOCK_BREAK_CLOSE_TAGS = /* @__PURE__ */ new Set(["p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"]);
@@ -3767,7 +3789,7 @@ ${EXTRA_SHADOW_CSS}`;
   // extensao-src/entries/content.entry.js
   (function() {
     if (isExcludedCaveiraHost(window.location.hostname)) return;
-    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.9.6";
+    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.9.7";
     console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
     try {
       window.dispatchEvent(new CustomEvent("qg-caveira-teardown"));

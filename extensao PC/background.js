@@ -29038,6 +29038,260 @@ ${suffix}`;
     };
   }
 
+  // extensao-src/content/questionScopeGuard.js
+  function normalizeScopeGuardText(text = "") {
+    return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").toLowerCase().trim();
+  }
+  var TITLE_PREFIX_NOISE_RE = /^(?:revisao|revisao final|aula\s*\d+|bloco\s*\d+|modulo\s*\d+|parte\s*\d+|foco\s*cebraspe|exercicios?|fixacao)\s*[:\-–—]?\s*/i;
+  var GENERIC_LESSON_PHRASES = /* @__PURE__ */ new Set([
+    "revisao",
+    "simulado",
+    "exercicios",
+    "exercicio",
+    "questoes",
+    "introducao",
+    "conceitos iniciais",
+    "nocoes gerais",
+    "teoria geral",
+    "aspectos gerais",
+    "parte 1",
+    "parte 2",
+    "parte 3"
+  ]);
+  function extractFutureLessonPhrases(futureLessonTitles = [], currentLessonTitle = "") {
+    const currentNorm = normalizeScopeGuardText(currentLessonTitle).replace(TITLE_PREFIX_NOISE_RE, "").trim();
+    const phrases = /* @__PURE__ */ new Set();
+    for (const rawTitle of Array.isArray(futureLessonTitles) ? futureLessonTitles : []) {
+      const clean = normalizeScopeGuardText(rawTitle).replace(TITLE_PREFIX_NOISE_RE, "").replace(/\(\s*(?:parte|aula|bloco)?\s*\d+\s*\)/g, "").trim();
+      if (!clean) continue;
+      const segments = [
+        clean,
+        ...clean.split(/[:\-–—/|;,]+/).map((s) => s.trim())
+      ];
+      for (const seg of segments) {
+        const normalized = seg.replace(TITLE_PREFIX_NOISE_RE, "").trim();
+        if (normalized.length < 6) continue;
+        if (GENERIC_LESSON_PHRASES.has(normalized)) continue;
+        if (currentNorm && (currentNorm === normalized || currentNorm.includes(normalized))) continue;
+        phrases.add(normalized);
+      }
+    }
+    return Array.from(phrases);
+  }
+  var DOMAIN_CONTAMINATION_RULES = [
+    // ======================== FÍSICA — CINEMÁTICA ========================
+    {
+      id: "fisica_queda_livre_vs_lancamentos",
+      matchesLesson: (s) => /\bqueda livre\b/.test(s),
+      allowIfLessonMentions: (s) => /\blancamento\b|\bmovimento vertical\b|\btiro\b|\bobliquo\b|\bhorizontal\b|\bprojetil\b/.test(s),
+      forbiddenPatterns: [
+        {
+          re: /\b(?:lancad[ao]s?|atirad[ao]s?|disparad[ao]s?|arremessad[ao]s?|chutad[ao]s?|jogad[ao]s?|rebolad[ao]s?)\s+(?:verticalmente\s+)?para\s+cima\b/,
+          reason: "Cobra Lançamento Vertical para Cima (tema posterior à Queda Livre)"
+        },
+        {
+          re: /\blancamento\s+vertical\s+para\s+cima\b|\bsubida\s+vertical\b|\btempo\s+de\s+subida\b|\baltura\s+maxima\b/,
+          reason: "Cobra Lançamento Vertical para Cima (tema posterior à Queda Livre)"
+        },
+        {
+          re: /\b(?:lancad[ao]s?|atirad[ao]s?|arremessad[ao]s?|disparad[ao]s?|jogad[ao]s?|rebolad[ao]s?)\s+horizontalmente\b/,
+          reason: "Cobra Lançamento Horizontal (tema posterior à Queda Livre)"
+        },
+        {
+          re: /\blancamento\s+horizontal\b|\balcance\s+horizontal\b|\bdistancia\s+horizontal\b|\bvelocidade\s+horizontal\b|\bcomponente\s+horizontal\b/,
+          reason: "Cobra Lançamento Horizontal (tema posterior à Queda Livre)"
+        },
+        {
+          re: /\blancamento\s+obliquo\b|\bmovimento\s+parabolico\b|\btrajetoria\s+parabolica\b|\bangulo\s+de\s+lancamento\b|\bangulo\b[^.]{0,40}\bcom\s+a\s+(?:horizontal|vertical|superficie|solo)\b|\b(?:forma|fazendo|sob|com)\s+(?:um\s+)?angulo\b[^.]{0,30}(?:°|&deg;|graus|rad)\b|\belevacao\s+de\s+\d+\s*(?:graus|°|&deg;)?\b|\b(?:sen|cos|tg)\s*(?:\(|de\s+)?\d+/,
+          reason: "Cobra Lançamento Oblíquo / decomposição vetorial"
+        },
+        {
+          re: /\bforca\s+de\s+atrasto\b|\bresistencia\s+do\s+ar\s+nao\s+(?:e|seja)\s+desprezivel\b|\bvelocidade\s+terminal\b/,
+          reason: "Cobra resistência do ar / velocidade terminal (fora de queda livre ideal)"
+        }
+      ]
+    },
+    {
+      id: "fisica_lancamento_vertical_vs_2d",
+      matchesLesson: (s) => /\blancamento vertical\b|\bmovimento vertical\b/.test(s) && !/\bqueda livre\b/.test(s),
+      allowIfLessonMentions: (s) => /\bhorizontal\b|\bobliquo\b|\bparabol/.test(s),
+      forbiddenPatterns: [
+        {
+          re: /\b(?:lancad[ao]s?|atirad[ao]s?)\s+horizontalmente\b|\blancamento\s+horizontal\b|\balcance\s+horizontal\b/,
+          reason: "Cobra Lançamento Horizontal (2D)"
+        },
+        {
+          re: /\blancamento\s+obliquo\b|\bmovimento\s+parabolico\b|\bangulo\s+de\s+lancamento\b/,
+          reason: "Cobra Lançamento Oblíquo (2D)"
+        }
+      ]
+    },
+    {
+      id: "fisica_lancamento_horizontal_vs_obliquo",
+      matchesLesson: (s) => /\blancamento horizontal\b/.test(s),
+      allowIfLessonMentions: (s) => /\bobliquo\b|\bparabol/.test(s),
+      forbiddenPatterns: [
+        {
+          re: /\blancamento\s+obliquo\b|\bangulo\s+de\s+lancamento\b|\baltura\s+maxima\s+atingida\s+no\s+lancamento\s+obliquo\b/,
+          reason: "Cobra Lançamento Oblíquo (tema posterior ao Lançamento Horizontal)"
+        }
+      ]
+    },
+    {
+      id: "fisica_mru_vs_mruv_dinamica",
+      matchesLesson: (s) => /\bmru\b|\bmovimento retilineo uniforme\b|\bmovimento uniforme\b/.test(s) && !/\bmruv\b|\bvariado\b|\bacelerad/.test(s),
+      allowIfLessonMentions: (s) => /\bmruv\b|\bvariado\b|\baceleracao\b|\btorricelli\b|\bnewton\b|\benergia\b/.test(s),
+      forbiddenPatterns: [
+        {
+          re: /\bmovimento\s+(?:retilineo\s+)?uniformemente\s+variado\b|\bmruv\b|\bequacao\s+de\s+torricelli\b/,
+          reason: "Cobra MRUV / Torricelli (tema posterior ao MRU)"
+        },
+        {
+          re: /\b(?:segunda\s+lei\s+de\s+newton|forca\s+resultante|forca\s+de\s+atrito|energia\s+cinetica|energia\s+potencial|quantidade\s+de\s+movimento|impulso)\b/,
+          reason: "Cobra Dinâmica / Energia / Impulso (tema posterior à Cinemática básica)"
+        }
+      ]
+    },
+    {
+      id: "fisica_mruv_vs_dinamica_circular",
+      matchesLesson: (s) => /\bmruv\b|\buniformemente variado\b/.test(s),
+      allowIfLessonMentions: (s) => /\bnewton\b|\bdinamica\b|\benergia\b|\bcircular\b|\bmcu\b/.test(s),
+      forbiddenPatterns: [
+        {
+          re: /\bmovimento\s+circular\b|\bvelocidade\s+angular\b|\baceleracao\s+centripeta\b|\bforca\s+centripeta\b/,
+          reason: "Cobra Movimento Circular / Força Centrípeta"
+        },
+        {
+          re: /\blei\s+de\s+newton\b|\bforca\s+de\s+atrito\b|\benergia\s+cinetica\b|\benergia\s+mecanica\b|\btrabalho\s+da\s+forca\b/,
+          reason: "Cobra Dinâmica / Trabalho e Energia"
+        }
+      ]
+    },
+    // ======================== PORTUGUÊS — SINTAXE & MORFOLOGIA ========================
+    {
+      id: "port_sujeito_vs_outros_termos",
+      matchesLesson: (s) => /\bsujeito\b/.test(s) && !/\bpredicado\b|\bcomplemento\b|\bcrase\b|\bconcordancia\b|\bregencia\b/.test(s),
+      allowIfLessonMentions: (s) => /\bvoz\b|\bapassivador|\bconcordancia\b|\btransitividade\b/.test(s),
+      forbiddenPatterns: [
+        {
+          re: /\b(?:regencia\s+verbal|regencia\s+nominal|uso\s+da\s+crase|acento\s+indicativo\s+de\s+crase|colocacao\s+pronominal|proclise|enclise|mesoclise)\b/,
+          reason: "Cobra Regência / Crase / Colocação Pronominal (tema posterior)"
+        },
+        {
+          re: /\b(?:oracao\s+subordinada\s+adverbial|oracao\s+subordinada\s+adjetiva|periodo\s+composto\s+por\s+coordenacao)\b/,
+          reason: "Cobra Período Composto (tema posterior à análise de Sujeito)"
+        }
+      ]
+    },
+    {
+      id: "port_predicado_complementos_vs_avancados",
+      matchesLesson: (s) => /\bpredicado\b|\bcomplemento|\btransitividade\b/.test(s) && !/\bcrase\b|\bregencia\b/.test(s),
+      allowIfLessonMentions: (s) => /\bcrase\b|\bregencia\b|\bcolocacao\b|\bsubordinad/.test(s),
+      forbiddenPatterns: [
+        {
+          re: /\b(?:acento\s+indicativo\s+de\s+crase|proclise|enclise|mesoclise|oracoes\s+reduzidas)\b/,
+          reason: "Cobra Crase / Colocação Pronominal / Orações Reduzidas"
+        }
+      ]
+    },
+    {
+      id: "port_pronomes_vs_colocacao_crase",
+      matchesLesson: (s) => /\bpronomes?\b/.test(s) && !/\bcolocacao\b|\bproclise\b|\benclise\b|\bmesoclise\b/.test(s),
+      allowIfLessonMentions: (s) => /\bcolocacao\b|\bproclise\b|\benclise\b|\bmesoclise\b|\bcoesao\b/.test(s),
+      forbiddenPatterns: [
+        {
+          re: /\b(?:colocacao\s+pronominal|proclise|enclise|mesoclise)\b/,
+          reason: "Cobra Colocação Pronominal (tema específico posterior)"
+        }
+      ]
+    }
+  ];
+  function buildQuestionSearchableText(q = {}) {
+    const parts = [
+      q.supportingContent,
+      q.supporting_content,
+      q.supportingText,
+      q.supporting_text,
+      q.content,
+      q.text,
+      q.enunciado,
+      q.statement
+    ];
+    if (Array.isArray(q.alternatives)) {
+      for (const alt of q.alternatives) {
+        if (typeof alt === "string") parts.push(alt);
+        else if (alt && typeof alt.text === "string") parts.push(alt.text);
+      }
+    }
+    return normalizeScopeGuardText(parts.filter(Boolean).join(" "));
+  }
+  function buildScopeText(scopeContext = {}) {
+    const parts = [
+      scopeContext.topicName,
+      scopeContext.title,
+      ...Array.isArray(scopeContext.lessonNames) ? scopeContext.lessonNames : [],
+      scopeContext.rawIndexText,
+      ...Array.isArray(scopeContext.subtopics) ? scopeContext.subtopics.map((s) => typeof s === "string" ? s : s?.name || "") : []
+    ];
+    return normalizeScopeGuardText(parts.filter(Boolean).join(" "));
+  }
+  function evaluateQuestionScopeContamination(question, scopeContext = {}) {
+    if (!question || typeof question !== "object") {
+      return { contaminated: false, reason: "", ruleId: null };
+    }
+    const scopeNorm = buildScopeText(scopeContext);
+    if (!scopeNorm) {
+      return { contaminated: false, reason: "", ruleId: null };
+    }
+    const qText = buildQuestionSearchableText(question);
+    if (!qText) {
+      return { contaminated: false, reason: "", ruleId: null };
+    }
+    for (const rule of DOMAIN_CONTAMINATION_RULES) {
+      if (!rule.matchesLesson(scopeNorm)) continue;
+      if (rule.allowIfLessonMentions && rule.allowIfLessonMentions(scopeNorm)) continue;
+      for (const pattern of rule.forbiddenPatterns) {
+        if (pattern.re.test(qText)) {
+          return {
+            contaminated: true,
+            reason: pattern.reason,
+            ruleId: rule.id
+          };
+        }
+      }
+    }
+    const futurePhrases = Array.isArray(scopeContext.futureLessonPhrases) ? scopeContext.futureLessonPhrases : extractFutureLessonPhrases(scopeContext.futureLessonTitles || [], scopeContext.topicName || scopeContext.title || "");
+    for (const rawPhrase of futurePhrases) {
+      const phrase = normalizeScopeGuardText(rawPhrase);
+      if (!phrase || phrase.length < 6) continue;
+      if (scopeNorm.includes(phrase)) continue;
+      const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const phraseRe = new RegExp(`(?:^|\\s|[.,;:(])${escaped}(?:$|\\s|[.,;:)])`, "i");
+      if (phraseRe.test(qText)) {
+        return {
+          contaminated: true,
+          reason: `Menciona tema de aula futura ainda não estudada: "${rawPhrase}"`,
+          ruleId: "dynamic_future_lesson"
+        };
+      }
+    }
+    return { contaminated: false, reason: "", ruleId: null };
+  }
+  function extractRawTextFallbackQuery(scopeContext = {}) {
+    const candidates = [
+      scopeContext.topicName,
+      ...Array.isArray(scopeContext.lessonNames) ? scopeContext.lessonNames : [],
+      scopeContext.title
+    ];
+    for (const raw of candidates) {
+      const clean = normalizeScopeGuardText(raw).replace(/\([^)]*\)/g, " ").replace(TITLE_PREFIX_NOISE_RE, "").replace(/\b(?:cebraspe|cespe|fgv|fcc|vunesp|foco|aula|bloco|modulo|parte)\b/g, " ").replace(/\s+/g, " ").trim();
+      if (clean.length >= 4 && clean.length <= 45) {
+        return clean;
+      }
+    }
+    return "";
+  }
+
   // extensao-src/content/caveiraHtmlSanitizer.js
   var NAMED_HTML_ENTITIES = {
     aacute: "á",
@@ -29130,7 +29384,29 @@ ${suffix}`;
     micro: "µ",
     rarr: "→",
     larr: "←",
-    harr: "↔"
+    harr: "↔",
+    Delta: "Δ",
+    delta: "δ",
+    alpha: "α",
+    beta: "β",
+    gamma: "γ",
+    theta: "θ",
+    lambda: "λ",
+    mu: "μ",
+    pi: "π",
+    sigma: "σ",
+    omega: "ω",
+    Omega: "Ω",
+    phi: "φ",
+    rho: "ρ",
+    tau: "τ",
+    epsilon: "ε",
+    le: "≤",
+    ge: "≥",
+    ne: "≠",
+    asymp: "≈",
+    infin: "∞",
+    radic: "√"
   };
   var VOID_TAGS = /* @__PURE__ */ new Set(["br", "hr", "img", "input", "meta", "link", "wbr", "area", "base", "col", "embed", "param", "source", "track"]);
   var BLOCK_BREAK_CLOSE_TAGS = /* @__PURE__ */ new Set(["p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"]);
@@ -30043,12 +30319,28 @@ ${suffix}`;
     subtopicWeights = {},
     excludeSubtopicIds = [],
     excludeQuestionIds = [],
-    excludeFingerprints = []
+    excludeFingerprints = [],
+    scopeContext = null
   } = {}) {
     const safeTarget = Math.max(1, Number(targetCount) || 10);
     const excludeSubtopicSet = new Set((excludeSubtopicIds || []).map(Number).filter(Number.isFinite));
     const excludeQuestionSet = new Set((excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
-    const valid = (Array.isArray(candidates) ? candidates : []).filter((q) => isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet)).map((q) => ({
+    let contaminatedCount = 0;
+    const contaminatedReasons = [];
+    const valid = (Array.isArray(candidates) ? candidates : []).filter((q) => {
+      if (!isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet)) return false;
+      if (scopeContext) {
+        const check = evaluateQuestionScopeContamination(q, scopeContext);
+        if (check.contaminated) {
+          contaminatedCount += 1;
+          if (check.reason && contaminatedReasons.length < 15 && !contaminatedReasons.includes(check.reason)) {
+            contaminatedReasons.push(check.reason);
+          }
+          return false;
+        }
+      }
+      return true;
+    }).map((q) => ({
       ...q,
       curatedScore: scoreCuratedCandidate(q, { subtopicWeights, beginnerMode })
     }));
@@ -30122,7 +30414,9 @@ ${suffix}`;
         trueFalseCount,
         minAccuracyPct,
         relaxedFallbackUsed,
-        dedupedCount
+        dedupedCount,
+        contaminatedCount,
+        contaminatedReasons
       }
     };
   }
@@ -31760,12 +32054,13 @@ ${suffix}`;
     difficultyIds = [2],
     numberAlternatives = [2, 4, 5],
     status = "not_resolved",
+    rawText = "",
     page = 1,
     rowsPerPage = 35
   } = {}) {
     const filters = {
       ids: [],
-      raw_text: "",
+      raw_text: String(rawText || "").trim(),
       career_id: "all",
       number_alternatives: Array.isArray(numberAlternatives) && numberAlternatives.length > 0 ? numberAlternatives : [2, 4, 5],
       subtopic_id: "",
@@ -31970,6 +32265,22 @@ ${suffix}`;
     }
     const dedupMap = /* @__PURE__ */ new Map();
     const treeSubject = tree?.subjects?.get?.(scope.subjectId) || null;
+    const scopeGuardContext = {
+      topicName: payload.topicName || scope.focusLabel || "",
+      lessonNames: Array.isArray(payload.lessonNames) ? payload.lessonNames : [],
+      rawIndexText: payload.rawIndexText || "",
+      subtopics: Array.isArray(payload.subtopics) ? payload.subtopics : [],
+      futureLessonTitles: Array.isArray(payload.futureLessonTitles) ? payload.futureLessonTitles : [],
+      futureLessonPhrases: Array.isArray(payload.futureLessonPhrases) ? payload.futureLessonPhrases : []
+    };
+    let contaminatedLocalCount = 0;
+    const contaminatedReasons = [];
+    const recordContamination = (check) => {
+      contaminatedLocalCount += 1;
+      if (check?.reason && contaminatedReasons.length < 15 && !contaminatedReasons.includes(check.reason)) {
+        contaminatedReasons.push(check.reason);
+      }
+    };
     const pushRaw = (item) => {
       if (!item || !item.id) return;
       if (Boolean(Number(item.outdated)) || Boolean(item.outdated_reason)) return;
@@ -31980,11 +32291,16 @@ ${suffix}`;
     rawCebraspe.forEach(pushRaw);
     rawCaveira.forEach(pushRaw);
     rawExtra.forEach(pushRaw);
-    const preScored = Array.from(dedupMap.values()).map((raw) => {
+    const filterAndScorePreCandidates = (items = []) => items.map((raw) => {
       const prelim = normalizeApiQuestion(raw, null, { treeSubject });
       if (!prelim || prelim.outdated || prelim.situationCanceled) return null;
       if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return null;
       if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) {
+        return null;
+      }
+      const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
+      if (guard.contaminated) {
+        recordContamination(guard);
         return null;
       }
       return {
@@ -31998,7 +32314,30 @@ ${suffix}`;
         }),
         isCebraspe: isCebraspeQuestion(prelim)
       };
-    }).filter(Boolean).sort((a, b) => b.prelimScore - a.prelimScore);
+    }).filter(Boolean);
+    let preScored = filterAndScorePreCandidates(Array.from(dedupMap.values()));
+    if (preScored.length < targetCount && rawExtra.length === 0) {
+      const rawBroad = await fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: scope.subtopicIds,
+        examBoardIds: [],
+        difficultyIds: queryDifficultyIds,
+        numberAlternatives: [2, 4, 5],
+        status: "",
+        page: 1,
+        rowsPerPage: 35
+      });
+      const newlyAdded = [];
+      rawBroad.forEach((raw) => {
+        if (!raw || !raw.id || dedupMap.has(raw.id)) return;
+        pushRaw(raw);
+        if (dedupMap.has(raw.id)) newlyAdded.push(raw);
+      });
+      if (newlyAdded.length > 0) {
+        preScored = [...preScored, ...filterAndScorePreCandidates(newlyAdded)];
+      }
+    }
+    preScored.sort((a, b) => b.prelimScore - a.prelimScore);
     const preDedup = deduplicateQuestionCandidates(preScored, { excludeFingerprints });
     const uniquePreScored = preDedup.unique;
     const cebraspeTop = uniquePreScored.filter((x) => x.isCebraspe).slice(0, 18);
@@ -32021,9 +32360,10 @@ ${suffix}`;
       subtopicWeights: scope.subtopicWeights,
       excludeSubtopicIds: scope.excludeSubtopicIds,
       excludeQuestionIds: payload.excludeQuestionIds || [],
-      excludeFingerprints
+      excludeFingerprints,
+      scopeContext: scopeGuardContext
     });
-    if (beginnerMode && batch.meta.over85Count < targetCount && (rawCebraspe.length >= 25 || rawCaveira.length >= 25)) {
+    if ((batch.questions.length < targetCount || beginnerMode && batch.meta.over85Count < targetCount) && (rawCebraspe.length >= 25 || rawCaveira.length >= 25)) {
       const [p2Ceb, p2Cav] = await Promise.all([
         rawCebraspe.length >= 25 ? fetchCandidatesSafe({
           subjectId: scope.subjectId,
@@ -32055,6 +32395,11 @@ ${suffix}`;
         if (!prelim || prelim.outdated || prelim.situationCanceled) return;
         if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return;
         if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
+        const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
+        if (guard.contaminated) {
+          recordContamination(guard);
+          return;
+        }
         extraInspect.push(raw);
       });
       if (extraInspect.length > 0) {
@@ -32073,7 +32418,8 @@ ${suffix}`;
           subtopicWeights: scope.subtopicWeights,
           excludeSubtopicIds: scope.excludeSubtopicIds,
           excludeQuestionIds: payload.excludeQuestionIds || [],
-          excludeFingerprints
+          excludeFingerprints,
+          scopeContext: scopeGuardContext
         });
       }
     }
@@ -32109,6 +32455,11 @@ ${suffix}`;
         if (!prelim || prelim.outdated || prelim.situationCanceled) return;
         if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return;
         if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
+        const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
+        if (guard.contaminated) {
+          recordContamination(guard);
+          return;
+        }
         easyPre.push({
           raw,
           content: prelim.content,
@@ -32141,10 +32492,80 @@ ${suffix}`;
           subtopicWeights: scope.subtopicWeights,
           excludeSubtopicIds: scope.excludeSubtopicIds,
           excludeQuestionIds: payload.excludeQuestionIds || [],
-          excludeFingerprints
+          excludeFingerprints,
+          scopeContext: scopeGuardContext
         });
       }
     }
+    if (batch.questions.length < targetCount && scope.subjectId) {
+      const rawTextQuery = extractRawTextFallbackQuery(scopeGuardContext);
+      if (rawTextQuery) {
+        const rawByText = await fetchCandidatesSafe({
+          subjectId: scope.subjectId,
+          subtopicIds: [],
+          examBoardIds: [],
+          difficultyIds: queryDifficultyIds,
+          numberAlternatives: [2, 4, 5],
+          status: "not_resolved",
+          rawText: rawTextQuery,
+          page: 1,
+          rowsPerPage: 25
+        });
+        const textPre = [];
+        rawByText.forEach((raw) => {
+          if (!raw || !raw.id || dedupMap.has(raw.id)) return;
+          pushRaw(raw);
+          if (!dedupMap.has(raw.id)) return;
+          const prelim = normalizeApiQuestion(raw, null, { treeSubject });
+          if (!prelim || prelim.outdated || prelim.situationCanceled) return;
+          if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return;
+          if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
+          const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
+          if (guard.contaminated) {
+            recordContamination(guard);
+            return;
+          }
+          textPre.push({
+            raw,
+            content: prelim.content,
+            alternatives: prelim.alternatives,
+            prelimScore: scoreCuratedCandidate(prelim, { subtopicWeights: scope.subtopicWeights, beginnerMode })
+          });
+        });
+        const textDedup = deduplicateQuestionCandidates(
+          textPre.sort((a, b) => b.prelimScore - a.prelimScore),
+          { excludeFingerprints: [...excludeFingerprints, ...allEnriched] }
+        );
+        if (textDedup.unique.length > 0) {
+          const textEnriched = await inspectQuestionsStats(
+            textDedup.unique.slice(0, 10).map((x) => x.raw),
+            authHeader,
+            treeSubject,
+            {
+              concurrency: 3,
+              delayMs: 110,
+              minAccuracyPct,
+              stopAfterOver85: Math.max(2, targetCount - batch.meta.over85Count + 2)
+            }
+          );
+          totalInspectedCount += textEnriched.length;
+          allEnriched = [...allEnriched, ...textEnriched];
+          batch = selectCuratedBatch(allEnriched, {
+            targetCount: desiredWithReserve,
+            minAccuracyPct,
+            beginnerMode,
+            subtopicWeights: scope.subtopicWeights,
+            excludeSubtopicIds: scope.excludeSubtopicIds,
+            excludeQuestionIds: payload.excludeQuestionIds || [],
+            excludeFingerprints,
+            scopeContext: scopeGuardContext
+          });
+        }
+      }
+    }
+    const mergedContaminatedReasons = Array.from(
+      /* @__PURE__ */ new Set([...contaminatedReasons || [], ...batch.meta.contaminatedReasons || []])
+    ).slice(0, 15);
     return {
       ok: true,
       scope: {
@@ -32159,7 +32580,9 @@ ${suffix}`;
       questions: batch.questions,
       meta: {
         ...batch.meta,
-        inspectedStatsCount: totalInspectedCount
+        inspectedStatsCount: totalInspectedCount,
+        contaminatedLocalCount: contaminatedLocalCount + (batch.meta.contaminatedCount || 0),
+        contaminatedReasons: mergedContaminatedReasons
       }
     };
   }

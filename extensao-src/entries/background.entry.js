@@ -17,6 +17,10 @@ import {
 } from '../sync/realtimeSync.js';
 import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
 import {
+  evaluateQuestionScopeContamination,
+  extractRawTextFallbackQuery,
+} from '../content/questionScopeGuard.js';
+import {
   sanitizeCaveiraHtml,
   normalizeApiQuestion,
   scoreCuratedCandidate,
@@ -1087,12 +1091,13 @@ function buildQuestionDbUrl({
   difficultyIds = [2],
   numberAlternatives = [2, 4, 5],
   status = 'not_resolved',
+  rawText = '',
   page = 1,
   rowsPerPage = 35,
 } = {}) {
   const filters = {
     ids: [],
-    raw_text: '',
+    raw_text: String(rawText || '').trim(),
     career_id: 'all',
     number_alternatives: Array.isArray(numberAlternatives) && numberAlternatives.length > 0 ? numberAlternatives : [2, 4, 5],
     subtopic_id: '',
@@ -1322,6 +1327,22 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
 
   const dedupMap = new Map();
   const treeSubject = tree?.subjects?.get?.(scope.subjectId) || null;
+  const scopeGuardContext = {
+    topicName: payload.topicName || scope.focusLabel || '',
+    lessonNames: Array.isArray(payload.lessonNames) ? payload.lessonNames : [],
+    rawIndexText: payload.rawIndexText || '',
+    subtopics: Array.isArray(payload.subtopics) ? payload.subtopics : [],
+    futureLessonTitles: Array.isArray(payload.futureLessonTitles) ? payload.futureLessonTitles : [],
+    futureLessonPhrases: Array.isArray(payload.futureLessonPhrases) ? payload.futureLessonPhrases : [],
+  };
+  let contaminatedLocalCount = 0;
+  const contaminatedReasons = [];
+  const recordContamination = (check) => {
+    contaminatedLocalCount += 1;
+    if (check?.reason && contaminatedReasons.length < 15 && !contaminatedReasons.includes(check.reason)) {
+      contaminatedReasons.push(check.reason);
+    }
+  };
   const pushRaw = (item) => {
     if (!item || !item.id) return;
     if (Boolean(Number(item.outdated)) || Boolean(item.outdated_reason)) return;
@@ -1333,12 +1354,17 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
   rawCaveira.forEach(pushRaw);
   rawExtra.forEach(pushRaw);
 
-  const preScored = Array.from(dedupMap.values())
+  const filterAndScorePreCandidates = (items = []) => items
     .map((raw) => {
       const prelim = normalizeApiQuestion(raw, null, { treeSubject });
       if (!prelim || prelim.outdated || prelim.situationCanceled) return null;
       if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return null;
       if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) {
+        return null;
+      }
+      const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
+      if (guard.contaminated) {
+        recordContamination(guard);
         return null;
       }
       return {
@@ -1353,8 +1379,34 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
         isCebraspe: isCebraspeQuestion(prelim),
       };
     })
-    .filter(Boolean)
-    .sort((a, b) => b.prelimScore - a.prelimScore);
+    .filter(Boolean);
+
+  let preScored = filterAndScorePreCandidates(Array.from(dedupMap.values()));
+
+  // Se o filtro anti-contaminação reduziu o pool abaixo da meta e ainda não buscamos todas as bancas, amplia já na Rodada 1
+  if (preScored.length < targetCount && rawExtra.length === 0) {
+    const rawBroad = await fetchCandidatesSafe({
+      subjectId: scope.subjectId,
+      subtopicIds: scope.subtopicIds,
+      examBoardIds: [],
+      difficultyIds: queryDifficultyIds,
+      numberAlternatives: [2, 4, 5],
+      status: '',
+      page: 1,
+      rowsPerPage: 35,
+    });
+    const newlyAdded = [];
+    rawBroad.forEach((raw) => {
+      if (!raw || !raw.id || dedupMap.has(raw.id)) return;
+      pushRaw(raw);
+      if (dedupMap.has(raw.id)) newlyAdded.push(raw);
+    });
+    if (newlyAdded.length > 0) {
+      preScored = [...preScored, ...filterAndScorePreCandidates(newlyAdded)];
+    }
+  }
+
+  preScored.sort((a, b) => b.prelimScore - a.prelimScore);
 
   const preDedup = deduplicateQuestionCandidates(preScored, { excludeFingerprints });
   const uniquePreScored = preDedup.unique;
@@ -1383,10 +1435,11 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
     excludeSubtopicIds: scope.excludeSubtopicIds,
     excludeQuestionIds: payload.excludeQuestionIds || [],
     excludeFingerprints,
+    scopeContext: scopeGuardContext,
   });
 
-  // Rodada 2A: página 2 se ainda faltarem questões >85% e houver mais páginas no banco
-  if (beginnerMode && batch.meta.over85Count < targetCount && (rawCebraspe.length >= 25 || rawCaveira.length >= 25)) {
+  // Rodada 2A: página 2 se ainda faltarem questões limpas ou >85% e houver mais páginas no banco
+  if ((batch.questions.length < targetCount || (beginnerMode && batch.meta.over85Count < targetCount)) && (rawCebraspe.length >= 25 || rawCaveira.length >= 25)) {
     const [p2Ceb, p2Cav] = await Promise.all([
       rawCebraspe.length >= 25
         ? fetchCandidatesSafe({
@@ -1423,6 +1476,11 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
       if (!prelim || prelim.outdated || prelim.situationCanceled) return;
       if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return;
       if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
+      const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
+      if (guard.contaminated) {
+        recordContamination(guard);
+        return;
+      }
       extraInspect.push(raw);
     });
 
@@ -1443,6 +1501,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
         excludeSubtopicIds: scope.excludeSubtopicIds,
         excludeQuestionIds: payload.excludeQuestionIds || [],
         excludeFingerprints,
+        scopeContext: scopeGuardContext,
       });
     }
   }
@@ -1481,6 +1540,11 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
       if (!prelim || prelim.outdated || prelim.situationCanceled) return;
       if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return;
       if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
+      const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
+      if (guard.contaminated) {
+        recordContamination(guard);
+        return;
+      }
       easyPre.push({
         raw,
         content: prelim.content,
@@ -1516,9 +1580,84 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
         excludeSubtopicIds: scope.excludeSubtopicIds,
         excludeQuestionIds: payload.excludeQuestionIds || [],
         excludeFingerprints,
+        scopeContext: scopeGuardContext,
       });
     }
   }
+
+  // Rodada 2C: fallback por palavra-chave na disciplina inteira (sem subtópico preso) quando subtópico veio contaminado/escasso
+  if (batch.questions.length < targetCount && scope.subjectId) {
+    const rawTextQuery = extractRawTextFallbackQuery(scopeGuardContext);
+    if (rawTextQuery) {
+      const rawByText = await fetchCandidatesSafe({
+        subjectId: scope.subjectId,
+        subtopicIds: [],
+        examBoardIds: [],
+        difficultyIds: queryDifficultyIds,
+        numberAlternatives: [2, 4, 5],
+        status: 'not_resolved',
+        rawText: rawTextQuery,
+        page: 1,
+        rowsPerPage: 25,
+      });
+      const textPre = [];
+      rawByText.forEach((raw) => {
+        if (!raw || !raw.id || dedupMap.has(raw.id)) return;
+        pushRaw(raw);
+        if (!dedupMap.has(raw.id)) return;
+        const prelim = normalizeApiQuestion(raw, null, { treeSubject });
+        if (!prelim || prelim.outdated || prelim.situationCanceled) return;
+        if (prelim.subtopicId && excludeSubtopicSet.has(prelim.subtopicId)) return;
+        if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
+        const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
+        if (guard.contaminated) {
+          recordContamination(guard);
+          return;
+        }
+        textPre.push({
+          raw,
+          content: prelim.content,
+          alternatives: prelim.alternatives,
+          prelimScore: scoreCuratedCandidate(prelim, { subtopicWeights: scope.subtopicWeights, beginnerMode }),
+        });
+      });
+
+      const textDedup = deduplicateQuestionCandidates(
+        textPre.sort((a, b) => b.prelimScore - a.prelimScore),
+        { excludeFingerprints: [...excludeFingerprints, ...allEnriched] }
+      );
+
+      if (textDedup.unique.length > 0) {
+        const textEnriched = await inspectQuestionsStats(
+          textDedup.unique.slice(0, 10).map((x) => x.raw),
+          authHeader,
+          treeSubject,
+          {
+            concurrency: 3,
+            delayMs: 110,
+            minAccuracyPct,
+            stopAfterOver85: Math.max(2, targetCount - batch.meta.over85Count + 2),
+          }
+        );
+        totalInspectedCount += textEnriched.length;
+        allEnriched = [...allEnriched, ...textEnriched];
+        batch = selectCuratedBatch(allEnriched, {
+          targetCount: desiredWithReserve,
+          minAccuracyPct,
+          beginnerMode,
+          subtopicWeights: scope.subtopicWeights,
+          excludeSubtopicIds: scope.excludeSubtopicIds,
+          excludeQuestionIds: payload.excludeQuestionIds || [],
+          excludeFingerprints,
+          scopeContext: scopeGuardContext,
+        });
+      }
+    }
+  }
+
+  const mergedContaminatedReasons = Array.from(
+    new Set([...(contaminatedReasons || []), ...(batch.meta.contaminatedReasons || [])])
+  ).slice(0, 15);
 
   return {
     ok: true,
@@ -1535,6 +1674,8 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
     meta: {
       ...batch.meta,
       inspectedStatsCount: totalInspectedCount,
+      contaminatedLocalCount: contaminatedLocalCount + (batch.meta.contaminatedCount || 0),
+      contaminatedReasons: mergedContaminatedReasons,
     },
   };
 }

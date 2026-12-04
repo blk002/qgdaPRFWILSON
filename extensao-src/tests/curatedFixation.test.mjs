@@ -11,6 +11,7 @@ import {
   extractFormattedCaveiraHtml,
   stripLeadingLetterFromFormattedHtml,
 } from '../content/caveiraHtmlSanitizer.js';
+import { evaluateQuestionScopeContamination } from '../content/questionScopeGuard.js';
 
 const require = createRequire(import.meta.url);
 const { loadExtensionResolver } = require('./loadResolver.js');
@@ -582,6 +583,82 @@ test('extractFormattedCaveiraHtml e sanitizeCaveiraHtml não truncam em "<" lite
   assert.match(tableHtml.text, /TRECHO ORIGINAL Ninguém ignora/);
   assert.match(tableHtml.text, /Conclusão final\./);
   assert.deepEqual(tableHtml.images, ['https://cdn.caveira.com/comentario.png']);
+});
+
+test('caveiraHtmlSanitizer decodifica entidades gregas e matemáticas de Física (&alpha;, &theta;, &Delta;, &le;)', () => {
+  const res = extractFormattedCaveiraHtml(
+    '<p>Considere &alpha; = 30&deg;, &theta; = 45&deg;, &Delta;S = v<sub>0</sub>t e t &le; 5 s.</p>'
+  );
+  assert.equal(res.text, 'Considere α = 30°, θ = 45°, ΔS = v0t e t ≤ 5 s.');
+});
+
+test('questionScopeGuard e selectCuratedBatch bloqueiam Q13917, Q64769, Q32857 e aulas futuras em Queda Livre', () => {
+  const scopeContext = {
+    topicName: 'Queda Livre',
+    lessonNames: ['Foco Cebraspe: Queda Livre'],
+    futureLessonTitles: ['Lançamento Horizontal', 'Lançamento Oblíquo', 'Leis de Newton'],
+  };
+
+  const mkPhysQ = (idNum, supporting_content, content, bancaId = 2, bancaName = 'CAVEIRA (Inéditas)', pct = 90) =>
+    normalizeApiQuestion(
+      {
+        id: idNum,
+        content,
+        supporting_content,
+        subject: { id: 1, name: 'Física' },
+        subtopic: { id: 123, name: 'Queda Livre' },
+        examining_board: { id: bancaId, name: bancaName },
+        year: 2024,
+        has_comment: 1,
+        alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+      },
+      { stats: { correct: pct, incorrect: 100 - pct }, correct_answer: 'C' }
+    );
+
+  const q13917 = mkPhysQ(
+    13917,
+    'Sobre movimento vertical no vácuo, analise as assertivas 39 e 40.',
+    'Um objeto de 10 g é atirado verticalmente para cima com velocidade de 12 m/s.'
+  );
+  const q64769 = mkPhysQ(
+    64769,
+    'Considere uma pedra sendo lançada horizontalmente do alto de um edifício de 125,0 m de altura.',
+    'Pode-se afirmar, corretamente, que a velocidade com que a pedra foi lançada é de 2 m/s.'
+  );
+  const q32857 = mkPhysQ(
+    32857,
+    'Um coco foi rebolado do alto de um prédio de 15m de altura com uma velocidade V0 = 10 m/s numa direção que forma um ângulo &alpha; = 30° com a horizontal. Se a gravidade local vale g = 10 m/s2 e a resistência do ar é desprezível, julgue os itens a seguir:',
+    'O módulo da velocidade do coco ao atingir o solo possui o mesmo módulo da velocidade no lançamento.'
+  );
+  const qClean = mkPhysQ(
+    77777,
+    '',
+    'Um objeto é abandonado do repouso a 80 m de altura em queda livre, desprezando-se a resistência do ar e adotando g = 10 m/s².',
+    5,
+    'CEBRASPE',
+    92
+  );
+  const qFutureDyn = mkPhysQ(
+    55555,
+    '',
+    'Com base nas Leis de Newton, calcule a força resultante sobre o bloco em queda.'
+  );
+
+  assert.match(q32857.supportingContent, /ângulo α = 30°/);
+  assert.equal(evaluateQuestionScopeContamination(q13917, scopeContext).contaminated, true);
+  assert.equal(evaluateQuestionScopeContamination(q64769, scopeContext).contaminated, true);
+  assert.equal(evaluateQuestionScopeContamination(q32857, scopeContext).contaminated, true);
+  assert.equal(evaluateQuestionScopeContamination(qFutureDyn, scopeContext).contaminated, true);
+  assert.equal(evaluateQuestionScopeContamination(qClean, scopeContext).contaminated, false);
+
+  const batch = selectCuratedBatch([q13917, q64769, q32857, qFutureDyn, qClean], {
+    targetCount: 10,
+    minAccuracyPct: 85,
+    beginnerMode: true,
+    scopeContext,
+  });
+  assert.deepEqual(batch.questions.map((q) => q.id), ['Q77777']);
+  assert.equal(batch.meta.contaminatedCount, 4);
 });
 
 console.log(`\n🎉 ${passed} suítes de curadoria passaram 100%!`);

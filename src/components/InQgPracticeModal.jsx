@@ -9,6 +9,7 @@ import {
   ExternalLink,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   SkipForward,
   Sparkles,
   Trophy,
@@ -24,6 +25,14 @@ import { ERROR_CAUSES } from '../lib/errorAutopsy';
 import { getSafeImageUrl } from '../lib/htmlEntities';
 import { formatDifficultyIdsLabel } from '../lib/caveiraDifficulty';
 import { resolveFixationCompletionContext } from '../lib/lessonMastery';
+import {
+  auditCuratedBatchWithGemini,
+  blockOffTopicQuestionForScope,
+  buildLessonScopeKey,
+  extractSubjectLessonProgress,
+  filterQuestionsLocallyByScope,
+  getBlockedOffTopicIdsForScope,
+} from '../lib/curatedScopeAudit';
 import RichQuestionText from './RichQuestionText';
 import { toast } from 'sonner';
 
@@ -37,10 +46,13 @@ export default function InQgPracticeModal() {
   const updateCaveiraQuestion = useStore((s) => s.updateCaveiraQuestion);
   const createFsrsCardFromCaveira = useStore((s) => s.createFsrsCardFromCaveira);
   const openActiveMissionInCaveira = useStore((s) => s.openActiveMissionInCaveira);
+  const discardOffTopicMissionQuestion = useStore((s) => s.discardOffTopicMissionQuestion);
 
   const [prevActiveMission, setPrevActiveMission] = useState(null);
   const [missionSnapshot, setMissionSnapshot] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [loadingStage, setLoadingStage] = useState('fetching');
+  const [auditSummary, setAuditSummary] = useState(null);
   const [errorState, setErrorState] = useState(null);
   const [scopeInfo, setScopeInfo] = useState(null);
   const [batchMeta, setBatchMeta] = useState(null);
@@ -76,16 +88,30 @@ export default function InQgPracticeModal() {
   const loadBatch = useCallback(async (missionObj, { relax = false, resetSession = false } = {}) => {
     if (!missionObj) return;
     setLoading(true);
+    setLoadingStage('fetching');
+    setAuditSummary(null);
     setErrorState(null);
     if (resetSession) {
       seenSessionIdsRef.current = new Set();
       seenSessionTextsRef.current = [];
     }
-    const storedQuestions = useStore.getState().caveiraQuestions || [];
+    const storeState = useStore.getState();
+    const storedQuestions = storeState.caveiraQuestions || [];
+    const progress = extractSubjectLessonProgress(
+      missionObj,
+      storeState.subjects || {}
+    );
+    const scopeKey = buildLessonScopeKey(
+      missionObj.subjectName || '',
+      missionObj.topicName || missionObj.title || ''
+    );
+    const blockedOffTopicIds = getBlockedOffTopicIdsForScope(scopeKey);
+
     const excludeIds = Array.from(new Set([
       ...(Array.isArray(missionObj.answeredQuestionIds) ? missionObj.answeredQuestionIds : []),
       ...(Array.isArray(storedQuestions) ? storedQuestions.map((q) => q?.id).filter(Boolean) : []),
       ...Array.from(seenSessionIdsRef.current),
+      ...blockedOffTopicIds,
     ]));
     const historyFingerprints = (Array.isArray(storedQuestions) ? storedQuestions : [])
       .slice(0, 500)
@@ -102,6 +128,8 @@ export default function InQgPracticeModal() {
       lessonNames: missionObj.lessonNames || [],
       subtopics: missionObj.subtopics || [],
       rawIndexText: missionObj.rawIndexText || '',
+      futureLessonTitles: progress.futureLessonTitles,
+      futureLessonPhrases: progress.futureLessonPhrases,
       difficultyIds: missionObj.activeDifficultyIds || [missionObj.baseDifficultyId || 2],
       targetCount: missionObj.targetCount || 10,
       beginnerMode: missionObj.curatedBeginnerMode !== false,
@@ -111,7 +139,6 @@ export default function InQgPracticeModal() {
       relaxAccuracy: relax,
     });
 
-    setLoading(false);
     if (resetSession) {
       setAnsweredMap({});
       setCommentMap({});
@@ -119,6 +146,7 @@ export default function InQgPracticeModal() {
       setRelaxAccuracy(false);
     }
     if (!resp || !resp.ok) {
+      setLoading(false);
       setErrorState({
         code: resp?.code || 'FETCH_ERROR',
         message: resp?.error || 'Não foi possível carregar questões curadas do Caveira.',
@@ -126,9 +154,67 @@ export default function InQgPracticeModal() {
       return;
     }
 
+    const rawList = Array.isArray(resp.questions) ? resp.questions : [];
+    const scopeContext = {
+      topicName: missionObj.topicName || resp.scope?.focusLabel || '',
+      title: missionObj.title || '',
+      lessonNames: missionObj.lessonNames || [],
+      rawIndexText: missionObj.rawIndexText || '',
+      subtopics: missionObj.subtopics || [],
+      futureLessonTitles: progress.futureLessonTitles,
+      futureLessonPhrases: progress.futureLessonPhrases,
+    };
+
+    const localFiltered = filterQuestionsLocallyByScope(rawList, scopeContext, blockedOffTopicIds);
+
+    let aiAudit = { kept: localFiltered.kept, rejected: [], auditedByAi: false };
+    if (localFiltered.kept.length > 0) {
+      setLoadingStage('auditing');
+      aiAudit = await auditCuratedBatchWithGemini(localFiltered.kept, {
+        scopeKey,
+        subjectName: missionObj.subjectName || '',
+        topicName: missionObj.topicName || missionObj.title || '',
+        lessonNames: missionObj.lessonNames || [],
+        studiedLessonTitles: progress.studiedLessonTitles,
+        futureLessonTitles: progress.futureLessonTitles,
+      });
+    }
+
+    setLoading(false);
+    setLoadingStage('fetching');
+
+    const list = Array.isArray(aiAudit.kept) ? aiAudit.kept : [];
+    const extBlocked = Number(resp.meta?.contaminatedLocalCount) || 0;
+    const totalBlocked = extBlocked + localFiltered.rejected.length + aiAudit.rejected.length;
+    const mergedReasons = Array.from(
+      new Set([
+        ...(resp.meta?.contaminatedReasons || []),
+        ...localFiltered.rejected.map((r) => r.reason),
+        ...aiAudit.rejected.map((r) => r.reason),
+      ].filter(Boolean))
+    ).slice(0, 6);
+
+    setAuditSummary({
+      blockedCount: totalBlocked,
+      auditedByAi: Boolean(aiAudit.auditedByAi),
+      reasons: mergedReasons,
+      targetCount: Math.max(1, Number(missionObj.targetCount) || 10),
+      deliveredCount: list.length,
+    });
+
+    const finalCebraspe = list.filter((q) => {
+      const b = String(q?.banca || '').toUpperCase();
+      return b.includes('CEBRASPE') || b.includes('CESPE') || Number(q?.bancaId) === 5;
+    }).length;
+    const finalCaveira = list.length - finalCebraspe;
+
     setScopeInfo(resp.scope || null);
-    setBatchMeta(resp.meta || null);
-    const list = Array.isArray(resp.questions) ? resp.questions : [];
+    setBatchMeta({
+      ...(resp.meta || {}),
+      selectedCount: list.length,
+      cebraspeCount: finalCebraspe,
+      caveiraCount: finalCaveira,
+    });
     setQueue(list);
     setCurrentIndex(0);
     setSelectedChoice('');
@@ -138,7 +224,9 @@ export default function InQgPracticeModal() {
     if (list.length === 0) {
       setErrorState({
         code: 'EMPTY_QUEUE',
-        message: 'Nenhuma questão inédita encontrada com esses critérios neste recorte.',
+        message: totalBlocked > 0
+          ? `Todas as ${totalBlocked} questões retornadas pelo Caveira foram bloqueadas pelo filtro anti-contaminação por cobrarem temas fora do escopo desta aula.`
+          : 'Nenhuma questão inédita encontrada com esses critérios neste recorte.',
       });
     }
   }, []);
@@ -322,6 +410,47 @@ export default function InQgPracticeModal() {
     }
   }, [isAnswered, currentQuestion, currentIndex, queue.length, effectiveMission, loadBatch]);
 
+  const handleMarkOffTopic = useCallback(() => {
+    if (!currentQuestion || !effectiveMission) return;
+    const qId = currentQuestion.id;
+    const scopeKey = buildLessonScopeKey(
+      effectiveMission.subjectName || '',
+      effectiveMission.topicName || effectiveMission.title || ''
+    );
+    blockOffTopicQuestionForScope(scopeKey, qId);
+    seenSessionIdsRef.current.add(qId);
+
+    const prevRecord = answeredMap[qId];
+    discardOffTopicMissionQuestion?.(qId, {
+      wasHit: prevRecord ? Boolean(prevRecord.hit) : null,
+    });
+
+    if (prevRecord) {
+      setAnsweredMap((prev) => {
+        const next = { ...prev };
+        delete next[qId];
+        return next;
+      });
+    }
+
+    setZoomedImageUrl(null);
+    setSelectedChoice('');
+    const nextQueue = queue.filter((q) => q.id !== qId);
+    setQueue(nextQueue);
+    setAuditSummary((prev) => (prev ? { ...prev, blockedCount: (prev.blockedCount || 0) + 1 } : prev));
+
+    toast.success(
+      prevRecord
+        ? `${qId} marcada como fora do tema, anulada da missão e removida do FSRS.`
+        : `${qId} bloqueada por estar fora do tema desta aula.`
+    );
+
+    if (nextQueue.length === 0 || currentIndex >= nextQueue.length) {
+      loadBatch(effectiveMission, { relax: relaxAccuracy });
+      return;
+    }
+  }, [currentQuestion, effectiveMission, answeredMap, discardOffTopicMissionQuestion, queue, currentIndex, loadBatch, relaxAccuracy]);
+
   const handleSetConfidenceTag = (tag) => {
     if (!currentQuestion || !isAnswered) return;
     const nextConf = currentAnswerRecord?.confidence === tag ? 'sabia' : tag;
@@ -482,6 +611,15 @@ export default function InQgPracticeModal() {
                     {` · ${batchMeta.cebraspeCount} Cebraspe + ${batchMeta.caveiraCount} Caveira`}
                   </span>
                 )}
+                {auditSummary && auditSummary.blockedCount > 0 && (
+                  <span
+                    title={auditSummary.reasons?.join(' | ') || 'Questões de temas futuros bloqueadas automaticamente'}
+                    className="ml-1.5 inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium"
+                  >
+                    <ShieldAlert className="w-3 h-3" />
+                    {auditSummary.blockedCount} bloqueada{auditSummary.blockedCount > 1 ? 's' : ''}
+                  </span>
+                )}
               </p>
             )}
           </div>
@@ -598,12 +736,16 @@ export default function InQgPracticeModal() {
               <RefreshCw className="w-6 h-6 text-sky-500 animate-spin mx-auto" />
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                  Selecionando questões sob medida…
+                  {loadingStage === 'auditing'
+                    ? 'Auditando escopo pedagógico com IA…'
+                    : 'Selecionando questões sob medida…'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {effectiveMission.curatedBeginnerMode !== false
-                    ? `Priorizando temas mais cobrados pelo Cebraspe e taxa de acerto >${effectiveMission.minAccuracyPct || 85}% no assunto exato da aula.`
-                    : `Buscando questões foco Cebraspe no nível ${formatDifficultyIdsLabel(effectiveMission.activeDifficultyIds) || 'selecionado'} no assunto exato da aula.`}
+                  {loadingStage === 'auditing'
+                    ? 'Verificando se alguma questão mistura temas futuros que você ainda não estudou.'
+                    : effectiveMission.curatedBeginnerMode !== false
+                      ? `Priorizando temas mais cobrados pelo Cebraspe e taxa de acerto >${effectiveMission.minAccuracyPct || 85}% no assunto exato da aula.`
+                      : `Buscando questões foco Cebraspe no nível ${formatDifficultyIdsLabel(effectiveMission.activeDifficultyIds) || 'selecionado'} no assunto exato da aula.`}
                 </p>
               </div>
             </div>
@@ -660,6 +802,17 @@ export default function InQgPracticeModal() {
             </div>
           ) : currentQuestion ? (
             <div className="space-y-5">
+              {auditSummary && auditSummary.blockedCount > 0 && auditSummary.deliveredCount < auditSummary.targetCount && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                  <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold">
+                      Filtro anti-contaminação ativo:
+                    </span>{' '}
+                    {auditSummary.blockedCount} questão(ões) do Caveira foram bloqueadas por cobrarem temas fora desta aula ({auditSummary.deliveredCount} limpas encontradas para manter o estudo fiel ao conteúdo).
+                  </div>
+                </div>
+              )}
               {/* Linha única de metadados */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 pb-3 border-b border-slate-100 dark:border-slate-800/80">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -967,14 +1120,35 @@ export default function InQgPracticeModal() {
         {!showSummary && !loading && !errorState && currentQuestion && (
           <footer className="px-5 py-3 border-t border-slate-200/80 dark:border-slate-800/90 flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2">
-              {!isAnswered && (
+              {!isAnswered ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSkipQuestion}
+                    className="h-9 px-3 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <SkipForward className="w-3.5 h-3.5" />
+                    <span>Pular</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleMarkOffTopic}
+                    title="Bloquear esta questão por cobrar assunto fora desta aula"
+                    className="h-9 px-3 rounded-xl text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 hover:bg-amber-500/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>Fora do tema</span>
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
-                  onClick={handleSkipQuestion}
-                  className="h-9 px-3 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  onClick={handleMarkOffTopic}
+                  title="Anular esta questão da missão e remover do FSRS por estar fora do tema"
+                  className="h-9 px-3 rounded-xl text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 hover:bg-amber-500/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  <span>Pular</span>
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>Era fora do tema (anular)</span>
                 </button>
               )}
               <span className="hidden sm:inline text-[11px] text-slate-400">

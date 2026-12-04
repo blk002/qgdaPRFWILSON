@@ -2394,7 +2394,7 @@ export const useStore = create(
         get().syncAndRepairCaveiraReviews?.();
       },
 
-      deleteCaveiraQuestion: (id, { fromRemote = false } = {}) => {
+      deleteCaveiraQuestion: (id, { fromRemote = false, silent = false } = {}) => {
         const { caveiraQuestions = [], reviews = [] } = get();
         const updated = caveiraQuestions.filter(q => q.id !== id);
         const filteredReviews = reviews.filter(r => !matchesCaveiraReview(r, id));
@@ -2406,7 +2406,7 @@ export const useStore = create(
             window.location.origin
           );
         } catch (_) {}
-        if (!fromRemote) {
+        if (!fromRemote && !silent) {
           toast.success('Questão removida do histórico.');
         }
       },
@@ -4855,6 +4855,52 @@ export const useStore = create(
 
         if (isDone) {
           get().completeActivePracticeMission(updated);
+        }
+        return true;
+      },
+
+      discardOffTopicMissionQuestion: (questionId, { wasHit = null } = {}) => {
+        const qKey = String(questionId || '').trim().toUpperCase();
+        if (!qKey) return false;
+
+        // Remove dos registros locais e da fila FSRS (caso já tenha sido respondida antes de marcar "Fora do tema")
+        const matched = (get().caveiraQuestions || []).find((q) => String(q.id || '').toUpperCase() === qKey);
+        if (matched) {
+          get().deleteCaveiraQuestion?.(matched.id, { silent: true });
+        }
+
+        const mission = get().activePracticeMission;
+        if (!mission || mission.status !== 'active') return true;
+
+        const answered = Array.isArray(mission.answeredQuestionIds) ? [...mission.answeredQuestionIds] : [];
+        const wasAnswered = answered.some((id) => String(id).toUpperCase() === qKey);
+        if (!wasAnswered) return true;
+
+        const nextAnswered = answered.filter((id) => String(id).toUpperCase() !== qKey);
+        const hits = Math.max(0, (Number(mission.hits) || 0) - (wasHit === true ? 1 : 0));
+        const errors = Math.max(0, (Number(mission.errors) || 0) - (wasHit === false ? 1 : 0));
+        const updated = {
+          ...mission,
+          answeredQuestionIds: nextAnswered,
+          hits,
+          errors,
+          status: 'active',
+          completedAt: null,
+          updatedAt: Date.now(),
+        };
+
+        set({ activePracticeMission: updated });
+        try {
+          window.postMessage(
+            {
+              source: 'QG_WEB_APP',
+              type: 'QG_PRF_SYNC_ACTIVE_MISSION',
+              payload: { mission: serializeMissionForBridge(updated) },
+            },
+            window.location.origin
+          );
+        } catch (err) {
+          console.warn('[QG_WEB_APP] Falha ao sincronizar anulação na missão:', err);
         }
         return true;
       },

@@ -37,7 +37,7 @@ export function isExtensionVersionAtLeast(versionStr = '', minParts = [3, 8, 0])
   return true;
 }
 
-export function requestCuratedFixationBatch(payload = {}, timeoutMs = 28000) {
+export function requestCuratedFixationBatch(payload = {}, timeoutMs = 35000) {
   return new Promise((resolve) => {
     const { installed, version } = getInstalledExtensionInfo();
     if (!installed) {
