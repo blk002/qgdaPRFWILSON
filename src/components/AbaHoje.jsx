@@ -521,6 +521,48 @@ export default function AbaHoje({ onGoToTab }) {
     () => (progressiveReviews || []).filter((r) => r && (!todayDateStr || r.nextDateStr <= todayDateStr)),
     [progressiveReviews, todayDateStr]
   );
+  const totalDueCount = dueProgressiveReviews.length + dueReviews.length;
+  const completedSlotsCount = theoryBlocks.filter((b) => b.isSlotCompleted).length;
+  const totalTheoryAccelSec = useMemo(
+    () =>
+      theoryBlocks.reduce((acc, b) => {
+        if (b.isSlotCompleted) return acc;
+        if (!b.plannedLessons || b.plannedLessons.length === 0) {
+          return acc + (Number(b.blockAccelSec) || 0);
+        }
+        const remainingBlockSec = b.plannedLessons.reduce((subAcc, les, lIdx) => {
+          const checkKey = `${b.subjectId}:${b.slotIndex}:${b.activeTopic?.id || 'topic'}:${les.index ?? lIdx}`;
+          if (checkedLessonsMap[checkKey]) return subAcc;
+          const origSec = Number(les.origSec) || parseDurationToSeconds(les.durStr) || 0;
+          const accelSec = Number(les.accelSec) || (origSec > 0 ? Math.round(origSec / b.spd) : 0);
+          return subAcc + accelSec;
+        }, 0);
+        return acc + remainingBlockSec;
+      }, 0),
+    [theoryBlocks, checkedLessonsMap]
+  );
+  const hasAcceleratedTheory = useMemo(
+    () => theoryBlocks.some((b) => !b.isSlotCompleted && (Number(b.blockAccelSec) || 0) > 0 && b.spd > 1),
+    [theoryBlocks]
+  );
+
+  const delayedInfoBySlot = useMemo(() => {
+    const map = {};
+    if (typeof localStorage === 'undefined' || !todayDateStr) return map;
+    for (const block of theoryBlocks) {
+      if (!block || block.isSlotCompleted || !block.activeTopic) continue;
+      const info = findDelayedCheckedLessonsInStorage(localStorage, {
+        subjectId: block.subjectId,
+        topicId: block.activeTopic.id,
+        plannedLessons: block.plannedLessons,
+        todayDateStr,
+      });
+      if (info?.delayedDateStr) {
+        map[block.slotIndex] = info;
+      }
+    }
+    return map;
+  }, [theoryBlocks, todayDateStr]);
 
   // Pré-carrega em segundo plano as próximas aulas de Teoria e Revisões Progressivas pendentes
   useEffect(() => {
@@ -569,48 +611,6 @@ export default function AbaHoje({ onGoToTab }) {
     }, 1200);
     return () => clearTimeout(timer);
   }, [theoryBlocks, dueProgressiveReviews, checkedLessonsMap, delayedInfoBySlot]);
-  const totalDueCount = dueProgressiveReviews.length + dueReviews.length;
-  const completedSlotsCount = theoryBlocks.filter((b) => b.isSlotCompleted).length;
-  const totalTheoryAccelSec = useMemo(
-    () =>
-      theoryBlocks.reduce((acc, b) => {
-        if (b.isSlotCompleted) return acc;
-        if (!b.plannedLessons || b.plannedLessons.length === 0) {
-          return acc + (Number(b.blockAccelSec) || 0);
-        }
-        const remainingBlockSec = b.plannedLessons.reduce((subAcc, les, lIdx) => {
-          const checkKey = `${b.subjectId}:${b.slotIndex}:${b.activeTopic?.id || 'topic'}:${les.index ?? lIdx}`;
-          if (checkedLessonsMap[checkKey]) return subAcc;
-          const origSec = Number(les.origSec) || parseDurationToSeconds(les.durStr) || 0;
-          const accelSec = Number(les.accelSec) || (origSec > 0 ? Math.round(origSec / b.spd) : 0);
-          return subAcc + accelSec;
-        }, 0);
-        return acc + remainingBlockSec;
-      }, 0),
-    [theoryBlocks, checkedLessonsMap]
-  );
-  const hasAcceleratedTheory = useMemo(
-    () => theoryBlocks.some((b) => !b.isSlotCompleted && (Number(b.blockAccelSec) || 0) > 0 && b.spd > 1),
-    [theoryBlocks]
-  );
-
-  const delayedInfoBySlot = useMemo(() => {
-    const map = {};
-    if (typeof localStorage === 'undefined' || !todayDateStr) return map;
-    for (const block of theoryBlocks) {
-      if (!block || block.isSlotCompleted || !block.activeTopic) continue;
-      const info = findDelayedCheckedLessonsInStorage(localStorage, {
-        subjectId: block.subjectId,
-        topicId: block.activeTopic.id,
-        plannedLessons: block.plannedLessons,
-        todayDateStr,
-      });
-      if (info?.delayedDateStr) {
-        map[block.slotIndex] = info;
-      }
-    }
-    return map;
-  }, [theoryBlocks, todayDateStr]);
 
   const openLessonModal = (block, skipPrePrompt) => {
     if (!block?.activeTopic || !setClassConfirmModal) return;
