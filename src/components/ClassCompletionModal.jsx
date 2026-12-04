@@ -27,8 +27,13 @@ import { parseCourseIndexSubtopics } from '../lib/courseIndexParser';
 import CaveiraDifficultySelector from './CaveiraDifficultySelector';
 import {
   analyzeLessonFixationRequirement,
+  INITIAL_FIXATION_DIFFICULTY_ID,
   INITIAL_FIXATION_TARGET,
 } from '../lib/lessonMastery';
+import {
+  prefetchCuratedBatch,
+  usePrefetchBatchStatus,
+} from '../lib/curatedBatchPrefetch';
 
 const shiftDateStr = (baseStr, offsetDays) => {
   const base =
@@ -186,6 +191,43 @@ export default function ClassCompletionModal({
     }
   };
 
+  const mustFixate = Boolean(
+    lessonFixationRequired &&
+      fixationAnalysis.requiresFixation &&
+      typeof onStartFixationMission === 'function'
+  );
+  const fixationPrefetchConfig = useMemo(() => {
+    if (!isOpen || !mustFixate) return null;
+    const chosenLessons =
+      Array.isArray(allRemainingLessonNames) && allRemainingLessonNames.length > 0
+        ? allRemainingLessonNames.slice(0, currentNum)
+        : lessonNames;
+    return {
+      subjectId: subjectId || '',
+      subjectName: subjectName || '',
+      topicName: topicName || '',
+      title: fixationAnalysis?.primarySeries?.title || chosenLessons?.[0] || topicName || '',
+      lessonNames: fixationAnalysis?.primarySeries?.lessonNames?.length
+        ? fixationAnalysis.primarySeries.lessonNames
+        : chosenLessons,
+      subtopics: parsedSubtopics,
+      rawIndexText: indexText,
+      difficultyIds: [INITIAL_FIXATION_DIFFICULTY_ID],
+      targetCount: INITIAL_FIXATION_TARGET,
+      beginnerMode: true,
+    };
+  }, [isOpen, mustFixate, allRemainingLessonNames, currentNum, lessonNames, subjectId, subjectName, topicName, fixationAnalysis, parsedSubtopics, indexText]);
+
+  const fixationPrefetchStatus = usePrefetchBatchStatus(fixationPrefetchConfig);
+
+  useEffect(() => {
+    if (!fixationPrefetchConfig) return undefined;
+    const timer = setTimeout(() => {
+      prefetchCuratedBatch(fixationPrefetchConfig, { priority: 'high' });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [fixationPrefetchConfig]);
+
   if (!isOpen) return null;
 
   const speeds = [1, 1.25, 1.5, 1.75, 2];
@@ -209,11 +251,6 @@ export default function ClassCompletionModal({
   const overGoal = goalSec > 0 && comparison.acceleratedSeconds > goalSec;
   const isRetroactive = studyDate < todayStr;
   const shortSelectedDate = formatShortBrDate(studyDate);
-  const mustFixate = Boolean(
-    lessonFixationRequired &&
-      fixationAnalysis.requiresFixation &&
-      typeof onStartFixationMission === 'function'
-  );
   const activeMissionMatchesThisLesson = Boolean(
     activePracticeMission &&
       activePracticeMission.status === 'active' &&
@@ -736,6 +773,12 @@ export default function ClassCompletionModal({
                       ? `Fixar Aula Atrasada (${INITIAL_FIXATION_TARGET}q · >85%)`
                       : `Iniciar Fixação no QG (${INITIAL_FIXATION_TARGET}q · >85%)`}
                 </span>
+                {fixationPrefetchStatus === 'ready' && !activeMissionMatchesThisLesson && (
+                  <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/20 dark:bg-slate-950/15 text-[10px] font-bold uppercase tracking-wide">
+                    <Zap className="w-2.5 h-2.5" />
+                    Pronto
+                  </span>
+                )}
               </button>
             ) : (
               <button

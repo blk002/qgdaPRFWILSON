@@ -12,11 +12,19 @@ import {
 } from '../lib/durationHelpers';
 import { getSubjectTextColorClass, getSubjectAccentBorderClass } from '../lib/subjectColors';
 import { resolveCaveiraLessonHref } from '../lib/caveiraLessonLinks';
-import { findDelayedCheckedLessonsInStorage } from '../lib/lessonMastery';
+import {
+  findDelayedCheckedLessonsInStorage,
+  INITIAL_FIXATION_DIFFICULTY_ID,
+  INITIAL_FIXATION_TARGET,
+} from '../lib/lessonMastery';
 import {
   DEFAULT_CAVEIRA_QUESTION_PREFS,
   formatCaveiraPrefsDifficultySummary,
 } from '../lib/caveiraDifficulty';
+import {
+  prefetchCuratedBatch,
+  usePrefetchBatchStatus,
+} from '../lib/curatedBatchPrefetch';
 import {
   BookOpen,
   AlertTriangle,
@@ -35,6 +43,20 @@ import {
 } from 'lucide-react';
 
 const SHORT_WEEKDAYS = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
+
+function FixationPrefetchPill({ missionConfig }) {
+  const status = usePrefetchBatchStatus(missionConfig);
+  if (status !== 'ready') return null;
+  return (
+    <span
+      title="Questões já filtradas e prontas para abertura instantânea"
+      className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/20 dark:bg-slate-950/15 text-[10px] font-bold uppercase tracking-wide shrink-0"
+    >
+      <Zap className="w-2.5 h-2.5" />
+      Pronto
+    </span>
+  );
+}
 
 function formatDurationHMS(totalSec) {
   const safe = Math.max(0, Math.round(Number(totalSec) || 0));
@@ -131,21 +153,41 @@ export default function AbaHoje({ onGoToTab }) {
   const getLessonCheckKey = (block, les, lIdx) =>
     `${block.subjectId}:${block.slotIndex}:${block.activeTopic?.id || 'topic'}:${les.index ?? lIdx}`;
 
-  const toggleLessonChecked = (key) => {
-    setCheckedLessonsMap((prev) => {
-      const next = { ...prev };
-      if (next[key]) {
-        delete next[key];
-      } else {
-        next[key] = true;
+  const toggleLessonChecked = (key, block = null) => {
+    const willBeChecked = !checkedLessonsMap[key];
+    const nextMap = { ...checkedLessonsMap };
+    if (nextMap[key]) {
+      delete nextMap[key];
+    } else {
+      nextMap[key] = true;
+    }
+    setCheckedLessonsMap(nextMap);
+    try {
+      localStorage.setItem(`qg_checked_lessons_${todayDateStr || 'today'}`, JSON.stringify(nextMap));
+    } catch {
+      // Ignora erro de quota do localStorage
+    }
+    if (willBeChecked && block?.activeTopic) {
+      const checkedInBlock = (block.plannedLessons || []).filter((les, lIdx) =>
+        Boolean(nextMap[getLessonCheckKey(block, les, lIdx)])
+      );
+      const lessonNames = checkedInBlock.map((pl) => pl?.name).filter(Boolean);
+      if (lessonNames.length > 0) {
+        prefetchCuratedBatch(
+          {
+            subjectId: block.subjectId,
+            subjectName: block.subject?.name || '',
+            topicName: block.activeTopic.name || '',
+            title: lessonNames[0] || block.activeTopic.name || '',
+            lessonNames,
+            difficultyIds: [INITIAL_FIXATION_DIFFICULTY_ID],
+            targetCount: INITIAL_FIXATION_TARGET,
+            beginnerMode: true,
+          },
+          { priority: 'high' }
+        );
       }
-      try {
-        localStorage.setItem(`qg_checked_lessons_${todayDateStr || 'today'}`, JSON.stringify(next));
-      } catch {
-        // Ignora erro de quota do localStorage
-      }
-      return next;
-    });
+    }
   };
 
   const clearCheckedLessonsForSlot = useCallback((subjectId, slotIndex) => {
@@ -479,6 +521,54 @@ export default function AbaHoje({ onGoToTab }) {
     () => (progressiveReviews || []).filter((r) => r && (!todayDateStr || r.nextDateStr <= todayDateStr)),
     [progressiveReviews, todayDateStr]
   );
+
+  // Pré-carrega em segundo plano as próximas aulas de Teoria e Revisões Progressivas pendentes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      for (const block of (theoryBlocks || []).slice(0, 3)) {
+        if (!block?.activeTopic || block.isSlotCompleted) continue;
+        const checkedInBlock = (block.plannedLessons || []).filter((les, lIdx) =>
+          Boolean(checkedLessonsMap[getLessonCheckKey(block, les, lIdx)])
+        );
+        const delayedInfo = checkedInBlock.length === 0 ? delayedInfoBySlot?.[block.slotIndex] : null;
+        const activeSelection =
+          checkedInBlock.length > 0
+            ? checkedInBlock
+            : delayedInfo?.delayedLessons?.length > 0
+              ? delayedInfo.delayedLessons
+              : (block.plannedLessons || []);
+        const lessonNames = activeSelection.map((pl) => pl?.name).filter(Boolean);
+        if (lessonNames.length === 0 && !block.activeTopic?.name) continue;
+        prefetchCuratedBatch({
+          subjectId: block.subjectId,
+          subjectName: block.subject?.name || '',
+          topicName: block.activeTopic.name || '',
+          title: lessonNames[0] || block.activeTopic.name || '',
+          lessonNames,
+          difficultyIds: [INITIAL_FIXATION_DIFFICULTY_ID],
+          targetCount: INITIAL_FIXATION_TARGET,
+          beginnerMode: true,
+        });
+      }
+      for (const rev of (dueProgressiveReviews || []).slice(0, 2)) {
+        const diffId = Number(rev.currentDifficultyId) || 3;
+        prefetchCuratedBatch({
+          subjectId: rev.subjectId || '',
+          subjectName: rev.subjectName || '',
+          topicName: rev.topicName || '',
+          title: rev.title || rev.topicName || '',
+          lessonNames: Array.isArray(rev.lessonNames) ? rev.lessonNames : [],
+          subtopics: Array.isArray(rev.subtopics) ? rev.subtopics : [],
+          rawIndexText: rev.rawIndexText || '',
+          baseDifficultyId: diffId,
+          difficultyIds: [diffId],
+          targetCount: Number(rev.targetQuestions) || 5,
+          curatedBeginnerMode: diffId === 2,
+        });
+      }
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [theoryBlocks, dueProgressiveReviews, checkedLessonsMap, delayedInfoBySlot]);
   const totalDueCount = dueProgressiveReviews.length + dueReviews.length;
   const completedSlotsCount = theoryBlocks.filter((b) => b.isSlotCompleted).length;
   const totalTheoryAccelSec = useMemo(
@@ -830,7 +920,7 @@ export default function AbaHoje({ onGoToTab }) {
                                     role="checkbox"
                                     aria-checked={isLessonChecked}
                                     aria-label={isLessonChecked ? `Desmarcar aula ${les.name}` : `Marcar aula ${les.name}`}
-                                    onClick={() => toggleLessonChecked(checkKey)}
+                                    onClick={() => toggleLessonChecked(checkKey, block)}
                                     className={`w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
                                       isLessonChecked
                                         ? 'bg-emerald-500 border-emerald-500 text-white dark:text-slate-950'
@@ -924,6 +1014,21 @@ export default function AbaHoje({ onGoToTab }) {
                                     ? `Finalizar fixação atrasada (${delayedBrDate}) e liberar próxima`
                                     : 'Fazer exercícios de fixação para concluir a aula'}
                               </span>
+                              <FixationPrefetchPill
+                                missionConfig={{
+                                  subjectName: block.subject?.name || '',
+                                  topicName: block.activeTopic?.name || '',
+                                  lessonNames: (
+                                    checkedCountInBlock > 0
+                                      ? block.plannedLessons.filter((les, lIdx) => Boolean(checkedLessonsMap[getLessonCheckKey(block, les, lIdx)]))
+                                      : delayedInfo?.delayedLessons?.length > 0
+                                        ? delayedInfo.delayedLessons
+                                        : (block.plannedLessons || [])
+                                  ).map((pl) => pl?.name).filter(Boolean),
+                                  difficultyIds: [INITIAL_FIXATION_DIFFICULTY_ID],
+                                  beginnerMode: true,
+                                }}
+                              />
                               <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-85" />
                             </button>
                           </div>

@@ -29058,6 +29058,47 @@ ${suffix}`;
     "parte 2",
     "parte 3"
   ]);
+  var UNAMBIGUOUS_SINGLE_WORD_TOPICS = /* @__PURE__ */ new Set([
+    "crase",
+    "proclise",
+    "enclise",
+    "mesoclise",
+    "torricelli",
+    "termodinamica",
+    "eletrostatica",
+    "eletrodinamica",
+    "eletromagnetismo",
+    "magnetismo",
+    "optica",
+    "ondulatoria",
+    "acustica",
+    "hidrostatica",
+    "hidrodinamica",
+    "gravitacao",
+    "calorimetria",
+    "estatica",
+    "logaritmo",
+    "logaritmos",
+    "trigonometria",
+    "matrizes",
+    "determinantes",
+    "combinatoria",
+    "probabilidade"
+  ]);
+  var IDEALIZATION_EXCLUSION_PATTERNS = [
+    /\bdesprezando(?:-se)?\s+(?:qualquer\s+tipo\s+de\s+|todo(?:s)?\s+(?:os?\s+)?|os?\s+|as?\s+|a\s+|o\s+)?(?:atritos?|forca(?:s)?\s+de\s+atrito|resistencia\s+do\s+ar|forcas?\s+dissipativas?|efeitos?\s+(?:do\s+ar|dissipativos?))\b/g,
+    /\bdespreze(?:-se)?\s+(?:qualquer\s+tipo\s+de\s+|o\s+|a\s+|os\s+|as\s+)?(?:atritos?|forca(?:s)?\s+de\s+atrito|resistencia\s+do\s+ar|forcas?\s+dissipativas?)\b/g,
+    /\bsem\s+(?:qualquer\s+(?:tipo\s+de\s+)?)?(?:atritos?|resistencia\s+do\s+ar|forcas?\s+dissipativas?)\b/g,
+    /\b(?:atritos?|resistencia\s+do\s+ar|forcas?\s+dissipativas?)\s+(?:e\s+|seja\s+|considerad[ao]s?\s+|sao\s+|for\s+)?despreziv(?:el|eis)\b/g,
+    /\bna\s+ausencia\s+de\s+(?:atritos?|resistencia\s+do\s+ar|forcas?\s+dissipativas?)\b/g
+  ];
+  function stripIdealizationNegations(normText = "") {
+    let out = String(normText || "");
+    for (const re of IDEALIZATION_EXCLUSION_PATTERNS) {
+      out = out.replace(re, " ");
+    }
+    return out.replace(/\s+/g, " ").trim();
+  }
   function extractFutureLessonPhrases(futureLessonTitles = [], currentLessonTitle = "") {
     const currentNorm = normalizeScopeGuardText(currentLessonTitle).replace(TITLE_PREFIX_NOISE_RE, "").trim();
     const phrases = /* @__PURE__ */ new Set();
@@ -29070,8 +29111,13 @@ ${suffix}`;
       ];
       for (const seg of segments) {
         const normalized = seg.replace(TITLE_PREFIX_NOISE_RE, "").trim();
-        if (normalized.length < 6) continue;
-        if (GENERIC_LESSON_PHRASES.has(normalized)) continue;
+        if (!normalized || GENERIC_LESSON_PHRASES.has(normalized)) continue;
+        const meaningfulWords = normalized.split(/\s+/).filter((w) => w.length >= 3);
+        if (meaningfulWords.length <= 1) {
+          if (!UNAMBIGUOUS_SINGLE_WORD_TOPICS.has(normalized)) continue;
+        } else if (normalized.length < 8) {
+          continue;
+        }
         if (currentNorm && (currentNorm === normalized || currentNorm.includes(normalized))) continue;
         phrases.add(normalized);
       }
@@ -29132,7 +29178,7 @@ ${suffix}`;
       allowIfLessonMentions: (s) => /\bobliquo\b|\bparabol/.test(s),
       forbiddenPatterns: [
         {
-          re: /\blancamento\s+obliquo\b|\bangulo\s+de\s+lancamento\b|\baltura\s+maxima\s+atingida\s+no\s+lancamento\s+obliquo\b/,
+          re: /\blancamento\s+obliquo\b|\bmovimento\s+parabolico\b|\btrajetoria\s+parabolica\b|\bangulo\s+de\s+lancamento\b|\bangulo\b[^.]{0,40}\bcom\s+a\s+(?:horizontal|vertical|superficie|solo)\b|\b(?:sen|cos|tg)\s*(?:\(|de\s+)?\d+|\baltura\s+maxima\s+atingida\s+no\s+lancamento\s+obliquo\b/,
           reason: "Cobra Lançamento Oblíquo (tema posterior ao Lançamento Horizontal)"
         }
       ]
@@ -29239,6 +29285,10 @@ ${suffix}`;
     if (!question || typeof question !== "object") {
       return { contaminated: false, reason: "", ruleId: null };
     }
+    const qIdUpper = String(question.id || "").trim().toUpperCase();
+    if (qIdUpper && Array.isArray(scopeContext.allowQuestionIds) && scopeContext.allowQuestionIds.some((id) => String(id || "").trim().toUpperCase() === qIdUpper)) {
+      return { contaminated: false, reason: "", ruleId: null };
+    }
     const scopeNorm = buildScopeText(scopeContext);
     if (!scopeNorm) {
       return { contaminated: false, reason: "", ruleId: null };
@@ -29247,11 +29297,13 @@ ${suffix}`;
     if (!qText) {
       return { contaminated: false, reason: "", ruleId: null };
     }
+    const qTextEffective = stripIdealizationNegations(qText);
     for (const rule of DOMAIN_CONTAMINATION_RULES) {
       if (!rule.matchesLesson(scopeNorm)) continue;
       if (rule.allowIfLessonMentions && rule.allowIfLessonMentions(scopeNorm)) continue;
       for (const pattern of rule.forbiddenPatterns) {
-        if (pattern.re.test(qText)) {
+        const targetText = /resistencia\\s\+do\\s\+ar\\s\+nao/.test(pattern.re.source) ? qText : qTextEffective;
+        if (pattern.re.test(targetText)) {
           return {
             contaminated: true,
             reason: pattern.reason,
@@ -29263,11 +29315,11 @@ ${suffix}`;
     const futurePhrases = Array.isArray(scopeContext.futureLessonPhrases) ? scopeContext.futureLessonPhrases : extractFutureLessonPhrases(scopeContext.futureLessonTitles || [], scopeContext.topicName || scopeContext.title || "");
     for (const rawPhrase of futurePhrases) {
       const phrase = normalizeScopeGuardText(rawPhrase);
-      if (!phrase || phrase.length < 6) continue;
+      if (!phrase || phrase.length < 5) continue;
       if (scopeNorm.includes(phrase)) continue;
       const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const phraseRe = new RegExp(`(?:^|\\s|[.,;:(])${escaped}(?:$|\\s|[.,;:)])`, "i");
-      if (phraseRe.test(qText)) {
+      if (phraseRe.test(qTextEffective)) {
         return {
           contaminated: true,
           reason: `Menciona tema de aula futura ainda não estudada: "${rawPhrase}"`,
@@ -30327,6 +30379,7 @@ ${suffix}`;
     const excludeQuestionSet = new Set((excludeQuestionIds || []).map((id) => String(id).trim().toUpperCase()));
     let contaminatedCount = 0;
     const contaminatedReasons = [];
+    const blockedQuestions = [];
     const valid = (Array.isArray(candidates) ? candidates : []).filter((q) => {
       if (!isQuestionValidForSelection(q, excludeSubtopicSet, excludeQuestionSet)) return false;
       if (scopeContext) {
@@ -30335,6 +30388,17 @@ ${suffix}`;
           contaminatedCount += 1;
           if (check.reason && contaminatedReasons.length < 15 && !contaminatedReasons.includes(check.reason)) {
             contaminatedReasons.push(check.reason);
+          }
+          if (blockedQuestions.length < 12) {
+            blockedQuestions.push({
+              id: q.id,
+              apiId: q.apiId,
+              subtopic: q.subtopic || "",
+              subtopicPath: q.subtopicPath || "",
+              snippet: String(q.content || q.supportingContent || "").slice(0, 140),
+              reason: check.reason || "Fora do escopo da aula",
+              source: "local_guard"
+            });
           }
           return false;
         }
@@ -30416,7 +30480,8 @@ ${suffix}`;
         relaxedFallbackUsed,
         dedupedCount,
         contaminatedCount,
-        contaminatedReasons
+        contaminatedReasons,
+        blockedQuestions
       }
     };
   }
@@ -32271,14 +32336,27 @@ ${suffix}`;
       rawIndexText: payload.rawIndexText || "",
       subtopics: Array.isArray(payload.subtopics) ? payload.subtopics : [],
       futureLessonTitles: Array.isArray(payload.futureLessonTitles) ? payload.futureLessonTitles : [],
-      futureLessonPhrases: Array.isArray(payload.futureLessonPhrases) ? payload.futureLessonPhrases : []
+      futureLessonPhrases: Array.isArray(payload.futureLessonPhrases) ? payload.futureLessonPhrases : [],
+      allowQuestionIds: Array.isArray(payload.allowQuestionIds) ? payload.allowQuestionIds : []
     };
     let contaminatedLocalCount = 0;
     const contaminatedReasons = [];
-    const recordContamination = (check) => {
+    const blockedLocalQuestions = [];
+    const recordContamination = (check, prelim = null) => {
       contaminatedLocalCount += 1;
       if (check?.reason && contaminatedReasons.length < 15 && !contaminatedReasons.includes(check.reason)) {
         contaminatedReasons.push(check.reason);
+      }
+      if (prelim?.id && blockedLocalQuestions.length < 12 && !blockedLocalQuestions.some((b) => b.id === prelim.id)) {
+        blockedLocalQuestions.push({
+          id: prelim.id,
+          apiId: prelim.apiId,
+          subtopic: prelim.subtopic || "",
+          subtopicPath: prelim.subtopicPath || "",
+          snippet: String(prelim.content || prelim.supportingContent || "").slice(0, 140),
+          reason: check?.reason || "Fora do escopo da aula",
+          source: "extension_guard"
+        });
       }
     };
     const pushRaw = (item) => {
@@ -32300,7 +32378,7 @@ ${suffix}`;
       }
       const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
       if (guard.contaminated) {
-        recordContamination(guard);
+        recordContamination(guard, prelim);
         return null;
       }
       return {
@@ -32397,7 +32475,7 @@ ${suffix}`;
         if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
         const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
         if (guard.contaminated) {
-          recordContamination(guard);
+          recordContamination(guard, prelim);
           return;
         }
         extraInspect.push(raw);
@@ -32429,7 +32507,7 @@ ${suffix}`;
           subjectId: scope.subjectId,
           subtopicIds: scope.subtopicIds,
           examBoardIds: [5],
-          difficultyIds: [3],
+          difficultyIds: [3, 1],
           numberAlternatives: [2, 4, 5],
           status: "not_resolved",
           page: 1,
@@ -32439,7 +32517,7 @@ ${suffix}`;
           subjectId: scope.subjectId,
           subtopicIds: scope.subtopicIds,
           examBoardIds: [2, 12],
-          difficultyIds: [3],
+          difficultyIds: [3, 1],
           numberAlternatives: [2, 4, 5],
           status: "not_resolved",
           page: 1,
@@ -32457,7 +32535,7 @@ ${suffix}`;
         if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
         const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
         if (guard.contaminated) {
-          recordContamination(guard);
+          recordContamination(guard, prelim);
           return;
         }
         easyPre.push({
@@ -32522,7 +32600,7 @@ ${suffix}`;
           if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
           const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
           if (guard.contaminated) {
-            recordContamination(guard);
+            recordContamination(guard, prelim);
             return;
           }
           textPre.push({
@@ -32566,6 +32644,12 @@ ${suffix}`;
     const mergedContaminatedReasons = Array.from(
       /* @__PURE__ */ new Set([...contaminatedReasons || [], ...batch.meta.contaminatedReasons || []])
     ).slice(0, 15);
+    const mergedBlockedMap = /* @__PURE__ */ new Map();
+    [...blockedLocalQuestions || [], ...batch.meta.blockedQuestions || []].forEach((item) => {
+      if (item?.id && !mergedBlockedMap.has(item.id) && mergedBlockedMap.size < 12) {
+        mergedBlockedMap.set(item.id, item);
+      }
+    });
     return {
       ok: true,
       scope: {
@@ -32582,7 +32666,8 @@ ${suffix}`;
         ...batch.meta,
         inspectedStatsCount: totalInspectedCount,
         contaminatedLocalCount: contaminatedLocalCount + (batch.meta.contaminatedCount || 0),
-        contaminatedReasons: mergedContaminatedReasons
+        contaminatedReasons: mergedContaminatedReasons,
+        blockedQuestions: Array.from(mergedBlockedMap.values())
       }
     };
   }

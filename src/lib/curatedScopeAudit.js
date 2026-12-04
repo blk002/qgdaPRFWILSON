@@ -7,7 +7,8 @@ import {
 } from '../../extensao-src/content/questionScopeGuard.js';
 
 const OFF_TOPIC_BLOCKLIST_LS = 'qg_off_topic_scope_blocklist_v1';
-const SCOPE_AUDIT_CACHE_LS = 'qg_scope_audit_cache_v1';
+const MANUAL_ALLOWLIST_LS = 'qg_manual_scope_allowlist_v1';
+const SCOPE_AUDIT_CACHE_LS = 'qg_scope_audit_cache_v2';
 const AUDIT_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
 const MAX_CACHE_ENTRIES = 600;
 
@@ -175,24 +176,77 @@ export function blockOffTopicQuestionForScope(scopeKey, questionId) {
   return data[scopeKey];
 }
 
+export function getAllowedQuestionIdsForScope(scopeKey) {
+  if (!scopeKey) return [];
+  const data = readJsonStorage(MANUAL_ALLOWLIST_LS, {});
+  const list = data?.[scopeKey];
+  return Array.isArray(list) ? list : [];
+}
+
+export function approveQuestionForScope(scopeKey, questionId) {
+  if (!scopeKey || !questionId) return [];
+  const normalizedId = String(questionId).trim().toUpperCase();
+  if (!normalizedId) return [];
+
+  // 1) Adiciona na allowlist manual
+  const allowData = readJsonStorage(MANUAL_ALLOWLIST_LS, {});
+  const prevAllow = Array.isArray(allowData[scopeKey]) ? allowData[scopeKey] : [];
+  allowData[scopeKey] = prevAllow.includes(normalizedId) ? prevAllow : [...prevAllow, normalizedId].slice(-200);
+  writeJsonStorage(MANUAL_ALLOWLIST_LS, allowData);
+
+  // 2) Remove da blocklist se existir
+  const blockData = readJsonStorage(OFF_TOPIC_BLOCKLIST_LS, {});
+  if (Array.isArray(blockData[scopeKey]) && blockData[scopeKey].includes(normalizedId)) {
+    blockData[scopeKey] = blockData[scopeKey].filter((id) => id !== normalizedId);
+    writeJsonStorage(OFF_TOPIC_BLOCKLIST_LS, blockData);
+  }
+
+  // 3) Marca no cache da auditoria IA como inScope: true
+  saveAuditCacheEntries(scopeKey, [
+    { id: normalizedId, inScope: true, reason: 'Liberada manualmente pelo aluno' },
+  ]);
+
+  return allowData[scopeKey];
+}
+
 /**
- * Filtra localmente um lote de questões com a Camada 1 + blocklist manual do usuário.
+ * Filtra localmente um lote de questões com a Camada 1 + blocklist manual do usuário (respeitando allowlist).
  */
-export function filterQuestionsLocallyByScope(questions = [], scopeContext = {}, blockedIds = []) {
+export function filterQuestionsLocallyByScope(questions = [], scopeContext = {}, blockedIds = [], allowedIds = []) {
   const blockedSet = new Set((blockedIds || []).map((id) => String(id).trim().toUpperCase()));
+  const allowedSet = new Set((allowedIds || []).map((id) => String(id).trim().toUpperCase()));
+  const guardContext = allowedSet.size > 0
+    ? { ...scopeContext, allowQuestionIds: Array.from(allowedSet) }
+    : scopeContext;
+
   const kept = [];
   const rejected = [];
 
   for (const q of Array.isArray(questions) ? questions : []) {
     if (!q) continue;
     const qId = String(q.id || '').trim().toUpperCase();
-    if (qId && blockedSet.has(qId)) {
-      rejected.push({ id: qId, reason: 'Marcada anteriormente pelo usuário como fora do tema', source: 'user_blocklist' });
+    if (qId && allowedSet.has(qId)) {
+      kept.push(q);
       continue;
     }
-    const guard = evaluateQuestionScopeContamination(q, scopeContext);
+    if (qId && blockedSet.has(qId)) {
+      rejected.push({
+        id: qId,
+        reason: 'Marcada anteriormente pelo usuário como fora do tema',
+        source: 'user_blocklist',
+        question: q,
+      });
+      continue;
+    }
+    const guard = evaluateQuestionScopeContamination(q, guardContext);
     if (guard.contaminated) {
-      rejected.push({ id: qId || '?', reason: guard.reason, source: 'local_guard', ruleId: guard.ruleId });
+      rejected.push({
+        id: qId || '?',
+        reason: guard.reason,
+        source: 'local_guard',
+        ruleId: guard.ruleId,
+        question: q,
+      });
       continue;
     }
     kept.push(q);
@@ -260,6 +314,7 @@ export async function auditCuratedBatchWithGemini(
   }
 
   const resolvedScopeKey = scopeKey || buildLessonScopeKey(subjectName, topicName);
+  const allowedSet = new Set(getAllowedQuestionIdsForScope(resolvedScopeKey));
   const cachedKept = [];
   const cachedRejected = [];
   const toAudit = [];
@@ -267,11 +322,15 @@ export async function auditCuratedBatchWithGemini(
 
   for (const q of list) {
     const qId = String(q.id || '').trim().toUpperCase();
+    if (qId && allowedSet.has(qId)) {
+      cachedKept.push(q);
+      continue;
+    }
     const cached = qId ? getAuditCacheEntry(resolvedScopeKey, qId) : null;
     if (cached) {
       cacheHits += 1;
       if (cached.inScope) cachedKept.push(q);
-      else cachedRejected.push({ id: qId, reason: cached.reason || 'Fora do tema (cache IA)', source: 'ai_cache' });
+      else cachedRejected.push({ id: qId, reason: cached.reason || 'Fora do tema (cache IA)', source: 'ai_cache', question: q });
     } else {
       toAudit.push(q);
     }
@@ -292,16 +351,23 @@ export async function auditCuratedBatchWithGemini(
     };
   }
 
+  const formatSubtopicPath = (q) => {
+    if (Array.isArray(q.subtopicPath)) {
+      return q.subtopicPath.map((n) => (typeof n === 'string' ? n : n?.name || '')).filter(Boolean).join(' -> ');
+    }
+    return String(q.subtopicPath || q.subtopic || '');
+  };
+
   const compactQuestions = toAudit.map((q) => ({
     id: String(q.id || '').toUpperCase(),
-    subtopic: q.subtopic || '',
+    subtopicPath: formatSubtopicPath(q),
     supportingText: stripHtmlShort(q.supportingContent || q.supportingText || '', 260),
     statement: stripHtmlShort(q.content || q.text || '', 420),
   }));
 
   const prompt = [
-    'Você é um curador pedagógico rigoroso de questões de concurso (PRF).',
-    'Sua tarefa é impedir que questões de TEMAS FUTUROS NÃO ESTUDADOS contaminem a aula atual do aluno.',
+    'Você é um curador pedagógico preciso de questões de concurso (PRF).',
+    'Sua tarefa é impedir que questões de TEMAS FUTUROS NÃO ESTUDADOS contaminem a aula atual do aluno, SEM gerar falsos positivos em questões válidas da aula.',
     '',
     `DISCIPLINA: ${subjectName || 'Não informada'}`,
     `AULA / TEMA ATUAL: ${topicName || lessonNames.join(', ') || 'Não informado'}`,
@@ -309,9 +375,11 @@ export async function auditCuratedBatchWithGemini(
     futureLessonTitles.length ? `AULAS FUTURAS AINDA NÃO ESTUDADAS (PROIBIDAS): ${futureLessonTitles.slice(0, 15).join(' | ')}` : '',
     '',
     'REGRAS DE JULGAMENTO:',
-    '- Só aprove (inScope: true) se a questão puder ser resolvida exclusivamente com o tema da AULA ATUAL (e eventuais aulas já estudadas).',
-    '- Reprove (inScope: false) se o enunciado ou texto de apoio exigir tópico posterior ou distinto — por exemplo: em Queda Livre, reprove Lançamento Vertical para Cima, Lançamento Horizontal, Lançamento Oblíquo ou resistência do ar; em MRU, reprove MRUV/Torricelli/Dinâmica; em Sujeito, reprove Crase/Regência/Período Composto.',
-    '- Em caso de dúvida clara de contaminação, prefira reprovar para proteger o aluno iniciante.',
+    '- APROVE (inScope: true) toda questão que possa ser resolvida diretamente com os conceitos e fórmulas da AULA ATUAL e pré-requisitos básicos.',
+    '- Por exemplo: em Lançamento Horizontal, calcular alcance/distância horizontal (d = v · t), tempo de queda ou altura (h = ½gt²) com g = 10 m/s² é o núcleo da aula e DEVE ser aprovado.',
+    '- NUNCA reprove por cláusulas padrão de idealização/exclusão física como "desprezando qualquer tipo de atrito", "sem atrito", "desprezando a resistência do ar", "no vácuo" ou "adotando g = 10 m/s²" — essas expressões justamente EXCLUEM o tema futuro.',
+    '- Se o subtopicPath já corresponde exatamente à aula atual (ex: "Lançamento horizontal no vácuo -> Cálculo do alcance horizontal" em Lançamento Horizontal), só reprove se o enunciado claramente contradisser o subtópico (ex: exigir decomposição trigonométrica sen/cos de Lançamento Oblíquo).',
+    '- Reprove (inScope: false) SOMENTE quando a resolução exigir de fato conceito ou fórmula de um tema futuro/distinto não estudado (ex.: Lançamento Vertical para Cima, Lançamento Horizontal ou Lançamento Oblíquo dentro de Queda Livre; MRUV/Torricelli/Dinâmica dentro de MRU; Crase/Regência dentro de Sujeito).',
     '',
     'QUESTÕES A AUDITAR (JSON):',
     JSON.stringify(compactQuestions),
@@ -389,7 +457,7 @@ export async function auditCuratedBatchWithGemini(
     if (verdict.inScope) {
       aiKept.push(q);
     } else {
-      aiRejected.push({ id: qId, reason: verdict.reason || 'Fora do escopo da aula (IA)', source: 'ai' });
+      aiRejected.push({ id: qId, reason: verdict.reason || 'Fora do escopo da aula (IA)', source: 'ai', question: q });
     }
   }
 

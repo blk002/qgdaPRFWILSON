@@ -5,6 +5,8 @@ import {
   buildLessonScopeKey,
   filterQuestionsLocallyByScope,
   auditCuratedBatchWithGemini,
+  approveQuestionForScope,
+  getAllowedQuestionIdsForScope,
 } from '../curatedScopeAudit.js';
 
 test('extractSubjectLessonProgress separa aulas já estudadas de aulas futuras não estudadas a partir de state.subjects', () => {
@@ -131,4 +133,47 @@ test('auditCuratedBatchWithGemini usa fallback gracioso sem API key e aplica ver
   assert.equal(aiResult.auditedByAi, true);
   assert.deepEqual(aiResult.kept.map((q) => q.id), ['Q10']);
   assert.deepEqual(aiResult.rejected.map((r) => r.id), ['Q20']);
+  assert.equal(aiResult.rejected[0].question.id, 'Q20');
+});
+
+test('Q99733 passa em filterQuestionsLocallyByScope mesmo com "Atrito" como aula futura e approveQuestionForScope resgata questão', async () => {
+  const lhScope = {
+    topicName: 'Lançamento Horizontal',
+    lessonNames: ['Lançamento Horizontal'],
+    futureLessonTitles: ['Atrito', 'Lançamento Oblíquo'],
+  };
+  const q99733 = {
+    id: 'Q99733',
+    subtopicPath: 'Física -> Cinemática -> Lançamento horizontal no vácuo -> Cálculo do alcance horizontal',
+    supportingContent: 'Uma granada é lançada horizontalmente com velocidade de 15 m/s e leva 2 s. Adotando g = 10 m/s² e desprezando qualquer tipo de atrito:',
+    content: 'A distância horizontal percorrida é superior a 32 m.',
+  };
+  const res = filterQuestionsLocallyByScope([q99733], lhScope, []);
+  assert.deepEqual(res.kept.map((q) => q.id), ['Q99733']);
+  assert.equal(res.rejected.length, 0);
+
+  // Resgate via allowlist manual
+  const resBlocked = filterQuestionsLocallyByScope([q99733], lhScope, ['Q99733'], ['Q99733']);
+  assert.deepEqual(resBlocked.kept.map((q) => q.id), ['Q99733']);
+
+  // Envio de subtopicPath no prompt do Gemini
+  let capturedBody = '';
+  await auditCuratedBatchWithGemini([q99733], {
+    scopeKey: buildLessonScopeKey('Física', 'Lançamento Horizontal'),
+    subjectName: 'Física',
+    topicName: 'Lançamento Horizontal',
+    apiKeyOverride: 'fake-key',
+    fetchImpl: async (_url, init) => {
+      capturedBody = init.body;
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: JSON.stringify({ results: [{ id: 'Q99733', inScope: true, reason: 'OK' }] }) }] } }],
+        }),
+      };
+    },
+  });
+  assert.match(capturedBody, /subtopicPath/);
+  assert.equal(typeof approveQuestionForScope, 'function');
+  assert.equal(typeof getAllowedQuestionIdsForScope, 'function');
 });

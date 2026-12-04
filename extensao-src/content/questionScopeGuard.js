@@ -30,6 +30,50 @@ const GENERIC_LESSON_PHRASES = new Set([
   'parte 3',
 ]);
 
+const UNAMBIGUOUS_SINGLE_WORD_TOPICS = new Set([
+  'crase',
+  'proclise',
+  'enclise',
+  'mesoclise',
+  'torricelli',
+  'termodinamica',
+  'eletrostatica',
+  'eletrodinamica',
+  'eletromagnetismo',
+  'magnetismo',
+  'optica',
+  'ondulatoria',
+  'acustica',
+  'hidrostatica',
+  'hidrodinamica',
+  'gravitacao',
+  'calorimetria',
+  'estatica',
+  'logaritmo',
+  'logaritmos',
+  'trigonometria',
+  'matrizes',
+  'determinantes',
+  'combinatoria',
+  'probabilidade',
+]);
+
+const IDEALIZATION_EXCLUSION_PATTERNS = [
+  /\bdesprezando(?:-se)?\s+(?:qualquer\s+tipo\s+de\s+|todo(?:s)?\s+(?:os?\s+)?|os?\s+|as?\s+|a\s+|o\s+)?(?:atritos?|forca(?:s)?\s+de\s+atrito|resistencia\s+do\s+ar|forcas?\s+dissipativas?|efeitos?\s+(?:do\s+ar|dissipativos?))\b/g,
+  /\bdespreze(?:-se)?\s+(?:qualquer\s+tipo\s+de\s+|o\s+|a\s+|os\s+|as\s+)?(?:atritos?|forca(?:s)?\s+de\s+atrito|resistencia\s+do\s+ar|forcas?\s+dissipativas?)\b/g,
+  /\bsem\s+(?:qualquer\s+(?:tipo\s+de\s+)?)?(?:atritos?|resistencia\s+do\s+ar|forcas?\s+dissipativas?)\b/g,
+  /\b(?:atritos?|resistencia\s+do\s+ar|forcas?\s+dissipativas?)\s+(?:e\s+|seja\s+|considerad[ao]s?\s+|sao\s+|for\s+)?despreziv(?:el|eis)\b/g,
+  /\bna\s+ausencia\s+de\s+(?:atritos?|resistencia\s+do\s+ar|forcas?\s+dissipativas?)\b/g,
+];
+
+export function stripIdealizationNegations(normText = '') {
+  let out = String(normText || '');
+  for (const re of IDEALIZATION_EXCLUSION_PATTERNS) {
+    out = out.replace(re, ' ');
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Extrai frases de tópicos futuros da mesma disciplina que o aluno ainda NÃO estudou.
  * @param {string[]} futureLessonTitles
@@ -54,8 +98,13 @@ export function extractFutureLessonPhrases(futureLessonTitles = [], currentLesso
 
     for (const seg of segments) {
       const normalized = seg.replace(TITLE_PREFIX_NOISE_RE, '').trim();
-      if (normalized.length < 6) continue;
-      if (GENERIC_LESSON_PHRASES.has(normalized)) continue;
+      if (!normalized || GENERIC_LESSON_PHRASES.has(normalized)) continue;
+      const meaningfulWords = normalized.split(/\s+/).filter((w) => w.length >= 3);
+      if (meaningfulWords.length <= 1) {
+        if (!UNAMBIGUOUS_SINGLE_WORD_TOPICS.has(normalized)) continue;
+      } else if (normalized.length < 8) {
+        continue;
+      }
       if (currentNorm && (currentNorm === normalized || currentNorm.includes(normalized))) continue;
       phrases.add(normalized);
     }
@@ -123,7 +172,7 @@ const DOMAIN_CONTAMINATION_RULES = [
     allowIfLessonMentions: (s) => /\bobliquo\b|\bparabol/.test(s),
     forbiddenPatterns: [
       {
-        re: /\blancamento\s+obliquo\b|\bangulo\s+de\s+lancamento\b|\baltura\s+maxima\s+atingida\s+no\s+lancamento\s+obliquo\b/,
+        re: /\blancamento\s+obliquo\b|\bmovimento\s+parabolico\b|\btrajetoria\s+parabolica\b|\bangulo\s+de\s+lancamento\b|\bangulo\b[^.]{0,40}\bcom\s+a\s+(?:horizontal|vertical|superficie|solo)\b|\b(?:sen|cos|tg)\s*(?:\(|de\s+)?\d+|\baltura\s+maxima\s+atingida\s+no\s+lancamento\s+obliquo\b/,
         reason: 'Cobra Lançamento Oblíquo (tema posterior ao Lançamento Horizontal)',
       },
     ],
@@ -247,6 +296,15 @@ export function evaluateQuestionScopeContamination(question, scopeContext = {}) 
     return { contaminated: false, reason: '', ruleId: null };
   }
 
+  const qIdUpper = String(question.id || '').trim().toUpperCase();
+  if (
+    qIdUpper &&
+    Array.isArray(scopeContext.allowQuestionIds) &&
+    scopeContext.allowQuestionIds.some((id) => String(id || '').trim().toUpperCase() === qIdUpper)
+  ) {
+    return { contaminated: false, reason: '', ruleId: null };
+  }
+
   const scopeNorm = buildScopeText(scopeContext);
   if (!scopeNorm) {
     return { contaminated: false, reason: '', ruleId: null };
@@ -256,6 +314,7 @@ export function evaluateQuestionScopeContamination(question, scopeContext = {}) 
   if (!qText) {
     return { contaminated: false, reason: '', ruleId: null };
   }
+  const qTextEffective = stripIdealizationNegations(qText);
 
   // 1) Regras determinísticas de domínio
   for (const rule of DOMAIN_CONTAMINATION_RULES) {
@@ -263,7 +322,8 @@ export function evaluateQuestionScopeContamination(question, scopeContext = {}) 
     if (rule.allowIfLessonMentions && rule.allowIfLessonMentions(scopeNorm)) continue;
 
     for (const pattern of rule.forbiddenPatterns) {
-      if (pattern.re.test(qText)) {
+      const targetText = /resistencia\\s\+do\\s\+ar\\s\+nao/.test(pattern.re.source) ? qText : qTextEffective;
+      if (pattern.re.test(targetText)) {
         return {
           contaminated: true,
           reason: pattern.reason,
@@ -280,13 +340,13 @@ export function evaluateQuestionScopeContamination(question, scopeContext = {}) 
 
   for (const rawPhrase of futurePhrases) {
     const phrase = normalizeScopeGuardText(rawPhrase);
-    if (!phrase || phrase.length < 6) continue;
+    if (!phrase || phrase.length < 5) continue;
     if (scopeNorm.includes(phrase)) continue;
 
     // Exige match por fronteira de palavra para evitar falsos positivos em substrings
     const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const phraseRe = new RegExp(`(?:^|\\s|[.,;:(])${escaped}(?:$|\\s|[.,;:)])`, 'i');
-    if (phraseRe.test(qText)) {
+    if (phraseRe.test(qTextEffective)) {
       return {
         contaminated: true,
         reason: `Menciona tema de aula futura ainda não estudada: "${rawPhrase}"`,

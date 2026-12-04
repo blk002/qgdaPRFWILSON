@@ -605,6 +605,7 @@ export function selectCuratedBatch(
 
   let contaminatedCount = 0;
   const contaminatedReasons = [];
+  const blockedQuestions = [];
 
   const valid = (Array.isArray(candidates) ? candidates : [])
     .filter((q) => {
@@ -615,6 +616,17 @@ export function selectCuratedBatch(
           contaminatedCount += 1;
           if (check.reason && contaminatedReasons.length < 15 && !contaminatedReasons.includes(check.reason)) {
             contaminatedReasons.push(check.reason);
+          }
+          if (blockedQuestions.length < 12) {
+            blockedQuestions.push({
+              id: q.id,
+              apiId: q.apiId,
+              subtopic: q.subtopic || '',
+              subtopicPath: q.subtopicPath || '',
+              snippet: String(q.content || q.supportingContent || '').slice(0, 140),
+              reason: check.reason || 'Fora do escopo da aula',
+              source: 'local_guard',
+            });
           }
           return false;
         }
@@ -720,6 +732,7 @@ export function selectCuratedBatch(
       dedupedCount,
       contaminatedCount,
       contaminatedReasons,
+      blockedQuestions,
     },
   };
 }

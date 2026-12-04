@@ -19,20 +19,22 @@ import {
 import { useStore } from '../store/useStore';
 import {
   requestCaveiraQuestionComment,
-  requestCuratedFixationBatch,
 } from '../hooks/useExtensionBridge';
 import { ERROR_CAUSES } from '../lib/errorAutopsy';
 import { getSafeImageUrl } from '../lib/htmlEntities';
 import { formatDifficultyIdsLabel } from '../lib/caveiraDifficulty';
 import { resolveFixationCompletionContext } from '../lib/lessonMastery';
 import {
-  auditCuratedBatchWithGemini,
+  approveQuestionForScope,
   blockOffTopicQuestionForScope,
   buildLessonScopeKey,
-  extractSubjectLessonProgress,
-  filterQuestionsLocallyByScope,
-  getBlockedOffTopicIdsForScope,
 } from '../lib/curatedScopeAudit';
+import {
+  consumeOrFetchCuratedBatch,
+  invalidatePrefetchForScope,
+  peekReadyPrefetchedBatch,
+  removeQuestionFromPrefetchCache,
+} from '../lib/curatedBatchPrefetch';
 import RichQuestionText from './RichQuestionText';
 import { toast } from 'sonner';
 
@@ -53,6 +55,8 @@ export default function InQgPracticeModal() {
   const [loading, setLoading] = useState(false);
   const [loadingStage, setLoadingStage] = useState('fetching');
   const [auditSummary, setAuditSummary] = useState(null);
+  const [blockedQuestions, setBlockedQuestions] = useState([]);
+  const [showBlockedPanel, setShowBlockedPanel] = useState(false);
   const [errorState, setErrorState] = useState(null);
   const [scopeInfo, setScopeInfo] = useState(null);
   const [batchMeta, setBatchMeta] = useState(null);
@@ -85,68 +89,17 @@ export default function InQgPracticeModal() {
   }
   const effectiveMission = activePracticeMission || missionSnapshot;
 
-  const loadBatch = useCallback(async (missionObj, { relax = false, resetSession = false } = {}) => {
-    if (!missionObj) return;
-    setLoading(true);
-    setLoadingStage('fetching');
-    setAuditSummary(null);
-    setErrorState(null);
-    if (resetSession) {
-      seenSessionIdsRef.current = new Set();
-      seenSessionTextsRef.current = [];
-    }
-    const storeState = useStore.getState();
-    const storedQuestions = storeState.caveiraQuestions || [];
-    const progress = extractSubjectLessonProgress(
-      missionObj,
-      storeState.subjects || {}
-    );
-    const scopeKey = buildLessonScopeKey(
-      missionObj.subjectName || '',
-      missionObj.topicName || missionObj.title || ''
-    );
-    const blockedOffTopicIds = getBlockedOffTopicIdsForScope(scopeKey);
-
-    const excludeIds = Array.from(new Set([
-      ...(Array.isArray(missionObj.answeredQuestionIds) ? missionObj.answeredQuestionIds : []),
-      ...(Array.isArray(storedQuestions) ? storedQuestions.map((q) => q?.id).filter(Boolean) : []),
-      ...Array.from(seenSessionIdsRef.current),
-      ...blockedOffTopicIds,
-    ]));
-    const historyFingerprints = (Array.isArray(storedQuestions) ? storedQuestions : [])
-      .slice(0, 500)
-      .filter((q) => q && q.content)
-      .map((q) => ({ content: q.content, alternatives: q.alternatives || [] }));
-    const excludeFingerprints = [
-      ...seenSessionTextsRef.current,
-      ...historyFingerprints,
-    ];
-
-    const resp = await requestCuratedFixationBatch({
-      subjectName: missionObj.subjectName || '',
-      topicName: missionObj.topicName || '',
-      lessonNames: missionObj.lessonNames || [],
-      subtopics: missionObj.subtopics || [],
-      rawIndexText: missionObj.rawIndexText || '',
-      futureLessonTitles: progress.futureLessonTitles,
-      futureLessonPhrases: progress.futureLessonPhrases,
-      difficultyIds: missionObj.activeDifficultyIds || [missionObj.baseDifficultyId || 2],
-      targetCount: missionObj.targetCount || 10,
-      beginnerMode: missionObj.curatedBeginnerMode !== false,
-      minAccuracyPct: Number(missionObj.minAccuracyPct) || 85,
-      excludeQuestionIds: excludeIds,
-      excludeFingerprints,
-      relaxAccuracy: relax,
-    });
-
+  const applyBatchResult = useCallback((resp, missionObj, { resetSession = false } = {}) => {
     if (resetSession) {
       setAnsweredMap({});
       setCommentMap({});
       setSupportOverrideMap({});
       setRelaxAccuracy(false);
     }
+    setLoading(false);
+    setLoadingStage('fetching');
+
     if (!resp || !resp.ok) {
-      setLoading(false);
       setErrorState({
         code: resp?.code || 'FETCH_ERROR',
         message: resp?.error || 'Não foi possível carregar questões curadas do Caveira.',
@@ -154,67 +107,20 @@ export default function InQgPracticeModal() {
       return;
     }
 
-    const rawList = Array.isArray(resp.questions) ? resp.questions : [];
-    const scopeContext = {
-      topicName: missionObj.topicName || resp.scope?.focusLabel || '',
-      title: missionObj.title || '',
-      lessonNames: missionObj.lessonNames || [],
-      rawIndexText: missionObj.rawIndexText || '',
-      subtopics: missionObj.subtopics || [],
-      futureLessonTitles: progress.futureLessonTitles,
-      futureLessonPhrases: progress.futureLessonPhrases,
-    };
-
-    const localFiltered = filterQuestionsLocallyByScope(rawList, scopeContext, blockedOffTopicIds);
-
-    let aiAudit = { kept: localFiltered.kept, rejected: [], auditedByAi: false };
-    if (localFiltered.kept.length > 0) {
-      setLoadingStage('auditing');
-      aiAudit = await auditCuratedBatchWithGemini(localFiltered.kept, {
-        scopeKey,
-        subjectName: missionObj.subjectName || '',
-        topicName: missionObj.topicName || missionObj.title || '',
-        lessonNames: missionObj.lessonNames || [],
-        studiedLessonTitles: progress.studiedLessonTitles,
-        futureLessonTitles: progress.futureLessonTitles,
-      });
-    }
-
-    setLoading(false);
-    setLoadingStage('fetching');
-
-    const list = Array.isArray(aiAudit.kept) ? aiAudit.kept : [];
-    const extBlocked = Number(resp.meta?.contaminatedLocalCount) || 0;
-    const totalBlocked = extBlocked + localFiltered.rejected.length + aiAudit.rejected.length;
-    const mergedReasons = Array.from(
-      new Set([
-        ...(resp.meta?.contaminatedReasons || []),
-        ...localFiltered.rejected.map((r) => r.reason),
-        ...aiAudit.rejected.map((r) => r.reason),
-      ].filter(Boolean))
-    ).slice(0, 6);
-
-    setAuditSummary({
-      blockedCount: totalBlocked,
-      auditedByAi: Boolean(aiAudit.auditedByAi),
-      reasons: mergedReasons,
+    const list = Array.isArray(resp.questions) ? resp.questions : [];
+    const summary = resp.auditSummary || {
+      blockedCount: 0,
+      auditedByAi: false,
+      reasons: [],
       targetCount: Math.max(1, Number(missionObj.targetCount) || 10),
       deliveredCount: list.length,
-    });
+    };
 
-    const finalCebraspe = list.filter((q) => {
-      const b = String(q?.banca || '').toUpperCase();
-      return b.includes('CEBRASPE') || b.includes('CESPE') || Number(q?.bancaId) === 5;
-    }).length;
-    const finalCaveira = list.length - finalCebraspe;
-
+    setAuditSummary(summary);
+    setBlockedQuestions(Array.isArray(resp.blockedQuestions) ? resp.blockedQuestions : []);
+    setShowBlockedPanel(false);
     setScopeInfo(resp.scope || null);
-    setBatchMeta({
-      ...(resp.meta || {}),
-      selectedCount: list.length,
-      cebraspeCount: finalCebraspe,
-      caveiraCount: finalCaveira,
-    });
+    setBatchMeta(resp.meta || null);
     setQueue(list);
     setCurrentIndex(0);
     setSelectedChoice('');
@@ -222,14 +128,49 @@ export default function InQgPracticeModal() {
     setShowSummary(false);
     questionStartTsRef.current = Date.now();
     if (list.length === 0) {
+      const blockedCount = Number(summary.blockedCount) || 0;
       setErrorState({
         code: 'EMPTY_QUEUE',
-        message: totalBlocked > 0
-          ? `Todas as ${totalBlocked} questões retornadas pelo Caveira foram bloqueadas pelo filtro anti-contaminação por cobrarem temas fora do escopo desta aula.`
+        message: blockedCount > 0
+          ? `Todas as ${blockedCount} questões retornadas pelo Caveira foram bloqueadas pelo filtro anti-contaminação por cobrarem temas fora do escopo desta aula.`
           : 'Nenhuma questão inédita encontrada com esses critérios neste recorte.',
       });
     }
   }, []);
+
+  const loadBatch = useCallback(async (missionObj, { relax = false, resetSession = false } = {}) => {
+    if (!missionObj) return;
+    setErrorState(null);
+    if (resetSession) {
+      seenSessionIdsRef.current = new Set();
+      seenSessionTextsRef.current = [];
+    }
+
+    const extraExcludeIds = Array.from(seenSessionIdsRef.current);
+
+    // Abertura instantânea (0 ms, sem spinner) se o lote já foi pré-carregado e auditado em segundo plano!
+    if (!relax) {
+      const ready = peekReadyPrefetchedBatch(missionObj, { relax: false, extraExcludeIds });
+      if (ready) {
+        applyBatchResult(ready, missionObj, { resetSession });
+        return;
+      }
+    }
+
+    setLoading(true);
+    setLoadingStage('fetching');
+    setAuditSummary(null);
+    setBlockedQuestions([]);
+
+    const resp = await consumeOrFetchCuratedBatch(missionObj, {
+      relax,
+      extraExcludeIds,
+      extraExcludeFingerprints: [...seenSessionTextsRef.current],
+      onStageChange: (stage) => setLoadingStage(stage),
+    });
+
+    applyBatchResult(resp, missionObj, { resetSession });
+  }, [applyBatchResult]);
 
   useEffect(() => {
     if (!inQgPracticeModalOpen || !missionLoadKey || !activePracticeMission) return;
@@ -376,6 +317,7 @@ export default function InQgPracticeModal() {
       },
     }));
 
+    removeQuestionFromPrefetchCache(currentQuestion.id);
     fetchCommentForQuestion(currentQuestion);
   }, [currentQuestion, selectedChoice, isAnswered, effectiveMission, addCaveiraQuestion, fetchCommentForQuestion]);
 
@@ -418,6 +360,8 @@ export default function InQgPracticeModal() {
       effectiveMission.topicName || effectiveMission.title || ''
     );
     blockOffTopicQuestionForScope(scopeKey, qId);
+    removeQuestionFromPrefetchCache(qId);
+    invalidatePrefetchForScope(scopeKey);
     seenSessionIdsRef.current.add(qId);
 
     const prevRecord = answeredMap[qId];
@@ -450,6 +394,35 @@ export default function InQgPracticeModal() {
       return;
     }
   }, [currentQuestion, effectiveMission, answeredMap, discardOffTopicMissionQuestion, queue, currentIndex, loadBatch, relaxAccuracy]);
+
+  const handleRescueBlockedQuestion = useCallback((item) => {
+    if (!item || !effectiveMission) return;
+    const scopeKey = buildLessonScopeKey(
+      effectiveMission.subjectName || '',
+      effectiveMission.topicName || effectiveMission.title || ''
+    );
+    approveQuestionForScope(scopeKey, item.id);
+    invalidatePrefetchForScope(scopeKey);
+
+    setBlockedQuestions((prev) => prev.filter((b) => b.id !== item.id));
+    setAuditSummary((prev) =>
+      prev
+        ? {
+            ...prev,
+            blockedCount: Math.max(0, (prev.blockedCount || 1) - 1),
+            deliveredCount: (prev.deliveredCount || 0) + (item.question?.correctChoice ? 1 : 0),
+          }
+        : prev
+    );
+
+    if (item.question && item.question.correctChoice) {
+      setQueue((prev) => (prev.some((q) => q.id === item.id) ? prev : [...prev, item.question]));
+      setErrorState(null);
+      toast.success(`${item.id} resgatada para a fila desta sessão.`);
+    } else {
+      toast.success(`${item.id} liberada! Ela será incluída no próximo lote.`);
+    }
+  }, [effectiveMission]);
 
   const handleSetConfidenceTag = (tag) => {
     if (!currentQuestion || !isAnswered) return;
@@ -612,13 +585,16 @@ export default function InQgPracticeModal() {
                   </span>
                 )}
                 {auditSummary && auditSummary.blockedCount > 0 && (
-                  <span
-                    title={auditSummary.reasons?.join(' | ') || 'Questões de temas futuros bloqueadas automaticamente'}
-                    className="ml-1.5 inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium"
+                  <button
+                    type="button"
+                    onClick={() => setShowBlockedPanel((v) => !v)}
+                    title={auditSummary.reasons?.join(' | ') || 'Clique para ver e resgatar questões bloqueadas'}
+                    className="ml-1.5 inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline font-medium cursor-pointer"
                   >
                     <ShieldAlert className="w-3 h-3" />
                     {auditSummary.blockedCount} bloqueada{auditSummary.blockedCount > 1 ? 's' : ''}
-                  </span>
+                    {blockedQuestions.length > 0 ? (showBlockedPanel ? ' ▲' : ' ▼') : ''}
+                  </button>
                 )}
               </p>
             )}
@@ -658,6 +634,63 @@ export default function InQgPracticeModal() {
             </button>
           </div>
         </header>
+
+        {/* Painel expansível de questões bloqueadas com resgate em 1 clique */}
+        {showBlockedPanel && blockedQuestions.length > 0 && (
+          <div className="px-5 py-3 bg-amber-50/75 dark:bg-amber-950/30 border-b border-amber-500/25 max-h-52 overflow-y-auto custom-scrollbar space-y-2 shrink-0">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+              <span>Questões bloqueadas pelo filtro anti-contaminação</span>
+              <button
+                type="button"
+                onClick={() => setShowBlockedPanel(false)}
+                className="text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
+              >
+                Ocultar
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {blockedQuestions.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-lg bg-white/85 dark:bg-slate-900/85 border border-amber-500/20 px-3 py-2 flex items-start justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono font-bold text-slate-800 dark:text-slate-100">{item.id}</span>
+                      {item.subtopic && (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">· {item.subtopic}</span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">{item.reason}</p>
+                    {item.snippet && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">{item.snippet}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleRescueBlockedQuestion(item)}
+                      className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      {item.question?.correctChoice ? 'Resgatar p/ fila' : 'Liberar p/ próximo'}
+                    </button>
+                    {item.apiId && (
+                      <a
+                        href={`https://app.caveira.com/questions/${item.apiId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center"
+                        title="Abrir questão no Caveira"
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Corpo Principal */}
         <div className="flex-1 overflow-y-auto custom-scrollbar px-5 sm:px-7 py-5">

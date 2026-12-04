@@ -1334,13 +1334,26 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
     subtopics: Array.isArray(payload.subtopics) ? payload.subtopics : [],
     futureLessonTitles: Array.isArray(payload.futureLessonTitles) ? payload.futureLessonTitles : [],
     futureLessonPhrases: Array.isArray(payload.futureLessonPhrases) ? payload.futureLessonPhrases : [],
+    allowQuestionIds: Array.isArray(payload.allowQuestionIds) ? payload.allowQuestionIds : [],
   };
   let contaminatedLocalCount = 0;
   const contaminatedReasons = [];
-  const recordContamination = (check) => {
+  const blockedLocalQuestions = [];
+  const recordContamination = (check, prelim = null) => {
     contaminatedLocalCount += 1;
     if (check?.reason && contaminatedReasons.length < 15 && !contaminatedReasons.includes(check.reason)) {
       contaminatedReasons.push(check.reason);
+    }
+    if (prelim?.id && blockedLocalQuestions.length < 12 && !blockedLocalQuestions.some((b) => b.id === prelim.id)) {
+      blockedLocalQuestions.push({
+        id: prelim.id,
+        apiId: prelim.apiId,
+        subtopic: prelim.subtopic || '',
+        subtopicPath: prelim.subtopicPath || '',
+        snippet: String(prelim.content || prelim.supportingContent || '').slice(0, 140),
+        reason: check?.reason || 'Fora do escopo da aula',
+        source: 'extension_guard',
+      });
     }
   };
   const pushRaw = (item) => {
@@ -1364,7 +1377,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
       }
       const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
       if (guard.contaminated) {
-        recordContamination(guard);
+        recordContamination(guard, prelim);
         return null;
       }
       return {
@@ -1478,7 +1491,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
       if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
       const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
       if (guard.contaminated) {
-        recordContamination(guard);
+        recordContamination(guard, prelim);
         return;
       }
       extraInspect.push(raw);
@@ -1506,14 +1519,14 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
     }
   }
 
-  // Rodada 2B: aulas estreitas com poucas questões em difficulty_ids:[2] -> busca complemento na faixa Fácil ([3])
+  // Rodada 2B: aulas estreitas com poucas questões em difficulty_ids:[2] -> busca complemento na faixa Fácil ([3]) e "A definir" ([1])
   if (beginnerMode && batch.questions.length < targetCount && !queryDifficultyIds.includes(3)) {
     const [easyCeb, easyCav] = await Promise.all([
       fetchCandidatesSafe({
         subjectId: scope.subjectId,
         subtopicIds: scope.subtopicIds,
         examBoardIds: [5],
-        difficultyIds: [3],
+        difficultyIds: [3, 1],
         numberAlternatives: [2, 4, 5],
         status: 'not_resolved',
         page: 1,
@@ -1523,7 +1536,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
         subjectId: scope.subjectId,
         subtopicIds: scope.subtopicIds,
         examBoardIds: [2, 12],
-        difficultyIds: [3],
+        difficultyIds: [3, 1],
         numberAlternatives: [2, 4, 5],
         status: 'not_resolved',
         page: 1,
@@ -1542,7 +1555,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
       if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
       const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
       if (guard.contaminated) {
-        recordContamination(guard);
+        recordContamination(guard, prelim);
         return;
       }
       easyPre.push({
@@ -1611,7 +1624,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
         if (Array.isArray(prelim.subtopicPath) && prelim.subtopicPath.some((n) => excludeSubtopicSet.has(Number(n.id)))) return;
         const guard = evaluateQuestionScopeContamination(prelim, scopeGuardContext);
         if (guard.contaminated) {
-          recordContamination(guard);
+          recordContamination(guard, prelim);
           return;
         }
         textPre.push({
@@ -1658,6 +1671,12 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
   const mergedContaminatedReasons = Array.from(
     new Set([...(contaminatedReasons || []), ...(batch.meta.contaminatedReasons || [])])
   ).slice(0, 15);
+  const mergedBlockedMap = new Map();
+  [...(blockedLocalQuestions || []), ...(batch.meta.blockedQuestions || [])].forEach((item) => {
+    if (item?.id && !mergedBlockedMap.has(item.id) && mergedBlockedMap.size < 12) {
+      mergedBlockedMap.set(item.id, item);
+    }
+  });
 
   return {
     ok: true,
@@ -1676,6 +1695,7 @@ async function handleFetchCuratedFixationBatch(payload = {}) {
       inspectedStatsCount: totalInspectedCount,
       contaminatedLocalCount: contaminatedLocalCount + (batch.meta.contaminatedCount || 0),
       contaminatedReasons: mergedContaminatedReasons,
+      blockedQuestions: Array.from(mergedBlockedMap.values()),
     },
   };
 }

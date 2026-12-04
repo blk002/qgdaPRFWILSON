@@ -1,6 +1,7 @@
-import React from 'react';
-import { Crosshair, CalendarClock, Trash2, Trophy, Clock } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Crosshair, CalendarClock, Trash2, Trophy, Clock, Zap } from 'lucide-react';
 import { CAVEIRA_DIFFICULTY_LEVELS } from '../lib/caveiraDifficulty';
+import { usePrefetchBatchStatus } from '../lib/curatedBatchPrefetch';
 
 const STEP_BAR_COLORS = {
   emerald: 'bg-emerald-500',
@@ -27,12 +28,25 @@ export default function ProgressiveReviewCard({
   onAdvanceToToday,
   onDelete,
 }) {
-  if (!review) return null;
-
-  const currentId = Number(review.currentDifficultyId) || 3;
+  const currentId = Number(review?.currentDifficultyId) || 3;
   const currentLevel =
     CAVEIRA_DIFFICULTY_LEVELS.find((l) => l.id === currentId) || CAVEIRA_DIFFICULTY_LEVELS[1];
-  const targetQuestions = Number(review.targetQuestions) || 5;
+  const targetQuestions = Number(review?.targetQuestions) || 5;
+  const reviewMissionConfig = useMemo(() => {
+    if (!review) return null;
+    return {
+      subjectName: review.subjectName || '',
+      topicName: review.topicName || '',
+      title: review.title || review.topicName || '',
+      lessonNames: Array.isArray(review.lessonNames) ? review.lessonNames : [],
+      baseDifficultyId: currentId,
+      difficultyIds: [currentId],
+      curatedBeginnerMode: currentId === 2,
+    };
+  }, [review, currentId]);
+  const prefetchStatus = usePrefetchBatchStatus(reviewMissionConfig);
+
+  if (!review) return null;
   const dotClass = String(subjectColor || '').split(' ')[0] || 'bg-sky-500';
   const lastAttempt =
     Array.isArray(review.history) && review.history.length > 0
@@ -185,6 +199,9 @@ export default function ProgressiveReviewCard({
             <span>
               Iniciar ({targetQuestions}q · {currentLevel.shortLabel})
             </span>
+            {prefetchStatus === 'ready' && (
+              <Zap className="w-3 h-3 shrink-0 opacity-90" title="Questões prontas para abertura instantânea" />
+            )}
           </button>
           {typeof onDelete === 'function' && (
             <button

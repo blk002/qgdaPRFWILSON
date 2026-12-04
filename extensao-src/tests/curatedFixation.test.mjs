@@ -661,4 +661,52 @@ test('questionScopeGuard e selectCuratedBatch bloqueiam Q13917, Q64769, Q32857 e
   assert.equal(batch.meta.contaminatedCount, 4);
 });
 
+test('questionScopeGuard NÃO gera falso positivo na Q99733 (Lançamento Horizontal com "desprezando qualquer tipo de atrito"), bloqueia oblíquo e respeita allowQuestionIds', () => {
+  const lhScope = {
+    topicName: 'Lançamento Horizontal',
+    lessonNames: ['Lançamento Horizontal'],
+    futureLessonTitles: ['Atrito', 'Força de Atrito', 'Lançamento Oblíquo', 'Energia Cinética', 'Gravitação'],
+  };
+
+  const q99733 = normalizeApiQuestion(
+    {
+      id: 99733,
+      supporting_content:
+        'Situação hipotética: Uma granada é lançada horizontalmente do alto de uma torre com velocidade de 15 m/s e leva 2 s para atingir o solo. Adotando g = 10 m/s² e desprezando qualquer tipo de atrito, analise e julgue as assertivas a seguir:',
+      content: 'Assertiva: A distância horizontal percorrida é superior a 32 m.',
+      subject: { id: 1, name: 'Física' },
+      subtopic: { id: 456, name: 'Cálculo do alcance horizontal' },
+      subtopic_path: 'Física -> Mecânica -> Cinemática -> Movimentos Verticais e Horizontais no Vácuo -> Lançamento horizontal no vácuo -> Cálculo do alcance horizontal',
+      examining_board: { id: 2, name: 'CAVEIRA (Inéditas)' },
+      year: 2026,
+      has_comment: 1,
+      alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+    },
+    { stats: { correct: 90, incorrect: 10 }, correct_answer: 'E' }
+  );
+
+  const q32857 = normalizeApiQuestion(
+    {
+      id: 32857,
+      supporting_content:
+        'Um coco foi rebolado do alto de um prédio de 15m de altura com uma velocidade V0 = 10 m/s numa direção que forma um ângulo &alpha; = 30° com a horizontal.',
+      content: 'O módulo da velocidade do coco ao atingir o solo possui o mesmo módulo da velocidade no lançamento.',
+      subject: { id: 1, name: 'Física' },
+      subtopic: { id: 456, name: 'Lançamento horizontal no vácuo' },
+      examining_board: { id: 2, name: 'CAVEIRA (Inéditas)' },
+      year: 2020,
+      has_comment: 1,
+      alternatives: [{ answer: 'C', content: 'Certo' }, { answer: 'E', content: 'Errado' }],
+    },
+    { stats: { correct: 74, incorrect: 26 }, correct_answer: 'E' }
+  );
+
+  assert.equal(evaluateQuestionScopeContamination(q99733, lhScope).contaminated, false);
+  assert.equal(evaluateQuestionScopeContamination(q32857, lhScope).contaminated, true);
+  assert.equal(
+    evaluateQuestionScopeContamination(q32857, { ...lhScope, allowQuestionIds: ['Q32857'] }).contaminated,
+    false
+  );
+});
+
 console.log(`\n🎉 ${passed} suítes de curadoria passaram 100%!`);

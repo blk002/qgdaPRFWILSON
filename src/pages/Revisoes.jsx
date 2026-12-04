@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../store/useStore';
 import { buildSubjectCalibrationSummary } from '../lib/fsrsCalibration';
+import { prefetchCuratedBatch } from '../lib/curatedBatchPrefetch';
 import CaveiraReviewQuestionModal from '../components/CaveiraReviewQuestionModal';
 import ActiveMissionBanner from '../components/ActiveMissionBanner';
 import ProgressiveReviewCard from '../components/ProgressiveReviewCard';
@@ -45,6 +46,31 @@ export default function Revisoes() {
   useEffect(() => {
     syncAndRepairCaveiraReviews?.();
   }, [reviews.length, caveiraQuestions.length, syncAndRepairCaveiraReviews]);
+
+  useEffect(() => {
+    const revToday = getLocalDateStr?.() || '';
+    const due = (progressiveReviews || []).filter((r) => r && (!revToday || r.nextDateStr <= revToday)).slice(0, 2);
+    if (due.length === 0) return undefined;
+    const timer = setTimeout(() => {
+      for (const rev of due) {
+        const diffId = Number(rev.currentDifficultyId) || 3;
+        prefetchCuratedBatch({
+          subjectId: rev.subjectId || '',
+          subjectName: rev.subjectName || '',
+          topicName: rev.topicName || '',
+          title: rev.title || rev.topicName || '',
+          lessonNames: Array.isArray(rev.lessonNames) ? rev.lessonNames : [],
+          subtopics: Array.isArray(rev.subtopics) ? rev.subtopics : [],
+          rawIndexText: rev.rawIndexText || '',
+          baseDifficultyId: diffId,
+          difficultyIds: [diffId],
+          targetCount: Number(rev.targetQuestions) || 5,
+          curatedBeginnerMode: diffId === 2,
+        });
+      }
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [progressiveReviews, getLocalDateStr]);
 
   const caveiraTimeMap = useMemo(() => {
     const map = new Map();
