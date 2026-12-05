@@ -72,6 +72,11 @@ import {
   removeLocalRestorePoint,
   extractPersistedData,
 } from '../lib/backupManager';
+import {
+  mergeFsrsReviewsPerCard,
+  mergeProgressiveReviewsPerCard,
+} from '../lib/reviewSyncMerge';
+import { reorderTopicsWithPriority } from '../lib/topicPriority';
 
 export {
   cleanAlternativeText,
@@ -426,7 +431,12 @@ const normalizeHydratedState = (raw, currentCaveira = []) => {
   const incomingCaveira = Array.isArray(cleanData.caveiraQuestions) ? cleanData.caveiraQuestions : [];
   const mergedMap = new Map();
   (currentCaveira || []).forEach(q => { if (q && q.id) mergedMap.set(q.id, q); });
-  incomingCaveira.forEach(q => { if (q && q.id) mergedMap.set(q.id, { ...(mergedMap.get(q.id) || {}), ...q }); });
+  incomingCaveira.forEach(q => {
+    if (!q || !q.id) return;
+    const prev = mergedMap.get(q.id);
+    const fsrsDismissed = Boolean((prev?.fsrsDismissed && !q?.fsrsRequested) || q?.fsrsDismissed);
+    mergedMap.set(q.id, { ...(prev || {}), ...q, fsrsDismissed });
+  });
   cleanData.caveiraQuestions = Array.from(mergedMap.values());
 
   return cleanData;
@@ -491,6 +501,20 @@ const mergeCloudAndLocalData = (remoteRaw, localState, localKeyTimestamps = {}, 
   const merged = { ...(remoteRaw || {}) };
   const remoteKeyTs = (remoteRaw && typeof remoteRaw._keyTimestamps === 'object') ? remoteRaw._keyTimestamps : {};
 
+  // Reutiliza a lógica de merge por ID para caveiraQuestions antes dos cartões FSRS
+  const mergedCaveira = new Map();
+  (remoteRaw?.caveiraQuestions || []).forEach(q => { if (q && q.id) mergedCaveira.set(q.id, q); });
+  (localState?.caveiraQuestions || []).forEach(q => {
+    if (!q || !q.id) return;
+    const prev = mergedCaveira.get(q.id);
+    const fsrsDismissed = Boolean((prev?.fsrsDismissed && !q?.fsrsRequested) || q?.fsrsDismissed);
+    mergedCaveira.set(q.id, { ...(prev || {}), ...q, fsrsDismissed });
+  });
+  const mergedCaveiraList = Array.from(mergedCaveira.values());
+  const dismissedQuestionIds = mergedCaveiraList
+    .filter(q => q && q.fsrsDismissed)
+    .map(q => q.id);
+
   const mergedTimestamps = { ...remoteKeyTs };
   PERSISTED_KEYS.forEach(key => {
     if (key === 'caveiraQuestions') return;
@@ -507,6 +531,23 @@ const mergeCloudAndLocalData = (remoteRaw, localState, localKeyTimestamps = {}, 
     const rTs = remoteKeyTs?.[key]
       ? new Date(remoteKeyTs[key]).getTime()
       : (remoteUpdatedAt ? new Date(remoteUpdatedAt).getTime() : 0);
+
+    if (key === 'reviews') {
+      merged[key] = mergeFsrsReviewsPerCard(remoteVal, localVal, {
+        dismissedQuestionIds,
+        todayStr: localTodayStr(),
+      });
+      const maxTs = Math.max(lTs, rTs);
+      if (maxTs > 0) mergedTimestamps[key] = new Date(maxTs).toISOString();
+      return;
+    }
+
+    if (key === 'progressiveReviews') {
+      merged[key] = mergeProgressiveReviewsPerCard(remoteVal, localVal);
+      const maxTs = Math.max(lTs, rTs);
+      if (maxTs > 0) mergedTimestamps[key] = new Date(maxTs).toISOString();
+      return;
+    }
 
     if (key === 'tafAppData') {
       if (remoteVal && typeof remoteVal === 'object' && !(lTs > rTs && localKeyTimestamps?.tafAppData)) {
@@ -601,11 +642,7 @@ const mergeCloudAndLocalData = (remoteRaw, localState, localKeyTimestamps = {}, 
     }
   });
 
-  // Reutiliza a lógica de merge por ID para caveiraQuestions
-  const mergedCaveira = new Map();
-  (remoteRaw?.caveiraQuestions || []).forEach(q => { if (q && q.id) mergedCaveira.set(q.id, q); });
-  (localState?.caveiraQuestions || []).forEach(q => { if (q && q.id) mergedCaveira.set(q.id, { ...(mergedCaveira.get(q.id) || {}), ...q }); });
-  merged.caveiraQuestions = Array.from(mergedCaveira.values());
+  merged.caveiraQuestions = mergedCaveiraList;
   merged._keyTimestamps = mergedTimestamps;
 
   return merged;
@@ -1505,6 +1542,22 @@ export const useStore = create(
           }
         };
       }),
+      prioritizeSubjectTopic: (subjectId, topicKey) => {
+        const sub = get().subjects?.[subjectId];
+        if (!sub || !Array.isArray(sub.topics) || !topicKey) return false;
+        const reordered = reorderTopicsWithPriority(sub.topics, topicKey);
+        if (reordered === sub.topics) return false;
+        set((state) => ({
+          subjects: {
+            ...state.subjects,
+            [subjectId]: {
+              ...state.subjects[subjectId],
+              topics: reordered,
+            },
+          },
+        }));
+        return true;
+      },
       setCycleSlotCounts: (cycleSlotCounts) => set({ cycleSlotCounts }),
       setDayOverride: (dateStr, subjectIds, slotCounts = []) => set(state => ({
         calendarOverrides: {
@@ -2271,6 +2324,7 @@ export const useStore = create(
                   confidence: prev.confidence,
                   errorReason: prev.errorReason,
                   fsrsRequested: prev.fsrsRequested,
+                  fsrsDismissed: Boolean((prev.fsrsDismissed && !q.fsrsRequested) || q.fsrsDismissed),
                   priorityReview: prev.priorityReview,
                   userNote: (prev.userNote !== undefined && prev.userNote !== '') ? prev.userNote : (q.userNote || ''),
                   teacherComment: pickRicherText(prev.teacherComment, q.teacherComment),
@@ -2293,6 +2347,7 @@ export const useStore = create(
                   mirrorProven: Boolean(prev.mirrorProven || q.mirrorProven),
                   mirrorQuestionId: q.mirrorQuestionId || prev.mirrorQuestionId || '',
                   mirrorProvenAt: q.mirrorProvenAt || prev.mirrorProvenAt || null,
+                  fsrsDismissed: Boolean((prev.fsrsDismissed && !q.fsrsRequested) || q.fsrsDismissed),
                   teacherComment: pickRicherText(prev.teacherComment, q.teacherComment),
                   teacherCommentHtml: pickRicherHtml(prev.teacherCommentHtml, q.teacherCommentHtml),
                   teacherCommentImages: mergeImageUrlArrays(prev.teacherCommentImages, q.teacherCommentImages),
@@ -2427,7 +2482,7 @@ export const useStore = create(
         const updatedReviews = reviews.map(r => {
           if (r && r.nextDateStr === targetDateStr && r.nextDateStr > todayStr) {
             movedCount++;
-            return { ...r, nextDateStr: todayStr, manuallyAdvancedDate: todayStr };
+            return { ...r, nextDateStr: todayStr, manuallyAdvancedDate: todayStr, updatedAt: Date.now() };
           }
           return r;
         });
@@ -2807,7 +2862,7 @@ export const useStore = create(
             questionsChanged = true;
           }
 
-          const needsFsrs = !q.fsrsDismissed && (!q.hit || q.confidence === 'chute' || q.confidence === 'duvida' || q.fsrsRequested || q.fsrsCreated);
+          const needsFsrs = !q.fsrsDismissed && (!q.hit || q.confidence === 'chute' || q.confidence === 'duvida' || q.fsrsRequested);
           const normQKey = String(q.id).trim().toUpperCase();
 
           if (needsFsrs && !seenCaveiraIds.has(normQKey)) {
@@ -3043,10 +3098,19 @@ export const useStore = create(
           lastReviewDate: fsrsUpdate.lastReviewDate,
           lastPerformance: effectivePerf,
           trend: effectivePerf - (review.lastPerformance ?? 0.75),
+          updatedAt: Date.now(),
           ...(isLuckyHit ? { luckyHitCount: (Number(review.luckyHitCount) || 0) + 1, lastLuckyHitDate: todayStr } : {}),
         };
 
         setReviews(newReviews);
+        try {
+          const nowIso = new Date().toISOString();
+          writeLocalSnapshot(get(), {
+            dirty: true,
+            savedAt: nowIso,
+            keyTimestamps: { ...(useStore._keyTimestamps || {}), reviews: nowIso },
+          });
+        } catch (_) {}
         setReviewStats(prev => ({
           ...prev,
           totalDone: prev.totalDone + 1,

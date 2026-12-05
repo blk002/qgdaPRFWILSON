@@ -8,6 +8,7 @@ import { analyzeQuestionErrorFocus, evaluateLuckyHitAudit } from '../lib/luckyHi
 import { detectOutdatedLawRisk } from '../lib/outdatedLawRadar';
 import { findHitPrecedentsForQuestion } from '../lib/precedentDetective';
 import { splitStatementIntoClauses, evaluateErrorHuntSelection } from '../lib/questionAiService';
+import { buildReviewOriginBadgeInfo } from '../lib/reviewSyncMerge';
 import FsrsErrorHuntMode from './fsrs/FsrsErrorHuntMode';
 import FsrsPrecedentCard from './fsrs/FsrsPrecedentCard';
 import FsrsAiSurgeryPanel from './fsrs/FsrsAiSurgeryPanel';
@@ -331,6 +332,11 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     };
   }, [hasSubmitted, review, updateFsrsCard, getLocalDateStr, getTodayDate]);
 
+  const originBadge = useMemo(() => {
+    const todayStr = getLocalDateStr ? getLocalDateStr() : '';
+    return buildReviewOriginBadgeInfo(review, qData, todayStr);
+  }, [review, qData, getLocalDateStr]);
+
   const handleSubmitAnswer = () => {
     if (!selectedChoice) return;
     setHasSubmitted(true);
@@ -494,6 +500,20 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                 <BrainCircuit className="w-3 h-3 text-sky-500 dark:text-sky-400 shrink-0" />
                 <span>Revisão FSRS</span>
               </span>
+              {originBadge && (
+                <span
+                  title={originBadge.tooltip}
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium border ${
+                    originBadge.tone === 'amber'
+                      ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                      : originBadge.tone === 'sky'
+                        ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25'
+                        : 'bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border-slate-200/80 dark:border-slate-700/70'
+                  }`}
+                >
+                  {originBadge.label}
+                </span>
+              )}
             </div>
 
             {/* Título da Disciplina + Tópico */}

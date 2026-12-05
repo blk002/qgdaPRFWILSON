@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatSecondsToFriendly } from '../../lib/durationHelpers';
+import { getIncompleteTopics } from '../../lib/topicPriority';
 import {
   WEEKDAY_ORDER,
   WEEKDAY_LABELS,
@@ -67,6 +68,8 @@ export function DayManagerModal({
   setDaySlots,
   daySlotCounts,
   setDaySlotCounts,
+  dayTopicPriorities = {},
+  setDayTopicPriorities,
   subjects,
   subjectTimeGoal,
   initialSubjectQueues,
@@ -231,6 +234,8 @@ export function DayManagerModal({
                   };
 
                   const previewLessons = managingDayPreviewLessons[idx] || [];
+                  const incompleteTopics = getIncompleteTopics(sub);
+                  const activePriorityKey = dayTopicPriorities?.[subId] || (incompleteTopics[0]?.key || '');
                   const blockAccelSec = previewLessons.reduce(
                     (acc, les) => acc + Math.round((Number(les?.accelMins) || 0) * 60),
                     0
@@ -259,6 +264,11 @@ export function DayManagerModal({
                             const newSlots = [...daySlots];
                             newSlots[idx] = nextId;
                             setDaySlots(newSlots);
+                            if (setDayTopicPriorities && dayTopicPriorities?.[subId]) {
+                              const nextPrio = { ...dayTopicPriorities };
+                              delete nextPrio[subId];
+                              setDayTopicPriorities(nextPrio);
+                            }
                           }}
                           className={`flex-1 text-xs font-bold py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 outline-none cursor-pointer ${
                             sub ? sub.color : 'bg-white text-slate-800'
@@ -292,6 +302,11 @@ export function DayManagerModal({
                           onClick={() => {
                             setDaySlots(daySlots.filter((_, i) => i !== idx));
                             setDaySlotCounts((daySlotCounts || []).filter((_, i) => i !== idx));
+                            if (setDayTopicPriorities && dayTopicPriorities?.[subId]) {
+                              const nextPrio = { ...dayTopicPriorities };
+                              delete nextPrio[subId];
+                              setDayTopicPriorities(nextPrio);
+                            }
                           }}
                           className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
                           title="Remover este bloco"
@@ -299,6 +314,32 @@ export function DayManagerModal({
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
+
+                      {/* Assunto para estudar primeiro */}
+                      {incompleteTopics.length >= 2 && setDayTopicPriorities && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pl-6 pr-1 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60">
+                          <span
+                            className="text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                            title="Define qual assunto desta matéria será estudado primeiro; ao concluir, o sistema segue automaticamente para os demais."
+                          >
+                            Assunto inicial
+                          </span>
+                          <select
+                            value={activePriorityKey}
+                            onChange={(e) => {
+                              const nextKey = e.target.value;
+                              setDayTopicPriorities((prev) => ({ ...(prev || {}), [subId]: nextKey }));
+                            }}
+                            className="flex-1 min-w-[180px] max-w-xs text-[11px] font-semibold py-1 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
+                          >
+                            {incompleteTopics.map((t) => (
+                              <option key={t.key} value={t.key}>
+                                {t.name} ({t.completed}/{t.total} aulas)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
 
                       {/* Quantidade de aulas */}
                       <div className="flex flex-wrap items-center justify-between gap-1.5 pl-6 pr-1 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60">
@@ -921,6 +962,7 @@ function BulkScheduleModalContent({
   const [selectedSubjectId, setSelectedSubjectId] = useState(initialId);
   const [selectedDays, setSelectedDays] = useState(initialDetected.days);
   const [slotCount, setSlotCount] = useState(initialDetected.slotCount || 0);
+  const [priorityTopicKey, setPriorityTopicKey] = useState('');
   const [applyScope, setApplyScope] = useState('all');
   const [fromDate, setFromDate] = useState(fallbackToday);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -939,11 +981,13 @@ function BulkScheduleModalContent({
     );
     setSelectedDays(detected.days);
     setSlotCount(detected.slotCount || 0);
+    setPriorityTopicKey('');
     setConfirmClearAll(false);
   };
 
   const activeSubject = subjects?.[selectedSubjectId] || null;
   const activeSubjectName = activeSubject?.name || 'Matéria';
+  const activeIncompleteTopics = useMemo(() => getIncompleteTopics(activeSubject), [activeSubject]);
 
   const toggleDay = (dow) => {
     setSelectedDays((prev) =>
@@ -1009,6 +1053,32 @@ function BulkScheduleModalContent({
                 ))}
               </select>
             </div>
+
+            {activeIncompleteTopics.length >= 2 && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="bulk-calendar-topic-select"
+                  className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2"
+                >
+                  <span>Assunto para estudar primeiro</span>
+                  <span className="text-[11px] font-normal text-slate-400">
+                    Ao concluir, segue para os demais
+                  </span>
+                </label>
+                <select
+                  id="bulk-calendar-topic-select"
+                  value={priorityTopicKey || activeIncompleteTopics[0]?.key || ''}
+                  onChange={(e) => setPriorityTopicKey(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                >
+                  {activeIncompleteTopics.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.name} ({t.completed}/{t.total} aulas)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -1188,7 +1258,7 @@ function BulkScheduleModalContent({
 
               <button
                 type="button"
-                onClick={() => onApplySubjectDays(selectedSubjectId, selectedDays, slotCount, effectiveFromDate)}
+                onClick={() => onApplySubjectDays(selectedSubjectId, selectedDays, slotCount, effectiveFromDate, priorityTopicKey)}
                 className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <CheckCircle className="w-3.5 h-3.5" />{' '}

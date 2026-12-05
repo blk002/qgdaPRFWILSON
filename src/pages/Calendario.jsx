@@ -17,6 +17,7 @@ import {
 import { useStore } from '../store/useStore';
 import { toast } from 'sonner';
 import { parseDurationToSeconds, calculateLessonsForGoal, formatSecondsToFriendly } from '../lib/durationHelpers';
+import { reorderTopicsWithPriority } from '../lib/topicPriority';
 import CalendarioMonthGrid from '../components/calendario/CalendarioMonthGrid';
 import CalendarioAgendaView from '../components/calendario/CalendarioAgendaView';
 import CalendarioSubjectRail from '../components/calendario/CalendarioSubjectRail';
@@ -70,6 +71,7 @@ export default function Calendario() {
     removeDayOverride,
     futureScheduleRules = [],
     updateSubject,
+    prioritizeSubjectTopic,
     executeSelectiveReset,
     applySubjectDaysInCalendar
   } = useStore();
@@ -108,6 +110,7 @@ export default function Calendario() {
   const [managingDay, setManagingDay] = useState(null);
   const [daySlots, setDaySlots] = useState([]);
   const [daySlotCounts, setDaySlotCounts] = useState([]);
+  const [dayTopicPriorities, setDayTopicPriorities] = useState({});
   const [saveMode, setSaveMode] = useState('future');
   const [initialDaySnapshot, setInitialDaySnapshot] = useState('');
   const [autoSaveOnNavigate, setAutoSaveOnNavigate] = useState(() => {
@@ -494,7 +497,36 @@ export default function Calendario() {
     const sameDayOffset = {};
     return (daySlots || []).map((subId, idx) => {
       const sub = subjects?.[subId];
-      const fullQueue = initialSubjectQueues?.[subId] || [];
+      const priorityKey = dayTopicPriorities?.[subId];
+      let fullQueue = initialSubjectQueues?.[subId] || [];
+      if (sub && priorityKey) {
+        const spdSub = Math.max(0.5, Number(sub.speed) || 1);
+        const reorderedTopics = reorderTopicsWithPriority(sub.topics || [], priorityKey);
+        const reorderedQueue = [];
+        reorderedTopics.forEach((t) => {
+          const completed = t.completed || 0;
+          const topicLessonsArr = t.lessons || [];
+          for (let lIdx = completed; lIdx < t.total; lIdx++) {
+            const lesson = topicLessonsArr[lIdx];
+            const origSec = parseDurationToSeconds(lesson?.duration);
+            const mins = (origSec > 0 ? origSec : 3600) / 60;
+            const rawName = typeof lesson?.name === 'string' ? lesson.name.trim() : '';
+            const isGeneric = !rawName || /^(aula|v[ií]deo)\s*0*\d+$/i.test(rawName);
+            const fallbackLabel = rawName || `Aula ${lIdx + 1}`;
+            const displayName = isGeneric ? (t.name ? `${t.name} - ${fallbackLabel}` : fallbackLabel) : rawName;
+            reorderedQueue.push({
+              name: displayName,
+              rawName: fallbackLabel,
+              topicName: t.name || '',
+              lessonNumber: lIdx + 1,
+              duration: lesson?.duration || '',
+              durationMins: mins,
+              accelMins: mins / spdSub,
+            });
+          }
+        });
+        fullQueue = reorderedQueue;
+      }
       const startOffset = (consumedBeforeDate[subId] || 0) + (sameDayOffset[subId] || 0);
       const remainingQueue = fullQueue.slice(startOffset);
 
@@ -511,7 +543,7 @@ export default function Calendario() {
       sameDayOffset[subId] = (sameDayOffset[subId] || 0) + consumed;
       return pickedLessons;
     });
-  }, [managingDay, futureSchedule, daySlots, daySlotCounts, subjects, initialSubjectQueues, subjectTimeGoal]);
+  }, [managingDay, futureSchedule, daySlots, daySlotCounts, dayTopicPriorities, subjects, initialSubjectQueues, subjectTimeGoal]);
 
   const handleFixCalendar = () => {
     useStore.setState({
@@ -610,7 +642,8 @@ export default function Calendario() {
       });
       setDaySlots(currentDaySubs);
       setDaySlotCounts(currentDayCounts);
-      setInitialDaySnapshot(JSON.stringify({ slots: currentDaySubs || [], counts: currentDayCounts }));
+      setDayTopicPriorities({});
+      setInitialDaySnapshot(JSON.stringify({ slots: currentDaySubs || [], counts: currentDayCounts, topicPriorities: {} }));
       setSaveMode('future');
     },
     [
@@ -630,8 +663,12 @@ export default function Calendario() {
     const normalizedCounts = (daySlots || []).map((_, idx) =>
       Math.max(0, Math.floor(Number(daySlotCounts?.[idx]) || 0))
     );
-    return JSON.stringify({ slots: daySlots || [], counts: normalizedCounts });
-  }, [daySlots, daySlotCounts]);
+    return JSON.stringify({
+      slots: daySlots || [],
+      counts: normalizedCounts,
+      topicPriorities: dayTopicPriorities || {},
+    });
+  }, [daySlots, daySlotCounts, dayTopicPriorities]);
 
   const isDayDirty =
     Boolean(managingDay) && initialDaySnapshot !== '' && currentDaySnapshot !== initialDaySnapshot;
@@ -729,16 +766,21 @@ export default function Calendario() {
         if (!silent) toast.success('Ciclo semanal base atualizado com sucesso!');
       }
 
-      setInitialDaySnapshot(JSON.stringify({ slots: updatedSlots, counts: updatedCounts }));
-      if (silent) {
-        toast.success(`Alterações de ${dateKey} salvas automaticamente`, { duration: 1800 });
-      }
       if (closeModal) {
         setManagingDay(null);
       }
+      if (prioritizeSubjectTopic && dayTopicPriorities) {
+        Object.entries(dayTopicPriorities).forEach(([pSubId, topicKey]) => {
+          if (topicKey && updatedSlots.includes(pSubId)) {
+            prioritizeSubjectTopic(pSubId, topicKey);
+          }
+        });
+      }
+      setDayTopicPriorities({});
+      setInitialDaySnapshot(JSON.stringify({ slots: updatedSlots, counts: updatedCounts, topicPriorities: {} }));
       return true;
     },
-    [managingDay, daySlots, daySlotCounts, saveMode]
+    [managingDay, daySlots, daySlotCounts, dayTopicPriorities, saveMode, prioritizeSubjectTopic]
   );
 
   const navigateManagedDay = useCallback(
@@ -1143,6 +1185,8 @@ export default function Calendario() {
         setDaySlots={setDaySlots}
         daySlotCounts={daySlotCounts}
         setDaySlotCounts={setDaySlotCounts}
+        dayTopicPriorities={dayTopicPriorities}
+        setDayTopicPriorities={setDayTopicPriorities}
         subjects={subjects}
         subjectTimeGoal={subjectTimeGoal}
         initialSubjectQueues={initialSubjectQueues}
@@ -1183,10 +1227,13 @@ export default function Calendario() {
         cycleWeekStart={cycleWeekStart}
         futureScheduleRules={futureScheduleRules}
         todayStr={getLocalDateStr ? getLocalDateStr() : ''}
-        onApplySubjectDays={async (subId, days, count, fromDate = '') => {
+        onApplySubjectDays={async (subId, days, count, fromDate = '', priorityTopicKey = '') => {
           if (!subId || !applySubjectDaysInCalendar) return;
           const subName = subjects?.[subId]?.name || 'Matéria';
           const cleanFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(fromDate || '')) ? String(fromDate) : '';
+          if (priorityTopicKey && days.length > 0) {
+            prioritizeSubjectTopic?.(subId, priorityTopicKey);
+          }
           await applySubjectDaysInCalendar(subId, days, count, cleanFrom);
           const brDate = cleanFrom ? cleanFrom.split('-').reverse().join('/') : '';
           if (days.length === 0) {

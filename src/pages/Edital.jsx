@@ -1,13 +1,14 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
+import { toast } from 'sonner';
 import {
   BookOpen, Search, X, Settings, CheckCircle, ChevronUp, ChevronDown, Clock, Plus
 } from 'lucide-react';
 
 export default function Edital() {
   const navigate = useNavigate();
-  const { subjects = {} } = useStore();
+  const { subjects = {}, prioritizeSubjectTopic } = useStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [blockFilter, setBlockFilter] = useState('ALL');
   const [expandedSubjects, setExpandedSubjects] = useState({});
@@ -268,43 +269,71 @@ export default function Edital() {
                         {topics.length === 0 ? (
                           <p className="py-2 text-xs text-slate-400">Nenhum assunto cadastrado nesta matéria.</p>
                         ) : (
-                          topics.map((topic, idx) => {
-                            const tTotal = Number(topic.total) || 0;
-                            const tDone = Math.min(tTotal, Number(topic.completed) || 0);
-                            const tPct = tTotal > 0 ? Math.round((tDone / tTotal) * 100) : 0;
-                            const isDone = tTotal > 0 && tDone >= tTotal;
-                            return (
-                              <div key={`${sub.id}-t-${idx}`} className="py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-3">
-                                <div className="min-w-0 flex-1 space-y-1.5">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    {isDone ? (
-                                      <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                                    ) : (
-                                      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          (() => {
+                            const firstIncompleteIdx = topics.findIndex((tp) => (Number(tp?.completed) || 0) < (Number(tp?.total) || 0));
+                            const incompleteCount = topics.filter((tp) => (Number(tp?.completed) || 0) < (Number(tp?.total) || 0)).length;
+                            return topics.map((topic, idx) => {
+                              const tTotal = Number(topic.total) || 0;
+                              const tDone = Math.min(tTotal, Number(topic.completed) || 0);
+                              const tPct = tTotal > 0 ? Math.round((tDone / tTotal) * 100) : 0;
+                              const isDone = tTotal > 0 && tDone >= tTotal;
+                              const isNextActive = !isDone && idx === firstIncompleteIdx;
+                              const canPrioritize = !isDone && firstIncompleteIdx !== -1 && idx > firstIncompleteIdx;
+                              return (
+                                <div key={`${sub.id}-t-${idx}`} className="py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-3">
+                                  <div className="min-w-0 flex-1 space-y-1.5">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      {isDone ? (
+                                        <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                      ) : (
+                                        <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                      )}
+                                      <span
+                                        className={`text-xs font-medium truncate ${
+                                          isDone
+                                            ? 'text-slate-400 dark:text-slate-500 line-through'
+                                            : 'text-slate-700 dark:text-slate-200'
+                                        }`}
+                                      >
+                                        {topic.name || `Assunto ${idx + 1}`}
+                                      </span>
+                                      {isNextActive && incompleteCount >= 2 && (
+                                        <span className="px-1.5 py-0.5 rounded bg-sky-500/12 text-sky-600 dark:text-sky-400 text-[10px] font-semibold shrink-0">
+                                          Próximo
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="w-full bg-slate-100 dark:bg-slate-850 h-1 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${isDone ? 'bg-emerald-500' : 'bg-sky-500'}`}
+                                        style={{ width: `${tPct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    {canPrioritize && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const changed = prioritizeSubjectTopic?.(sub.id, topic.id ?? topic.name);
+                                          if (changed) {
+                                            toast.success(`"${topic.name}" definido como próximo assunto em ${sub.name}.`);
+                                          }
+                                        }}
+                                        title="Estudar este assunto antes dos demais desta disciplina"
+                                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold border border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition-colors cursor-pointer"
+                                      >
+                                        Estudar 1º
+                                      </button>
                                     )}
-                                    <span
-                                      className={`text-xs font-medium truncate ${
-                                        isDone
-                                          ? 'text-slate-400 dark:text-slate-500 line-through'
-                                          : 'text-slate-700 dark:text-slate-200'
-                                      }`}
-                                    >
-                                      {topic.name || `Assunto ${idx + 1}`}
+                                    <span className="font-mono text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                                      {tDone}/{tTotal}
                                     </span>
                                   </div>
-                                  <div className="w-full bg-slate-100 dark:bg-slate-850 h-1 rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full rounded-full ${isDone ? 'bg-emerald-500' : 'bg-sky-500'}`}
-                                      style={{ width: `${tPct}%` }}
-                                    />
-                                  </div>
                                 </div>
-                                <span className="font-mono text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                                  {tDone}/{tTotal}
-                                </span>
-                              </div>
-                            );
-                          })
+                              );
+                            });
+                          })()
                         )}
                       </div>
                     )}
