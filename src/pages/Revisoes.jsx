@@ -3,6 +3,13 @@ import { useStore } from '../store/useStore';
 import { buildSubjectCalibrationSummary } from '../lib/fsrsCalibration';
 import { prefetchCuratedBatch } from '../lib/curatedBatchPrefetch';
 import CaveiraReviewQuestionModal from '../components/CaveiraReviewQuestionModal';
+import {
+  ReviewSessionStartGate,
+  ReviewSessionTimerBar,
+  ReviewSessionPausedOverlay,
+} from '../components/ReviewSessionControls';
+import { useReviewSessionTimer } from '../hooks/useReviewSessionTimer';
+import { summarizeDueReviewsBySubject } from '../lib/reviewSessionTimer';
 import ActiveMissionBanner from '../components/ActiveMissionBanner';
 import ProgressiveReviewCard from '../components/ProgressiveReviewCard';
 import {
@@ -36,6 +43,7 @@ export default function Revisoes() {
     toggleFsrsAutoCalibration,
     setFsrsSubjectManualMultiplier,
     resetFsrsCalibration,
+    addStudyMinutes,
     todayKey
   } = useStore();
 
@@ -91,9 +99,12 @@ export default function Revisoes() {
     [fsrsCalibration, reviews, subjects]
   );
 
+  const todayStr = getLocalDateStr();
+  const reviewTimer = useReviewSessionTimer({ todayDateStr: todayStr, addStudyMinutes });
+  const timedSubmitMeta = useMemo(() => ({ skipDefaultMinutes: true }), []);
+
   if (!reviewCalendarDate) return null;
   void todayKey;
-  const todayStr = getLocalDateStr();
 
   const isCaveiraCard = (rev) =>
     Boolean(
@@ -490,87 +501,125 @@ export default function Revisoes() {
                   );
                 }
                 const meta = getReviewSubjectMeta(activeRev);
-                if (meta.isCaveira) {
-                  return <CaveiraReviewQuestionModal key={activeRev.id} review={activeRev} inline={true} />;
+                const nonProgressiveDue = filteredDueToday.filter((r) => !r.isProgressiveReview);
+                if (reviewTimer.status === 'idle') {
+                  return (
+                    <ReviewSessionStartGate
+                      dueCount={nonProgressiveDue.length}
+                      subjectSummary={summarizeDueReviewsBySubject(nonProgressiveDue, subjects)}
+                      todayTotalSec={reviewTimer.todayTotalSec}
+                      onStart={reviewTimer.startSession}
+                    />
+                  );
                 }
-
-                const thermo = getThermometer(activeRev.lastPerformance);
-                const dotClass = String(meta.color || '').split(' ')[0] || 'bg-sky-500';
                 return (
-                  <div
-                    key={activeRev.id}
-                    className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-4"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotClass}`} />
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">{meta.name}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">
-                          Retenção {Math.round(activeRev.lastPerformance * 100 || 0)}%
-                        </span>
-                      </div>
+                  <div className="space-y-3">
+                    <ReviewSessionTimerBar
+                      status={reviewTimer.status}
+                      sessionElapsedSec={reviewTimer.sessionElapsedSec}
+                      todayTotalSec={reviewTimer.todayTotalSec}
+                      completedInSession={reviewTimer.completedInSession}
+                      onPause={reviewTimer.pauseSession}
+                      onResume={reviewTimer.resumeSession}
+                      onStop={() => reviewTimer.stopSession()}
+                    />
+                    {reviewTimer.isPaused ? (
+                      <ReviewSessionPausedOverlay
+                        sessionElapsedSec={reviewTimer.sessionElapsedSec}
+                        onResume={reviewTimer.resumeSession}
+                        onStop={() => reviewTimer.stopSession()}
+                      />
+                    ) : meta.isCaveira ? (
+                      <CaveiraReviewQuestionModal
+                        key={activeRev.id}
+                        review={activeRev}
+                        inline={true}
+                        submitMeta={timedSubmitMeta}
+                        onCompleted={() => reviewTimer.recordCompletedItem(nonProgressiveDue.length - 1)}
+                      />
+                    ) : (
+                      (() => {
+                        const thermo = getThermometer(activeRev.lastPerformance);
+                        const dotClass = String(meta.color || '').split(' ')[0] || 'bg-sky-500';
+                        return (
+                          <div
+                            key={activeRev.id}
+                            className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-4"
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotClass}`} />
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">{meta.name}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums">
+                                  Retenção {Math.round(activeRev.lastPerformance * 100 || 0)}%
+                                </span>
+                              </div>
 
-                      {activeRev.trend !== 0 && activeRev.trend !== undefined && (
-                        <span
-                          className={`inline-flex items-center gap-1 text-xs font-medium ${
-                            activeRev.trend > 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-red-600 dark:text-red-400'
-                          }`}
-                        >
-                          {activeRev.trend > 0 ? (
-                            <TrendingUp className="w-3.5 h-3.5" />
-                          ) : (
-                            <TrendingDown className="w-3.5 h-3.5" />
-                          )}
-                          {activeRev.trend > 0 ? 'Melhora' : 'Queda'}
-                        </span>
-                      )}
-                    </div>
+                              {activeRev.trend !== 0 && activeRev.trend !== undefined && (
+                                <span
+                                  className={`inline-flex items-center gap-1 text-xs font-medium ${
+                                    activeRev.trend > 0
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-red-600 dark:text-red-400'
+                                  }`}
+                                >
+                                  {activeRev.trend > 0 ? (
+                                    <TrendingUp className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <TrendingDown className="w-3.5 h-3.5" />
+                                  )}
+                                  {activeRev.trend > 0 ? 'Melhora' : 'Queda'}
+                                </span>
+                              )}
+                            </div>
 
-                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white leading-snug">
-                      {activeRev.topicName}
-                    </h2>
+                            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white leading-snug">
+                              {meta.name}
+                            </h2>
 
-                    {activeRev.notes && (
-                      <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-850/60 p-4 rounded-lg border border-slate-200/70 dark:border-slate-800 whitespace-pre-line">
-                        {activeRev.notes}
-                      </div>
+                            {activeRev.notes && (
+                              <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-850/60 p-4 rounded-lg border border-slate-200/70 dark:border-slate-800 whitespace-pre-line">
+                                {activeRev.notes}
+                              </div>
+                            )}
+
+                            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Clock className="w-3.5 h-3.5 text-sky-500" />
+                                  Intervalo:{' '}
+                                  <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                                    {activeRev.interval} {activeRev.interval === 1 ? 'dia' : 'dias'}
+                                  </strong>
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  Estabilidade:{' '}
+                                  <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                                    {activeRev.stability?.toFixed(1) || 0}d
+                                  </strong>
+                                </span>
+                                {thermo?.label && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span>{thermo.label}</span>
+                                  </>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => setReviewModal(activeRev)}
+                                className="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 transition-colors cursor-pointer"
+                              >
+                                Avaliar retenção
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()
                     )}
-
-                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-sky-500" />
-                          Intervalo:{' '}
-                          <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                            {activeRev.interval} {activeRev.interval === 1 ? 'dia' : 'dias'}
-                          </strong>
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          Estabilidade:{' '}
-                          <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                            {activeRev.stability?.toFixed(1) || 0}d
-                          </strong>
-                        </span>
-                        {thermo?.label && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{thermo.label}</span>
-                          </>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setReviewModal(activeRev)}
-                        className="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 transition-colors cursor-pointer"
-                      >
-                        Avaliar retenção
-                      </button>
-                    </div>
                   </div>
                 );
               })()}

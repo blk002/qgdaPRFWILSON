@@ -9,6 +9,7 @@ import { detectOutdatedLawRisk } from '../lib/outdatedLawRadar';
 import { findHitPrecedentsForQuestion } from '../lib/precedentDetective';
 import { splitStatementIntoClauses, evaluateErrorHuntSelection } from '../lib/questionAiService';
 import { buildReviewOriginBadgeInfo } from '../lib/reviewSyncMerge';
+import { sanitizeSubjectOnlyLabel } from '../lib/reviewSessionTimer';
 import FsrsErrorHuntMode from './fsrs/FsrsErrorHuntMode';
 import FsrsPrecedentCard from './fsrs/FsrsPrecedentCard';
 import FsrsAiSurgeryPanel from './fsrs/FsrsAiSurgeryPanel';
@@ -59,7 +60,7 @@ const KNOWN_CAVEIRA_ALTERNATIVES = {
   ]
 };
 
-export default function CaveiraReviewQuestionModal({ review, onClose, inline = false, embedded = false, onCompleted }) {
+export default function CaveiraReviewQuestionModal({ review, onClose, inline = false, embedded = false, onCompleted, submitMeta = null }) {
   const { handleReviewSubmit, caveiraQuestions = [], caveiraCourseIndexMap = {}, subjects = {}, updateCaveiraQuestion, updateFsrsCard, getLocalDateStr, getTodayDate } = useStore();
 
   // Resolve dados completos da questão mesmo se o cartão for antigo (pré-migração)
@@ -347,8 +348,12 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     const performance = typeof customPerformance === 'number'
       ? customPerformance
       : (isHit && !isLuckyHitFlagged ? 0.85 : 0.0);
-    const submitMeta = isLuckyHitFlagged && meta?.luckyHit !== false ? { luckyHit: true, ...meta } : meta;
-    handleReviewSubmit(review.id, performance, submitMeta);
+    const mergedMeta = {
+      ...(submitMeta || {}),
+      ...(isLuckyHitFlagged && meta?.luckyHit !== false ? { luckyHit: true } : {}),
+      ...meta,
+    };
+    handleReviewSubmit(review.id, performance, mergedMeta);
     if (onCompleted) onCompleted();
     if (onClose) onClose();
   };
@@ -380,28 +385,29 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
         }
       } else {
         if (activeAiTool !== null) return;
+        const baseMeta = submitMeta || {};
         if (isHit && !isLuckyHitFlagged && key === '1') {
           e.preventDefault();
-          handleReviewSubmit(review.id, 0.65);
+          handleReviewSubmit(review.id, 0.65, baseMeta);
           if (onCompleted) onCompleted();
           if (onClose) onClose();
         } else if (isHit && !isLuckyHitFlagged && key === '2') {
           e.preventDefault();
-          handleReviewSubmit(review.id, 0.85);
+          handleReviewSubmit(review.id, 0.85, baseMeta);
           if (onCompleted) onCompleted();
           if (onClose) onClose();
         } else if (isHit && !isLuckyHitFlagged && key === '3') {
           e.preventDefault();
-          handleReviewSubmit(review.id, 1.0);
+          handleReviewSubmit(review.id, 1.0, baseMeta);
           if (onCompleted) onCompleted();
           if (onClose) onClose();
         } else if (e.key === 'Enter') {
           e.preventDefault();
           if (isLuckyHitFlagged) {
-            handleReviewSubmit(review.id, 0.0, { luckyHit: true });
+            handleReviewSubmit(review.id, 0.0, { ...baseMeta, luckyHit: true });
           } else {
             const performance = isHit ? 0.85 : 0.0;
-            handleReviewSubmit(review.id, performance);
+            handleReviewSubmit(review.id, performance, baseMeta);
           }
           if (onCompleted) onCompleted();
           if (onClose) onClose();
@@ -410,7 +416,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasSubmitted, isCebraspeStyle, selectedChoice, isHit, isLuckyHitFlagged, activeAiTool, review.id, handleReviewSubmit, onCompleted, onClose, inline, zoomedImageUrl]);
+  }, [hasSubmitted, isCebraspeStyle, selectedChoice, isHit, isLuckyHitFlagged, activeAiTool, review.id, handleReviewSubmit, onCompleted, onClose, inline, zoomedImageUrl, submitMeta]);
 
   const handleSaveSupport = () => {
     if (qData.id) {
@@ -446,20 +452,9 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     setIsEditingTeacherComment(false);
   };
 
-  const primarySubjectLabel = qData.canonicalSubject || qData.subject || 'PRF';
-  const topicTrailText = useMemo(() => {
-    const sub = String(qData.subject || '').trim();
-    const top = String(qData.topic || '').trim();
-    const primaryLower = String(primarySubjectLabel || '').trim().toLowerCase();
-    if (top && top.toLowerCase() !== sub.toLowerCase()) {
-      if (sub && sub.toLowerCase() !== primaryLower) {
-        return `${sub} / ${top}`;
-      }
-      return top;
-    }
-    if (sub && sub.toLowerCase() !== primaryLower) return sub;
-    return top || sub;
-  }, [qData.subject, qData.topic, primarySubjectLabel]);
+  const primarySubjectLabel = sanitizeSubjectOnlyLabel(
+    subjects?.[review.subjectId]?.name || qData.canonicalSubject || qData.subject || 'PRF'
+  );
 
   const effectiveDossierTab =
     dossierTab === 'precedentes' && hitPrecedents.length === 0 ? 'gabarito' : dossierTab;
@@ -516,15 +511,10 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
               )}
             </div>
 
-            {/* Título da Disciplina + Tópico */}
+            {/* Título apenas com o nome da Disciplina (sem assunto para não dar spoiler) */}
             <h3 className="font-display text-base sm:text-[17px] font-bold text-slate-900 dark:text-white tracking-tight leading-snug">
               {primarySubjectLabel}
             </h3>
-            {topicTrailText && (
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
-                {topicTrailText}
-              </p>
-            )}
           </div>
 
           {/* Ações de topo: Link para Videoaula + Fechar (modal) */}
@@ -556,7 +546,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
                   }
                 }}
                 className="h-8 px-3 rounded-lg border border-sky-500/30 bg-sky-500/[0.08] hover:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                title={`Ir para ${videoMatch.lessonTitle} (${videoMatch.topicLabel || videoMatch.mmss})`}
+                title={hasSubmitted ? `Ir para ${videoMatch.lessonTitle} (${videoMatch.topicLabel || videoMatch.mmss})` : 'Rever videoaula relacionada à questão'}
               >
                 <Video className="w-3.5 h-3.5 shrink-0" />
                 <span className="font-mono tabular-nums">

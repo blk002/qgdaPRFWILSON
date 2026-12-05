@@ -3132,6 +3132,7 @@ export const useStore = create(
 
         addXP(rating > 1 ? 30 : 10, isLuckyHit ? 'Auditoria Anti-Sorte FSRS' : 'Auditoria FSRS v6');
         const subjectLabel = fsrsUpdate.subjectLabel || resolveReviewSubjectLabel(review, subjects);
+        const defaultMinutesToAdd = meta?.skipDefaultMinutes ? 0 : 2;
 
         set(state => {
           const dailyReviewStats = state.dailyReviewStats || {};
@@ -3145,18 +3146,22 @@ export const useStore = create(
           };
 
           const newState = {
-            studyHistory: {
-              ...state.studyHistory,
-              [todayStr]: (state.studyHistory?.[todayStr] || 0) + 2
-            },
-            userStats: {
-              ...state.userStats,
-              totalStudyMinutes: (state.userStats?.totalStudyMinutes || 0) + 2
-            },
-            weeklySprint: {
-              ...state.weeklySprint,
-              currentMinutes: (state.weeklySprint?.currentMinutes || 0) + 2
-            },
+            ...(defaultMinutesToAdd > 0
+              ? {
+                  studyHistory: {
+                    ...state.studyHistory,
+                    [todayStr]: (state.studyHistory?.[todayStr] || 0) + defaultMinutesToAdd
+                  },
+                  userStats: {
+                    ...state.userStats,
+                    totalStudyMinutes: (state.userStats?.totalStudyMinutes || 0) + defaultMinutesToAdd
+                  },
+                  weeklySprint: {
+                    ...state.weeklySprint,
+                    currentMinutes: (state.weeklySprint?.currentMinutes || 0) + defaultMinutesToAdd
+                  },
+                }
+              : {}),
             dailyReviewStats: newDailyReviewStats,
             fsrsCalibration: recordSubjectReviewOutcome(state.fsrsCalibration, subjectLabel, {
               passed: rating > 1,

@@ -1,6 +1,13 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useStore } from '../store/useStore';
 import CaveiraReviewQuestionModal from './CaveiraReviewQuestionModal';
+import {
+  ReviewSessionStartGate,
+  ReviewSessionTimerBar,
+  ReviewSessionPausedOverlay,
+} from './ReviewSessionControls';
+import { useReviewSessionTimer } from '../hooks/useReviewSessionTimer';
+import { summarizeDueReviewsBySubject } from '../lib/reviewSessionTimer';
 import StudyConsistencyHeatmap from './StudyConsistencyHeatmap';
 import ActiveMissionBanner from './ActiveMissionBanner';
 import ProgressiveReviewCard from './ProgressiveReviewCard';
@@ -112,7 +119,8 @@ export default function AbaHoje({ onGoToTab }) {
     getCycleIndexForDate,
     setClassConfirmModal,
     reopenTodaySlot,
-    setReviewModal
+    setReviewModal,
+    addStudyMinutes
   } = useStore();
 
   const [reviewIdx, setReviewIdx] = useState(0);
@@ -522,6 +530,12 @@ export default function AbaHoje({ onGoToTab }) {
     [progressiveReviews, todayDateStr]
   );
   const totalDueCount = dueProgressiveReviews.length + dueReviews.length;
+  const reviewTimer = useReviewSessionTimer({ todayDateStr, addStudyMinutes });
+  const reviewSubjectSummary = useMemo(
+    () => summarizeDueReviewsBySubject(dueReviews, subjects),
+    [dueReviews, subjects]
+  );
+  const timedSubmitMeta = useMemo(() => ({ skipDefaultMinutes: true }), []);
   const completedSlotsCount = theoryBlocks.filter((b) => b.isSlotCompleted).length;
   const totalTheoryAccelSec = useMemo(
     () =>
@@ -1081,7 +1095,7 @@ export default function AbaHoje({ onGoToTab }) {
               )}
             </div>
 
-            {dueReviews.length > 1 ? (
+            {dueReviews.length > 1 && reviewTimer.isActive ? (
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
@@ -1140,32 +1154,62 @@ export default function AbaHoje({ onGoToTab }) {
 
           {/* Questão de Revisão Inline */}
           {activeReview ? (
-            isCaveiraCard(activeReview) ? (
-              <CaveiraReviewQuestionModal
-                key={activeReview.id}
-                review={activeReview}
-                inline={true}
-                embedded={true}
-                onClose={() => {}}
-                onCompleted={() => setReviewIdx(0)}
+            reviewTimer.status === 'idle' ? (
+              <ReviewSessionStartGate
+                dueCount={dueReviews.length}
+                subjectSummary={reviewSubjectSummary}
+                todayTotalSec={reviewTimer.todayTotalSec}
+                onStart={reviewTimer.startSession}
               />
             ) : (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/60 p-4 space-y-3">
-                <div>
-                  <span className="text-xs font-medium text-sky-600 dark:text-sky-400 block">
-                    Revisão programada FSRS
-                  </span>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-white mt-0.5">
-                    {activeReview.topicName || 'Revisão de tópico'}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setReviewModal && setReviewModal(activeReview)}
-                  className="w-full h-10 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 transition-colors cursor-pointer"
-                >
-                  Avaliar retenção agora
-                </button>
+              <div className="space-y-3 flex-1 flex flex-col">
+                <ReviewSessionTimerBar
+                  status={reviewTimer.status}
+                  sessionElapsedSec={reviewTimer.sessionElapsedSec}
+                  todayTotalSec={reviewTimer.todayTotalSec}
+                  completedInSession={reviewTimer.completedInSession}
+                  onPause={reviewTimer.pauseSession}
+                  onResume={reviewTimer.resumeSession}
+                  onStop={() => reviewTimer.stopSession()}
+                />
+                {reviewTimer.isPaused ? (
+                  <ReviewSessionPausedOverlay
+                    sessionElapsedSec={reviewTimer.sessionElapsedSec}
+                    onResume={reviewTimer.resumeSession}
+                    onStop={() => reviewTimer.stopSession()}
+                  />
+                ) : isCaveiraCard(activeReview) ? (
+                  <CaveiraReviewQuestionModal
+                    key={activeReview.id}
+                    review={activeReview}
+                    inline={true}
+                    embedded={true}
+                    submitMeta={timedSubmitMeta}
+                    onClose={() => {}}
+                    onCompleted={() => {
+                      setReviewIdx(0);
+                      reviewTimer.recordCompletedItem(dueReviews.length - 1);
+                    }}
+                  />
+                ) : (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/60 p-4 space-y-3">
+                    <div>
+                      <span className="text-xs font-medium text-sky-600 dark:text-sky-400 block">
+                        Revisão programada FSRS
+                      </span>
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-white mt-0.5">
+                        {subjects?.[activeReview.subjectId]?.name || activeReview.customSubjectName || 'Revisão programada'}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReviewModal && setReviewModal(activeReview)}
+                      className="w-full h-10 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 transition-colors cursor-pointer"
+                    >
+                      Avaliar retenção agora
+                    </button>
+                  </div>
+                )}
               </div>
             )
           ) : dueProgressiveReviews.length === 0 ? (
