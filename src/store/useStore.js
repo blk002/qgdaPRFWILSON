@@ -18,6 +18,7 @@ import {
 import { applySubjectDaysToSchedule } from '../lib/calendarBulkOps';
 import { normalizeErrorReason, getErrorCauseMeta } from '../lib/errorAutopsy';
 import { decodeHtmlEntities, hasHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
+import { slimCloudPayloadForSupabase } from '../lib/cloudPayloadSlimmer';
 import {
   DEFAULT_FSRS_CALIBRATION,
   clampCalibrationMultiplier,
@@ -435,7 +436,14 @@ const normalizeHydratedState = (raw, currentCaveira = []) => {
     if (!q || !q.id) return;
     const prev = mergedMap.get(q.id);
     const fsrsDismissed = Boolean((prev?.fsrsDismissed && !q?.fsrsRequested) || q?.fsrsDismissed);
-    mergedMap.set(q.id, { ...(prev || {}), ...q, fsrsDismissed });
+    mergedMap.set(q.id, {
+      ...(prev || {}),
+      ...q,
+      supportingImages: mergeImageUrlArrays(prev?.supportingImages, q?.supportingImages),
+      contentImages: mergeImageUrlArrays(prev?.contentImages, q?.contentImages),
+      teacherCommentImages: mergeImageUrlArrays(prev?.teacherCommentImages, q?.teacherCommentImages),
+      fsrsDismissed,
+    });
   });
   cleanData.caveiraQuestions = Array.from(mergedMap.values());
 
@@ -508,7 +516,14 @@ const mergeCloudAndLocalData = (remoteRaw, localState, localKeyTimestamps = {}, 
     if (!q || !q.id) return;
     const prev = mergedCaveira.get(q.id);
     const fsrsDismissed = Boolean((prev?.fsrsDismissed && !q?.fsrsRequested) || q?.fsrsDismissed);
-    mergedCaveira.set(q.id, { ...(prev || {}), ...q, fsrsDismissed });
+    mergedCaveira.set(q.id, {
+      ...(prev || {}),
+      ...q,
+      supportingImages: mergeImageUrlArrays(prev?.supportingImages, q?.supportingImages),
+      contentImages: mergeImageUrlArrays(prev?.contentImages, q?.contentImages),
+      teacherCommentImages: mergeImageUrlArrays(prev?.teacherCommentImages, q?.teacherCommentImages),
+      fsrsDismissed,
+    });
   });
   const mergedCaveiraList = Array.from(mergedCaveira.values());
   const dismissedQuestionIds = mergedCaveiraList
@@ -1191,13 +1206,14 @@ export const useStore = create(
 
         clearTimeout(useStore._localDebounceTimer);
         clearTimeout(useStore._debounceTimer);
+        useStore._hasPendingCloudTimer = false;
         clearTimeout(useStore._retryTimer);
 
         const buildPayload = (srcState) => {
           const payload = {};
           PERSISTED_KEYS.forEach(key => { if (srcState[key] !== undefined) payload[key] = srcState[key]; });
           payload._keyTimestamps = { ...(useStore._keyTimestamps || {}) };
-          return payload;
+          return slimCloudPayloadForSupabase(payload);
         };
 
         let dataToSave = buildPayload(state);
@@ -1426,9 +1442,22 @@ export const useStore = create(
         }
       },
 
+      flushPendingCloudSave: () => {
+        if (!useStore._hasPendingCloudTimer) return false;
+        clearTimeout(useStore._debounceTimer);
+        useStore._hasPendingCloudTimer = false;
+        const st = useStore.getState();
+        if (!st.user || !st.hasCompletedInitialCloudSync) return false;
+        pendingSaves++;
+        st.saveToCloud().finally(() => {
+          pendingSaves = Math.max(0, pendingSaves - 1);
+        });
+        return true;
+      },
+
       checkCloudDeltaIfNewer: async () => {
         const now = Date.now();
-        if (useStore._lastDeltaCheckAt && (now - useStore._lastDeltaCheckAt) < 8000) return false;
+        if (useStore._lastDeltaCheckAt && (now - useStore._lastDeltaCheckAt) < 60000) return false;
         useStore._lastDeltaCheckAt = now;
 
         const { session, hasCompletedInitialCloudSync, isLoadingFromCloud, isSavingToCloud, lastSyncedAt } = get();
@@ -1463,24 +1492,6 @@ export const useStore = create(
         try {
           const channel = supabase
             .channel(`qg-prf-realtime-${userId}`)
-            .on(
-              'postgres_changes',
-              { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
-              (payload) => {
-                const st = useStore.getState();
-                if (st.isLoadingFromCloud || st.isSavingToCloud) return;
-                const remoteTs = payload?.new?.updated_at;
-                if (remoteTs && (!st.lastSyncedAt || parseIsoMs(remoteTs) > parseIsoMs(st.lastSyncedAt))) {
-                  clearTimeout(useStore._realtimeDebounce);
-                  useStore._realtimeDebounce = setTimeout(() => {
-                    const latest = useStore.getState();
-                    if (!latest.isLoadingFromCloud && !latest.isSavingToCloud) {
-                      latest.loadFromCloud();
-                    }
-                  }, 450);
-                }
-              }
-            )
             .on(
               'postgres_changes',
               { event: '*', schema: 'public', table: 'caveira_question_events', filter: `user_id=eq.${userId}` },
@@ -3908,7 +3919,7 @@ export const useStore = create(
                 updated_at: new Date().toISOString() 
               })
               .eq('id', user.id)
-              .select();
+              .select('updated_at');
             
             if (updateError) throw updateError;
             
@@ -6294,11 +6305,13 @@ useStore.subscribe((state, prevState) => {
   if (!state.user || !state.hasCompletedInitialCloudSync || isUiThemeOnlyChange) return;
 
   clearTimeout(useStore._debounceTimer);
+  useStore._hasPendingCloudTimer = true;
   useStore._debounceTimer = setTimeout(() => {
+    useStore._hasPendingCloudTimer = false;
     pendingSaves++;
     useStore.getState().saveToCloud().finally(() => {
       pendingSaves = Math.max(0, pendingSaves - 1);
     });
-  }, 1500);
+  }, 10000);
 });
 

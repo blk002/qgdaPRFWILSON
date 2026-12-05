@@ -28399,6 +28399,26 @@ ${suffix}`;
   var hasIncrementalTable = null;
   var isFlushing = false;
   var isPulling = false;
+  var MAX_CLOUD_DATA_URI_CHARS = 12e3;
+  var PROFILE_FALLBACK_PULL_COOLDOWN_MS = 4 * 60 * 60 * 1e3;
+  function isHeavyInlineBase64Image(value) {
+    return typeof value === "string" && value.startsWith("data:image/") && value.includes(";base64,") && value.length > MAX_CLOUD_DATA_URI_CHARS;
+  }
+  function stripHeavyBase64ImagesForCloud(question) {
+    if (!question || typeof question !== "object") return question;
+    let changed = false;
+    const next = { ...question };
+    for (const field of ["supportingImages", "contentImages", "teacherCommentImages"]) {
+      if (Array.isArray(question[field])) {
+        const filtered = question[field].filter((item) => !isHeavyInlineBase64Image(item));
+        if (filtered.length !== question[field].length) {
+          next[field] = filtered;
+          changed = true;
+        }
+      }
+    }
+    return changed ? next : question;
+  }
   async function readSessionAuth() {
     try {
       if (chrome.storage?.session) {
@@ -28542,7 +28562,7 @@ ${suffix}`;
           user_id: userId,
           question_id: row.entityId,
           action: "upsert",
-          payload: row.payload || {},
+          payload: stripHeavyBase64ImagesForCloud(row.payload || {}),
           updated_at: row.payload?.updatedAt || row.createdAt || (/* @__PURE__ */ new Date()).toISOString()
         });
       }
@@ -28630,7 +28650,7 @@ ${suffix}`;
       if (memChanged) nextTimestamps.caveiraFilterMemory = nowIso;
       const nextFullData = {
         ...remoteData,
-        caveiraQuestions: Array.from(mergedMap.values()).sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)),
+        caveiraQuestions: Array.from(mergedMap.values()).map(stripHeavyBase64ImagesForCloud).sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)),
         caveiraFilterMemory: remoteMem,
         _keyTimestamps: nextTimestamps
       };
@@ -28660,13 +28680,55 @@ ${suffix}`;
       isFlushing = false;
     }
   }
-  async function pullDeltaFromSupabase() {
+  async function pullDeltaFromSupabase({ force = false } = {}) {
     if (isPulling) return { pulled: 0 };
     isPulling = true;
     try {
+      if (!force && chrome.tabs) {
+        const openQg = await chrome.tabs.query({ url: QG_URL_PATTERNS });
+        if (openQg && openQg.length > 0) {
+          return { pulled: 0, mode: "skipped-qg-open" };
+        }
+      }
       const ctx = await getValidCloudContext();
       if (!ctx) return { pulled: 0 };
       const { supabase, userId } = ctx;
+      const hasInc = await detectIncrementalTable(supabase);
+      const incMetaKey = `lastPulledIncrementalAt:${userId}`;
+      const lastIncAt = hasInc ? await getMeta(incMetaKey) : null;
+      if (hasInc) {
+        let q = supabase.from("caveira_question_events").select("question_id, action, payload, updated_at").eq("user_id", userId).order("updated_at", { ascending: true }).limit(500);
+        if (lastIncAt) {
+          q = q.gt("updated_at", lastIncAt);
+        }
+        const { data: events, error: incErr } = await q;
+        if (!incErr && Array.isArray(events)) {
+          const scoped2 = events.filter((ev) => ev && ev.action !== "delete" && ev.payload && ev.payload.id).map((ev) => ({ ...ev.payload, ownerUserId: ev.payload.ownerUserId || userId }));
+          if (scoped2.length > 0) {
+            await bulkUpsertQuestionsFull(scoped2, { enqueueOutbox: false });
+          }
+          const maxTs = events.reduce((acc, ev) => {
+            const t = String(ev?.updated_at || "");
+            return t && (!acc || t > acc) ? t : acc;
+          }, "");
+          if (maxTs) {
+            await setMeta(incMetaKey, maxTs);
+          } else if (!lastIncAt) {
+            await setMeta(incMetaKey, (/* @__PURE__ */ new Date()).toISOString());
+          }
+          if (lastIncAt) {
+            return { pulled: scoped2.length, mode: "incremental" };
+          }
+        }
+      }
+      const fullThrottleKey = `lastFullProfilePullAt:${userId}`;
+      if (!force) {
+        const lastFullAtRaw = await getMeta(fullThrottleKey);
+        const lastFullAtMs = Number(lastFullAtRaw || 0);
+        if (Number.isFinite(lastFullAtMs) && lastFullAtMs > 0 && Date.now() - lastFullAtMs < PROFILE_FALLBACK_PULL_COOLDOWN_MS) {
+          return { pulled: 0, mode: "throttled-4h" };
+        }
+      }
       const { data: metaRows, error: metaErr } = await supabase.from("profiles").select("updated_at").eq("id", userId).limit(1);
       if (metaErr || !Array.isArray(metaRows) || !metaRows[0]?.updated_at) return { pulled: 0 };
       const remoteTs = metaRows[0].updated_at;
@@ -28674,7 +28736,8 @@ ${suffix}`;
       const lastPulled = await getMeta(pulledMetaKey);
       const remoteMs = Date.parse(String(remoteTs || ""));
       const lastMs = Date.parse(String(lastPulled || ""));
-      if (lastPulled && Number.isFinite(remoteMs) && Number.isFinite(lastMs) && remoteMs <= lastMs) {
+      if (!force && lastPulled && Number.isFinite(remoteMs) && Number.isFinite(lastMs) && remoteMs <= lastMs) {
+        await setMeta(fullThrottleKey, String(Date.now()));
         return { pulled: 0 };
       }
       const { data: rows, error } = await supabase.from("profiles").select("full_data, updated_at").eq("id", userId).limit(1);
@@ -28701,7 +28764,8 @@ ${suffix}`;
         }
       }
       await setMeta(pulledMetaKey, rows[0].updated_at || remoteTs);
-      return { pulled: scoped.length };
+      await setMeta(fullThrottleKey, String(Date.now()));
+      return { pulled: scoped.length, mode: "full-fallback" };
     } catch (_) {
       return { pulled: 0 };
     } finally {
@@ -31277,7 +31341,7 @@ ${suffix}`;
       chrome.alarms.get(PERIODIC_ALARM_NAME, (existing) => {
         if (chrome.runtime?.lastError) return;
         if (!existing) {
-          chrome.alarms.create(PERIODIC_ALARM_NAME, { delayInMinutes: 5, periodInMinutes: 30 });
+          chrome.alarms.create(PERIODIC_ALARM_NAME, { delayInMinutes: 5, periodInMinutes: 60 });
         }
       });
     } catch (_) {
@@ -31577,7 +31641,7 @@ ${suffix}`;
     if (message.type === "FORCE_DIRECT_SYNC_NOW") {
       (async () => {
         const resFlush = await flushOutboxToSupabase({ onlyWhenQgClosed: false });
-        const resPull = await pullDeltaFromSupabase();
+        const resPull = await pullDeltaFromSupabase({ force: true });
         sendResponse({ ok: true, resFlush, resPull });
       })().catch(() => sendResponse({ ok: false }));
       return true;

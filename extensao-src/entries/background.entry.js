@@ -197,7 +197,7 @@ function ensurePeriodicAlarm() {
     chrome.alarms.get(PERIODIC_ALARM_NAME, (existing) => {
       if (chrome.runtime?.lastError) return;
       if (!existing) {
-        chrome.alarms.create(PERIODIC_ALARM_NAME, { delayInMinutes: 5, periodInMinutes: 30 });
+        chrome.alarms.create(PERIODIC_ALARM_NAME, { delayInMinutes: 5, periodInMinutes: 60 });
       }
     });
   } catch (_) {}
@@ -521,7 +521,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'FORCE_DIRECT_SYNC_NOW') {
     (async () => {
       const resFlush = await flushOutboxToSupabase({ onlyWhenQgClosed: false });
-      const resPull = await pullDeltaFromSupabase();
+      const resPull = await pullDeltaFromSupabase({ force: true });
       sendResponse({ ok: true, resFlush, resPull });
     })().catch(() => sendResponse({ ok: false }));
     return true;

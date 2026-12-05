@@ -206,7 +206,11 @@ export default function App() {
       useStore.getState().checkCloudDeltaIfNewer?.();
     };
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') triggerDeltaCheck();
+      if (document.visibilityState === 'visible') {
+        triggerDeltaCheck();
+      } else if (document.visibilityState === 'hidden') {
+        useStore.getState().flushPendingCloudSave?.();
+      }
     };
 
     window.addEventListener('focus', triggerDeltaCheck);
