@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useStore, cleanAlternativeText } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { findCourseVideoMatch } from '../utils/caveiraAnalytics';
 import { getSafeExternalUrl } from '../lib/safeUrl';
 import { decodeHtmlEntities, getSafeImageUrl } from '../lib/htmlEntities';
@@ -61,7 +62,18 @@ const KNOWN_CAVEIRA_ALTERNATIVES = {
 };
 
 export default function CaveiraReviewQuestionModal({ review, onClose, inline = false, embedded = false, onCompleted, submitMeta = null }) {
-  const { handleReviewSubmit, caveiraQuestions = [], caveiraCourseIndexMap = {}, subjects = {}, updateCaveiraQuestion, updateFsrsCard, getLocalDateStr, getTodayDate } = useStore();
+  const { handleReviewSubmit, caveiraQuestions = [], caveiraCourseIndexMap = {}, subjects = {}, updateCaveiraQuestion, updateFsrsCard, getLocalDateStr, getTodayDate } = useStore(
+    useShallow((s) => ({
+      handleReviewSubmit: s.handleReviewSubmit,
+      caveiraQuestions: s.caveiraQuestions,
+      caveiraCourseIndexMap: s.caveiraCourseIndexMap,
+      subjects: s.subjects,
+      updateCaveiraQuestion: s.updateCaveiraQuestion,
+      updateFsrsCard: s.updateFsrsCard,
+      getLocalDateStr: s.getLocalDateStr,
+      getTodayDate: s.getTodayDate,
+    }))
+  );
 
   // Resolve dados completos da questão mesmo se o cartão for antigo (pré-migração)
   const qData = useMemo(() => {

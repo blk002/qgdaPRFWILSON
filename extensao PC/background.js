@@ -31646,6 +31646,62 @@ ${suffix}`;
       })().catch(() => sendResponse({ ok: false }));
       return true;
     }
+    if (message.type === "GET_EXTENSION_HEALTH") {
+      (async () => {
+        const manifestVersion = chrome.runtime?.getManifest?.()?.version || "3.9.10";
+        const localStore = await chrome.storage.local.get([
+          "qg_active_user_id",
+          "qg_last_direct_cloud_sync",
+          "qg_sync_mode",
+          "qg_last_filter_diag",
+          "qg_caveira_session"
+        ]);
+        const activeUserId = localStore?.qg_active_user_id || null;
+        let hasCloudAuth = false;
+        let cloudAuthExpiresAt = null;
+        try {
+          if (chrome.storage?.session) {
+            const sess = await chrome.storage.session.get(["qg_cloud_auth"]);
+            const auth = sess?.qg_cloud_auth;
+            hasCloudAuth = Boolean(auth?.accessToken);
+            cloudAuthExpiresAt = auth?.expiresAt ? Number(auth.expiresAt) * 1e3 : null;
+          }
+        } catch (_) {
+        }
+        const [dbStats, outboxList, allQuestions] = await Promise.all([
+          getDbStats(activeUserId).catch(() => ({ totalQuestions: 0 })),
+          getPendingOutbox(activeUserId).catch(() => []),
+          getAllQuestionsFull(activeUserId).catch(() => [])
+        ]);
+        let lastCapturedAt = null;
+        if (Array.isArray(allQuestions) && allQuestions.length > 0) {
+          let maxMs = 0;
+          for (const q of allQuestions) {
+            const ms = Date.parse(String(q?.updatedAt || q?.timestamp || ""));
+            if (Number.isFinite(ms) && ms > maxMs) maxMs = ms;
+          }
+          if (maxMs > 0) lastCapturedAt = new Date(maxMs).toISOString();
+        }
+        sendResponse({
+          ok: true,
+          health: {
+            version: manifestVersion,
+            activeUserId,
+            outboxPendingCount: Array.isArray(outboxList) ? outboxList.length : 0,
+            totalIndexedDbQuestions: Number(dbStats?.totalQuestions) || 0,
+            lastDirectSyncAt: localStore?.qg_last_direct_cloud_sync || null,
+            syncMode: localStore?.qg_sync_mode || null,
+            hasCloudAuth,
+            cloudAuthExpiresAt,
+            lastCapturedAt,
+            lastFilterDiag: localStore?.qg_last_filter_diag || null,
+            sessionTotalToday: Number(localStore?.qg_caveira_session?.total) || 0,
+            checkedAt: Date.now()
+          }
+        });
+      })().catch(() => sendResponse({ ok: false }));
+      return true;
+    }
     if ((message.type === "APPLY_PLAYER_SPEED" || message.type === "SEEK_VIDEO_TO") && sender?.tab?.id) {
       chrome.tabs.sendMessage(sender.tab.id, message).catch(() => {
       });

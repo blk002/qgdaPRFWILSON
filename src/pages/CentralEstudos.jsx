@@ -1,6 +1,7 @@
 import React, { useMemo, Suspense } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import AbaHoje from '../components/AbaHoje';
 import {
   Zap, Repeat, Calendar as CalendarIcon, CalendarClock,
@@ -38,7 +39,15 @@ export default function CentralEstudos() {
     getEstimatedCompletionDate,
     userStats,
     user,
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      subjects: s.subjects,
+      targetExamDate: s.targetExamDate,
+      getEstimatedCompletionDate: s.getEstimatedCompletionDate,
+      userStats: s.userStats,
+      user: s.user,
+    }))
+  );
 
   const displayName = (
     userStats?.displayName ||

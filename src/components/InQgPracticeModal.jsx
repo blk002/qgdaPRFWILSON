@@ -7,6 +7,8 @@ import {
   ChevronUp,
   Crosshair,
   ExternalLink,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -70,6 +72,7 @@ export default function InQgPracticeModal() {
   const [zoomedImageUrl, setZoomedImageUrl] = useState(null);
   const [showSummary, setShowSummary] = useState(false);
   const [relaxAccuracy, setRelaxAccuracy] = useState(false);
+  const [isExamFullscreen, setIsExamFullscreen] = useState(false);
 
   const loadedMissionIdRef = useRef('');
   const loadedMissionKeyRef = useRef('');
@@ -525,14 +528,24 @@ export default function InQgPracticeModal() {
 
   return (
     <div
-      className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-[130] p-2 sm:p-5 font-sans"
-      onClick={handleCloseModal}
+      className={`fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-[130] font-sans ${
+        isExamFullscreen ? 'p-0' : 'p-2 sm:p-5'
+      }`}
+      onClick={() => {
+        setIsExamFullscreen(false);
+        handleCloseModal();
+      }}
     >
       <div
         role="dialog"
         aria-modal="true"
+        data-testid={isExamFullscreen ? 'practice-exam-fullscreen' : 'practice-exam-modal'}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden"
+        className={`bg-white dark:bg-slate-950 flex flex-col overflow-hidden transition-all ${
+          isExamFullscreen
+            ? 'w-screen h-screen max-w-none max-h-none rounded-none border-0 shadow-none'
+            : 'border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[94vh]'
+        }`}
       >
         {/* Barra de progresso superior */}
         <div className="h-1 w-full bg-slate-100 dark:bg-slate-900 shrink-0">
@@ -626,7 +639,30 @@ export default function InQgPracticeModal() {
 
             <button
               type="button"
-              onClick={handleCloseModal}
+              data-testid="btn-toggle-practice-fullscreen"
+              onClick={() => setIsExamFullscreen((v) => !v)}
+              title={isExamFullscreen ? 'Sair do Modo Prova' : 'Expandir para Modo Prova (tela cheia)'}
+              className="h-8 px-2.5 rounded-lg border border-sky-500/30 bg-sky-500/[0.08] hover:bg-sky-500/15 text-[11px] font-semibold text-sky-700 dark:text-sky-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {isExamFullscreen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Sair tela cheia</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Modo Prova</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsExamFullscreen(false);
+                handleCloseModal();
+              }}
               aria-label="Fechar"
               className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
@@ -694,6 +730,7 @@ export default function InQgPracticeModal() {
 
         {/* Corpo Principal */}
         <div className="flex-1 overflow-y-auto custom-scrollbar px-5 sm:px-7 py-5">
+          <div className={isExamFullscreen ? 'max-w-3xl mx-auto w-full' : 'w-full'}>
           {showSummary ? (
             <div className="py-4 space-y-6">
               <div className="flex items-center gap-3">
@@ -1147,6 +1184,7 @@ export default function InQgPracticeModal() {
               )}
             </div>
           ) : null}
+          </div>
         </div>
 
         {/* Rodapé */}

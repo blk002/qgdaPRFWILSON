@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import StudyConsistencyHeatmap from '../components/StudyConsistencyHeatmap';
 import {
   Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer,
@@ -8,7 +9,17 @@ import {
 import { FastForward, BarChart2, Printer } from 'lucide-react';
 
 export default function Estatisticas() {
-  const { subjects, weeklySprint, userStats, studyHistory = {}, getLocalDateStr, isSyncing, isDarkMode } = useStore();
+  const { subjects, weeklySprint, userStats, studyHistory = {}, getLocalDateStr, isSyncing, isDarkMode } = useStore(
+    useShallow((s) => ({
+      subjects: s.subjects,
+      weeklySprint: s.weeklySprint,
+      userStats: s.userStats,
+      studyHistory: s.studyHistory,
+      getLocalDateStr: s.getLocalDateStr,
+      isSyncing: s.isSyncing,
+      isDarkMode: s.isDarkMode,
+    }))
+  );
   const [chartDays, setChartDays] = useState(15);
 
   const chartData = useMemo(() => {

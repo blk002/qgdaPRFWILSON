@@ -15,6 +15,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { toast } from 'sonner';
 import { parseDurationToSeconds, calculateLessonsForGoal, formatSecondsToFriendly } from '../lib/durationHelpers';
 import { reorderTopicsWithPriority } from '../lib/topicPriority';
@@ -74,7 +75,36 @@ export default function Calendario() {
     prioritizeSubjectTopic,
     executeSelectiveReset,
     applySubjectDaysInCalendar
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      calendarDate: s.calendarDate,
+      setCalendarDate: s.setCalendarDate,
+      subjects: s.subjects,
+      cycle: s.cycle,
+      cycleSlotCounts: s.cycleSlotCounts,
+      cycleScheduleType: s.cycleScheduleType,
+      cycleWeekStart: s.cycleWeekStart,
+      cycleCarryoverOffset: s.cycleCarryoverOffset,
+      currentDayIndex: s.currentDayIndex,
+      completedToday: s.completedToday,
+      completedTodayDate: s.completedTodayDate,
+      todayKey: s.todayKey,
+      targetExamDate: s.targetExamDate,
+      getLocalDateStr: s.getLocalDateStr,
+      getCycleIndexForDate: s.getCycleIndexForDate,
+      getEstimatedCompletionDate: s.getEstimatedCompletionDate,
+      getSubjectEstimates: s.getSubjectEstimates,
+      subjectTimeGoal: s.subjectTimeGoal,
+      calendarOverrides: s.calendarOverrides,
+      calendarOverrideCounts: s.calendarOverrideCounts,
+      removeDayOverride: s.removeDayOverride,
+      futureScheduleRules: s.futureScheduleRules,
+      updateSubject: s.updateSubject,
+      prioritizeSubjectTopic: s.prioritizeSubjectTopic,
+      executeSelectiveReset: s.executeSelectiveReset,
+      applySubjectDaysInCalendar: s.applySubjectDaysInCalendar,
+    }))
+  );
 
   useEffect(() => {
     const hasLegacyRules = Array.isArray(futureScheduleRules) && futureScheduleRules.some((r) => !r || r.v !== 2);

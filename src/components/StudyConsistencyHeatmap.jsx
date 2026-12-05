@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import {
   MESES_ABREV,
   computeHeatmapSummary,
@@ -10,7 +11,13 @@ import {
 } from '../lib/heatmapMetrics';
 
 export default function StudyConsistencyHeatmap() {
-  const { studyHistory = {}, caveiraQuestions = [], getLocalDateStr } = useStore();
+  const { studyHistory = {}, caveiraQuestions = [], getLocalDateStr } = useStore(
+    useShallow((s) => ({
+      studyHistory: s.studyHistory,
+      caveiraQuestions: s.caveiraQuestions,
+      getLocalDateStr: s.getLocalDateStr,
+    }))
+  );
 
   const summary = useMemo(
     () => computeHeatmapSummary(studyHistory, caveiraQuestions, getLocalDateStr),

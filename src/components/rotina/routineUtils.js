@@ -561,3 +561,14 @@ export function mergeTafAppRoutineBlocks(currentDays, tafRoutineBlocks, prevTafS
 
   return { changed: true, nextDays, nextSignature };
 }
+
+export function mergeBlockIntoDay(dayBlocks, incomingBlock, ignoreId = null) {
+  const { startMin, endMin } = incomingBlock;
+  const filtered = (dayBlocks || []).filter((b) => {
+    if (ignoreId && b.id === ignoreId) return false;
+    return !(startMin < b.endMin && endMin > b.startMin);
+  });
+  return [...filtered, incomingBlock].sort(
+    (a, b) => a.startMin - b.startMin || a.endMin - b.endMin
+  );
+}

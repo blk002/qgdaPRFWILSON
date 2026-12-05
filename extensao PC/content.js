@@ -3786,10 +3786,18 @@ ${EXTRA_SHADOW_CSS}`;
     };
   }
 
+  // extensao-src/content/contentDomHelpers.js
+  function mergeVideoIndexMaps(syncedMap = {}, localMap = {}) {
+    return {
+      ...syncedMap && typeof syncedMap === "object" ? syncedMap : {},
+      ...localMap && typeof localMap === "object" ? localMap : {}
+    };
+  }
+
   // extensao-src/entries/content.entry.js
   (function() {
     if (isExcludedCaveiraHost(window.location.hostname)) return;
-    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.9.9";
+    const runtimeExtVersion = typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version || "3.9.10";
     console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
     try {
       window.dispatchEvent(new CustomEvent("qg-caveira-teardown"));
@@ -3851,10 +3859,7 @@ ${EXTRA_SHADOW_CSS}`;
     const pendingMirrorRequests = /* @__PURE__ */ new Map();
     const requestedMirrorForQIds = /* @__PURE__ */ new Set();
     function getMergedCourseVideoIndex() {
-      return {
-        ...cachedSyncedVideoIndexMap || {},
-        ...cachedLocalCourseIndexByLesson || {}
-      };
+      return mergeVideoIndexMaps(cachedSyncedVideoIndexMap, cachedLocalCourseIndexByLesson);
     }
     function requestMirrorQuestionFromApi(missedQuestionData) {
       return new Promise((resolve) => {

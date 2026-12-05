@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import PouMascot from '../components/PouMascot';
 import K9RodoviaRun from '../components/K9RodoviaRun';
 import {
@@ -47,7 +48,21 @@ export default function Pet() {
     equipPetItem,
     buyPetAccessory,
     renamePet
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      petData: s.petData,
+      coins: s.coins,
+      feedPet: s.feedPet,
+      buyPetFood: s.buyPetFood,
+      washPet: s.washPet,
+      togglePetSleep: s.togglePetSleep,
+      petThePet: s.petThePet,
+      playWithPet: s.playWithPet,
+      equipPetItem: s.equipPetItem,
+      buyPetAccessory: s.buyPetAccessory,
+      renamePet: s.renamePet,
+    }))
+  );
 
   const [activeRoom, setActiveRoom] = useState('kitchen');
   const [actionState, setActionState] = useState('idle');

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { toast } from 'sonner';
 import {
   BookOpen, Search, X, Settings, CheckCircle, ChevronUp, ChevronDown, Clock, Plus
@@ -8,7 +9,12 @@ import {
 
 export default function Edital() {
   const navigate = useNavigate();
-  const { subjects = {}, prioritizeSubjectTopic } = useStore();
+  const { subjects = {}, prioritizeSubjectTopic } = useStore(
+    useShallow((s) => ({
+      subjects: s.subjects,
+      prioritizeSubjectTopic: s.prioritizeSubjectTopic,
+    }))
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [blockFilter, setBlockFilter] = useState('ALL');
   const [expandedSubjects, setExpandedSubjects] = useState({});

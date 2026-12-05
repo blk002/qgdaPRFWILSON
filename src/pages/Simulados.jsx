@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import {
   Target,
   Plus,
@@ -51,7 +52,17 @@ export default function Simulados() {
     unlockMedal,
     updateMissionProgress,
     setGlobalModal
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      simulados: s.simulados,
+      simuladoTopicsIntel: s.simuladoTopicsIntel,
+      setSimulados: s.setSimulados,
+      addXP: s.addXP,
+      unlockMedal: s.unlockMedal,
+      updateMissionProgress: s.updateMissionProgress,
+      setGlobalModal: s.setGlobalModal,
+    }))
+  );
 
   const [activeView, setActiveView] = useState('visao_geral'); // 'visao_geral' | 'desempenho_mais_cobrados' | 'incidencia_simulados'
   const [showModal, setShowModal] = useState(false);

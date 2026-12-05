@@ -24,6 +24,7 @@ import {
   CalendarClock
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import {
   WEEK_DAYS,
   ROUTINE_CATEGORIES,
@@ -39,7 +40,8 @@ import {
   findOverlappingBlock,
   computeWeeklyStats,
   findCurrentOrNextBlock,
-  mergeTafAppRoutineBlocks
+  mergeTafAppRoutineBlocks,
+  mergeBlockIntoDay
 } from '../components/rotina/routineUtils';
 import {
   computeWeeklyLessonPlan,
@@ -52,6 +54,7 @@ import {
   CopyDayModal,
   SplitBlockModal
 } from '../components/rotina/RoutineBlockModal';
+import { WeeklyBalanceRing } from '../components/rotina/WeeklyBalanceRing';
 
 const HOUR_HEIGHT = 48; // px per 60 min (visão geral panorâmica da semana)
 const STEP_MIN = 30;
@@ -65,99 +68,6 @@ const CATEGORY_ICONS = {
   other: Sparkles,
   rest: Moon,
 };
-
-function mergeBlockIntoDay(dayBlocks, incomingBlock, ignoreId = null) {
-  const { startMin, endMin } = incomingBlock;
-  const filtered = (dayBlocks || []).filter((b) => {
-    if (ignoreId && b.id === ignoreId) return false;
-    return !(startMin < b.endMin && endMin > b.startMin);
-  });
-  return [...filtered, incomingBlock].sort(
-    (a, b) => a.startMin - b.startMin || a.endMin - b.endMin
-  );
-}
-
-/**
- * Clean multi-segment SVG Ring Chart for the 168-hour weekly balance.
- */
-function WeeklyBalanceRing({ totals }) {
-  const size = 148;
-  const strokeWidth = 13;
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-
-  const segments = useMemo(() => {
-    return ROUTINE_CATEGORIES.reduce(
-      (acc, cat) => {
-        const mins = totals[cat.id] || 0;
-        const frac = mins / WEEK_TOTAL_MIN;
-        const dashLen = frac * circumference;
-        if (mins > 0) {
-          acc.items.push({
-            id: cat.id,
-            label: cat.label,
-            color: cat.strokeColor,
-            mins,
-            dashLen,
-            offset: acc.offset,
-          });
-        }
-        acc.offset += dashLen;
-        return acc;
-      },
-      { items: [], offset: 0 }
-    ).items;
-  }, [totals, circumference]);
-
-  return (
-    <div className="relative flex items-center justify-center">
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        className="-rotate-90"
-        aria-label="Distribuição semanal de horas"
-      >
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          className="text-slate-100 dark:text-slate-800"
-        />
-        {segments.map((seg) => (
-          <circle
-            key={seg.id}
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke={seg.color}
-            strokeWidth={strokeWidth}
-            strokeDasharray={`${Math.max(0, seg.dashLen - 1.5)} ${circumference}`}
-            strokeDashoffset={-seg.offset}
-            strokeLinecap="butt"
-            className="transition-all duration-300"
-          />
-        ))}
-      </svg>
-
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
-        <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
-          Estudos / sem
-        </span>
-        <span className="font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-white leading-tight mt-0.5">
-          {formatMinutesCompact(totals.study)}
-        </span>
-        <span className="text-[10px] font-mono tabular-nums text-sky-600 dark:text-sky-400 mt-0.5">
-          {formatMinutesCompact(totals.avgStudyPerDay)}/dia
-        </span>
-      </div>
-    </div>
-  );
-}
 
 export default function RotinaVida() {
   const {
@@ -180,7 +90,29 @@ export default function RotinaVida() {
     tafAppData,
     loadFromCloud,
     isSyncing,
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      lifeRoutine: s.lifeRoutine,
+      setLifeRoutine: s.setLifeRoutine,
+      dailyGoalMinutes: s.dailyGoalMinutes,
+      setDailyGoalMinutes: s.setDailyGoalMinutes,
+      subjects: s.subjects,
+      cycle: s.cycle,
+      cycleSlotCounts: s.cycleSlotCounts,
+      cycleScheduleType: s.cycleScheduleType,
+      cycleWeekStart: s.cycleWeekStart,
+      cycleCarryoverOffset: s.cycleCarryoverOffset,
+      calendarOverrides: s.calendarOverrides,
+      calendarOverrideCounts: s.calendarOverrideCounts,
+      futureScheduleRules: s.futureScheduleRules,
+      subjectTimeGoal: s.subjectTimeGoal,
+      currentDayIndex: s.currentDayIndex,
+      getLocalDateStr: s.getLocalDateStr,
+      tafAppData: s.tafAppData,
+      loadFromCloud: s.loadFromCloud,
+      isSyncing: s.isSyncing,
+    }))
+  );
 
   const routine = useMemo(() => normalizeRoutine(lifeRoutine), [lifeRoutine]);
   const todayKey = useMemo(() => getTodayDayKey(), []);

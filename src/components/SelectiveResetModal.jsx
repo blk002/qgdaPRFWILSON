@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 
 const RESET_ITEM_KEYS = [
   'watchedLessons',
@@ -35,7 +36,20 @@ export default function SelectiveResetModal({ isOpen, onClose }) {
     petData = {},
     coins = 0,
     executeSelectiveReset
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      subjects: s.subjects,
+      cycle: s.cycle,
+      calendarOverrides: s.calendarOverrides,
+      futureScheduleRules: s.futureScheduleRules,
+      caveiraQuestions: s.caveiraQuestions,
+      reviews: s.reviews,
+      userStats: s.userStats,
+      petData: s.petData,
+      coins: s.coins,
+      executeSelectiveReset: s.executeSelectiveReset,
+    }))
+  );
 
   const [selected, setSelected] = useState(() => buildSelectionMap(false));
 

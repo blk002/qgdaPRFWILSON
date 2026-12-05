@@ -99,12 +99,13 @@ import {
   doesTextShareLessonTokens,
 } from '../content/courseNavHelper.js';
 import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
+import { mergeVideoIndexMaps } from '../content/contentDomHelpers.js';
 
 // QG DA PRF — Rastreador Tático de Questões do Projeto Caveira (Shadow DOM + Dexie + API Real)
 
 (function() {
   if (isExcludedCaveiraHost(window.location.hostname)) return;
-  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.9';
+  const runtimeExtVersion = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '3.9.10';
   console.log(`💀 [QG da PRF] Rastreador Caveira v${runtimeExtVersion} ativo em:`, window.location.href);
 
   // Encerra eventual instância anterior do content script (quando a extensão é recarregada)
@@ -169,10 +170,7 @@ import { resolveCuratedLessonScope } from '../content/curatedLessonProfiles.js';
   const requestedMirrorForQIds = new Set();
 
   function getMergedCourseVideoIndex() {
-    return {
-      ...(cachedSyncedVideoIndexMap || {}),
-      ...(cachedLocalCourseIndexByLesson || {}),
-    };
+    return mergeVideoIndexMaps(cachedSyncedVideoIndexMap, cachedLocalCourseIndexByLesson);
   }
 
   function requestMirrorQuestionFromApi(missedQuestionData) {

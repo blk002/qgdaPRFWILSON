@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { ERROR_CAUSES, normalizeErrorReason } from '../lib/errorAutopsy';
 import { buildTrapFingerprint } from '../lib/cebraspeTraps';
 import { analyzeChoiceBias } from '../lib/choiceBiasAnalyzer';
@@ -23,6 +24,7 @@ import RaioXDiagnostics from '../components/raiox/RaioXDiagnostics';
 import RaioXIntelligence from '../components/raiox/RaioXIntelligence';
 import RaioXNotebook from '../components/raiox/RaioXNotebook';
 import CaveiraDifficultySelector from '../components/CaveiraDifficultySelector';
+import ExtensionHealthPanel from '../components/ExtensionHealthPanel';
 import {
   DEFAULT_CAVEIRA_QUESTION_PREFS,
   classifyQuestionDifficulty,
@@ -186,7 +188,20 @@ export default function RaioXCaveira() {
     deleteCaveiraQuestion,
     clearCaveiraQuestions,
     createFsrsCardFromCaveira
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      caveiraQuestions: s.caveiraQuestions,
+      caveiraCourseIndexMap: s.caveiraCourseIndexMap,
+      subjects: s.subjects,
+      caveiraQuestionPrefs: s.caveiraQuestionPrefs,
+      setCaveiraQuestionPrefs: s.setCaveiraQuestionPrefs,
+      importCaveiraQuestions: s.importCaveiraQuestions,
+      updateCaveiraQuestion: s.updateCaveiraQuestion,
+      deleteCaveiraQuestion: s.deleteCaveiraQuestion,
+      clearCaveiraQuestions: s.clearCaveiraQuestions,
+      createFsrsCardFromCaveira: s.createFsrsCardFromCaveira,
+    }))
+  );
 
   const [extensionDetected, setExtensionDetected] = useState(() => {
     return typeof document !== 'undefined' && document.documentElement.getAttribute('data-qg-caveira-extension-installed') === 'true';
@@ -976,6 +991,9 @@ export default function RaioXCaveira() {
             onChangeIncludeUndefined={(val) => setCaveiraQuestionPrefs?.({ includeUndefined: val })}
           />
         </div>
+
+        {/* Painel compacto de Saúde da Extensão */}
+        <ExtensionHealthPanel compact />
 
         {/* Barra Integrada de Seções + Escopo de Bloco PRF */}
         {caveiraQuestions.length > 0 && (

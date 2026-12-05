@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
   Activity,
@@ -64,7 +65,39 @@ export default function Ciclo() {
     calendarOverrideCounts,
     futureScheduleRules,
     caveiraCourseIndexMap = {}
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      getPendingReviews: s.getPendingReviews,
+      subjects: s.subjects,
+      getThermometer: s.getThermometer,
+      completedToday: s.completedToday,
+      completedTodayDate: s.completedTodayDate,
+      slotProgressToday: s.slotProgressToday,
+      todayKey: s.todayKey,
+      setCompletedToday: s.setCompletedToday,
+      cycle: s.cycle,
+      cycleSlotCounts: s.cycleSlotCounts,
+      currentDayIndex: s.currentDayIndex,
+      advanceDay: s.advanceDay,
+      getActiveTopic: s.getActiveTopic,
+      getRelativeDateInfo: s.getRelativeDateInfo,
+      getLocalDateStr: s.getLocalDateStr,
+      setClassConfirmModal: s.setClassConfirmModal,
+      setReplaceSubjectModal: s.setReplaceSubjectModal,
+      saveTopicNotes: s.saveTopicNotes,
+      subjectTimeGoal: s.subjectTimeGoal,
+      cycleScheduleType: s.cycleScheduleType,
+      cycleWeekStart: s.cycleWeekStart,
+      cycleCarryoverOffset: s.cycleCarryoverOffset,
+      resetCycleCarryover: s.resetCycleCarryover,
+      setCurrentDayIndex: s.setCurrentDayIndex,
+      studyHistory: s.studyHistory,
+      calendarOverrides: s.calendarOverrides,
+      calendarOverrideCounts: s.calendarOverrideCounts,
+      futureScheduleRules: s.futureScheduleRules,
+      caveiraCourseIndexMap: s.caveiraCourseIndexMap,
+    }))
+  );
 
   const [weekOffset, setWeekOffset] = useState(0);
   const [viewMode, setViewMode] = useState('focus'); // 'focus' | 'week'

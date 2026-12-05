@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { buildSubjectCalibrationSummary } from '../lib/fsrsCalibration';
 import { prefetchCuratedBatch } from '../lib/curatedBatchPrefetch';
 import CaveiraReviewQuestionModal from '../components/CaveiraReviewQuestionModal';
@@ -7,6 +8,7 @@ import {
   ReviewSessionStartGate,
   ReviewSessionTimerBar,
   ReviewSessionPausedOverlay,
+  ReviewExamFullscreenModal,
 } from '../components/ReviewSessionControls';
 import { useReviewSessionTimer } from '../hooks/useReviewSessionTimer';
 import { summarizeDueReviewsBySubject } from '../lib/reviewSessionTimer';
@@ -21,6 +23,7 @@ export default function Revisoes() {
   const [currentCardIdx, setCurrentCardIdx] = useState(0);
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState('ALL');
   const [reviewTypeFilter, setReviewTypeFilter] = useState('ALL');
+  const [isReviewFullscreen, setIsReviewFullscreen] = useState(false);
   const {
     reviews,
     progressiveReviews = [],
@@ -45,7 +48,33 @@ export default function Revisoes() {
     resetFsrsCalibration,
     addStudyMinutes,
     todayKey
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      reviews: s.reviews,
+      progressiveReviews: s.progressiveReviews,
+      caveiraQuestions: s.caveiraQuestions,
+      reviewStats: s.reviewStats,
+      subjects: s.subjects,
+      getThermometer: s.getThermometer,
+      getLocalDateStr: s.getLocalDateStr,
+      getTodayDate: s.getTodayDate,
+      getPendingReviews: s.getPendingReviews,
+      reviewCalendarDate: s.reviewCalendarDate,
+      setReviewCalendarDate: s.setReviewCalendarDate,
+      setReviewModal: s.setReviewModal,
+      syncAndRepairCaveiraReviews: s.syncAndRepairCaveiraReviews,
+      advanceFutureReviews: s.advanceFutureReviews,
+      startPracticeMission: s.startPracticeMission,
+      advanceProgressiveReviewToToday: s.advanceProgressiveReviewToToday,
+      deleteProgressiveReview: s.deleteProgressiveReview,
+      fsrsCalibration: s.fsrsCalibration,
+      toggleFsrsAutoCalibration: s.toggleFsrsAutoCalibration,
+      setFsrsSubjectManualMultiplier: s.setFsrsSubjectManualMultiplier,
+      resetFsrsCalibration: s.resetFsrsCalibration,
+      addStudyMinutes: s.addStudyMinutes,
+      todayKey: s.todayKey,
+    }))
+  );
 
   useEffect(() => {
     setReviewCalendarDate(new Date());
@@ -512,114 +541,144 @@ export default function Revisoes() {
                     />
                   );
                 }
+                const effectiveFullscreen = isReviewFullscreen && reviewTimer.isActive;
+                const timerBarProps = {
+                  status: reviewTimer.status,
+                  sessionElapsedSec: reviewTimer.sessionElapsedSec,
+                  todayTotalSec: reviewTimer.todayTotalSec,
+                  completedInSession: reviewTimer.completedInSession,
+                  onPause: reviewTimer.pauseSession,
+                  onResume: reviewTimer.resumeSession,
+                  onStop: () => {
+                    setIsReviewFullscreen(false);
+                    reviewTimer.stopSession();
+                  },
+                };
+                const activeCardNode = reviewTimer.isPaused ? (
+                  <ReviewSessionPausedOverlay
+                    sessionElapsedSec={reviewTimer.sessionElapsedSec}
+                    onResume={reviewTimer.resumeSession}
+                    onStop={() => {
+                      setIsReviewFullscreen(false);
+                      reviewTimer.stopSession();
+                    }}
+                  />
+                ) : meta.isCaveira ? (
+                  <CaveiraReviewQuestionModal
+                    key={activeRev.id}
+                    review={activeRev}
+                    inline={true}
+                    submitMeta={timedSubmitMeta}
+                    onCompleted={() => reviewTimer.recordCompletedItem(nonProgressiveDue.length - 1)}
+                  />
+                ) : (
+                  (() => {
+                    const thermo = getThermometer(activeRev.lastPerformance);
+                    const dotClass = String(meta.color || '').split(' ')[0] || 'bg-sky-500';
+                    return (
+                      <div
+                        key={activeRev.id}
+                        className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-4"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotClass}`} />
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">{meta.name}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums">
+                              Retenção {Math.round(activeRev.lastPerformance * 100 || 0)}%
+                            </span>
+                          </div>
+
+                          {activeRev.trend !== 0 && activeRev.trend !== undefined && (
+                            <span
+                              className={`inline-flex items-center gap-1 text-xs font-medium ${
+                                activeRev.trend > 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-red-600 dark:text-red-400'
+                              }`}
+                            >
+                              {activeRev.trend > 0 ? (
+                                <TrendingUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <TrendingDown className="w-3.5 h-3.5" />
+                              )}
+                              {activeRev.trend > 0 ? 'Melhora' : 'Queda'}
+                            </span>
+                          )}
+                        </div>
+
+                        <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white leading-snug">
+                          {meta.name}
+                        </h2>
+
+                        {activeRev.notes && (
+                          <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-850/60 p-4 rounded-lg border border-slate-200/70 dark:border-slate-800 whitespace-pre-line">
+                            {activeRev.notes}
+                          </div>
+                        )}
+
+                        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5 text-sky-500" />
+                              Intervalo:{' '}
+                              <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                                {activeRev.interval} {activeRev.interval === 1 ? 'dia' : 'dias'}
+                              </strong>
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              Estabilidade:{' '}
+                              <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                                {activeRev.stability?.toFixed(1) || 0}d
+                              </strong>
+                            </span>
+                            {thermo?.label && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{thermo.label}</span>
+                              </>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setReviewModal(activeRev)}
+                            className="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 transition-colors cursor-pointer"
+                          >
+                            Avaliar retenção
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()
+                );
+
+                if (effectiveFullscreen) {
+                  return (
+                    <ReviewExamFullscreenModal
+                      isOpen={true}
+                      onCloseFullscreen={() => setIsReviewFullscreen(false)}
+                      currentIndex={safeCardIdx}
+                      totalCount={filteredDueToday.length}
+                      onPrev={() => setCurrentCardIdx(Math.max(0, safeCardIdx - 1))}
+                      onNext={() => setCurrentCardIdx(Math.min(filteredDueToday.length - 1, safeCardIdx + 1))}
+                      timerBarProps={timerBarProps}
+                    >
+                      {activeCardNode}
+                    </ReviewExamFullscreenModal>
+                  );
+                }
+
                 return (
                   <div className="space-y-3">
                     <ReviewSessionTimerBar
-                      status={reviewTimer.status}
-                      sessionElapsedSec={reviewTimer.sessionElapsedSec}
-                      todayTotalSec={reviewTimer.todayTotalSec}
-                      completedInSession={reviewTimer.completedInSession}
-                      onPause={reviewTimer.pauseSession}
-                      onResume={reviewTimer.resumeSession}
-                      onStop={() => reviewTimer.stopSession()}
+                      {...timerBarProps}
+                      isFullscreen={false}
+                      onToggleFullscreen={() => setIsReviewFullscreen(true)}
                     />
-                    {reviewTimer.isPaused ? (
-                      <ReviewSessionPausedOverlay
-                        sessionElapsedSec={reviewTimer.sessionElapsedSec}
-                        onResume={reviewTimer.resumeSession}
-                        onStop={() => reviewTimer.stopSession()}
-                      />
-                    ) : meta.isCaveira ? (
-                      <CaveiraReviewQuestionModal
-                        key={activeRev.id}
-                        review={activeRev}
-                        inline={true}
-                        submitMeta={timedSubmitMeta}
-                        onCompleted={() => reviewTimer.recordCompletedItem(nonProgressiveDue.length - 1)}
-                      />
-                    ) : (
-                      (() => {
-                        const thermo = getThermometer(activeRev.lastPerformance);
-                        const dotClass = String(meta.color || '').split(' ')[0] || 'bg-sky-500';
-                        return (
-                          <div
-                            key={activeRev.id}
-                            className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-4"
-                          >
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotClass}`} />
-                                <span className="font-semibold text-slate-800 dark:text-slate-200">{meta.name}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums">
-                                  Retenção {Math.round(activeRev.lastPerformance * 100 || 0)}%
-                                </span>
-                              </div>
-
-                              {activeRev.trend !== 0 && activeRev.trend !== undefined && (
-                                <span
-                                  className={`inline-flex items-center gap-1 text-xs font-medium ${
-                                    activeRev.trend > 0
-                                      ? 'text-emerald-600 dark:text-emerald-400'
-                                      : 'text-red-600 dark:text-red-400'
-                                  }`}
-                                >
-                                  {activeRev.trend > 0 ? (
-                                    <TrendingUp className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <TrendingDown className="w-3.5 h-3.5" />
-                                  )}
-                                  {activeRev.trend > 0 ? 'Melhora' : 'Queda'}
-                                </span>
-                              )}
-                            </div>
-
-                            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white leading-snug">
-                              {meta.name}
-                            </h2>
-
-                            {activeRev.notes && (
-                              <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-850/60 p-4 rounded-lg border border-slate-200/70 dark:border-slate-800 whitespace-pre-line">
-                                {activeRev.notes}
-                              </div>
-                            )}
-
-                            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                              <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-sky-500" />
-                                  Intervalo:{' '}
-                                  <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                                    {activeRev.interval} {activeRev.interval === 1 ? 'dia' : 'dias'}
-                                  </strong>
-                                </span>
-                                <span aria-hidden="true">·</span>
-                                <span>
-                                  Estabilidade:{' '}
-                                  <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                                    {activeRev.stability?.toFixed(1) || 0}d
-                                  </strong>
-                                </span>
-                                {thermo?.label && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>{thermo.label}</span>
-                                  </>
-                                )}
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => setReviewModal(activeRev)}
-                                className="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 transition-colors cursor-pointer"
-                              >
-                                Avaliar retenção
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })()
-                    )}
+                    {activeCardNode}
                   </div>
                 );
               })()}

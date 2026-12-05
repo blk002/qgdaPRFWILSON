@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import {
   Dumbbell,
   Plus,
@@ -98,7 +99,19 @@ export default function TreinoTAF() {
     unlockMedal,
     setGlobalModal,
     isDarkMode
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      tafHistory: s.tafHistory,
+      setTafHistory: s.setTafHistory,
+      tafTrainingStatus: s.tafTrainingStatus,
+      getLocalDateStr: s.getLocalDateStr,
+      completeTafTraining: s.completeTafTraining,
+      addXP: s.addXP,
+      unlockMedal: s.unlockMedal,
+      setGlobalModal: s.setGlobalModal,
+      isDarkMode: s.isDarkMode,
+    }))
+  );
 
   const [showModal, setShowModal] = useState(false);
   const [editingTaf, setEditingTaf] = useState(null);

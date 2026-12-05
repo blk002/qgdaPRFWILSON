@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { PATENTES, MEDALHAS } from '../hooks/useGamification';
 import RankBadge from '../components/RankBadge';
 import { assetUrl } from '../lib/assets';
@@ -12,7 +13,12 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 
 function XpSparkline({ xpHistory }) {
-  const { isDarkMode, getLocalDateStr } = useStore();
+  const { isDarkMode, getLocalDateStr } = useStore(
+    useShallow((s) => ({
+      isDarkMode: s.isDarkMode,
+      getLocalDateStr: s.getLocalDateStr,
+    }))
+  );
   const today = new Date();
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(today);
@@ -134,7 +140,42 @@ export default function Dashboard() {
     getPendingReviews,
     getLocalDateStr,
     getCycleIndexForDate
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      userStats: s.userStats,
+      coins: s.coins,
+      user: s.user,
+      getCurrentPatente: s.getCurrentPatente,
+      getEstimatedCompletionDate: s.getEstimatedCompletionDate,
+      weeklyMissions: s.weeklyMissions,
+      claimMissionReward: s.claimMissionReward,
+      dailyMissions: s.dailyMissions,
+      claimDailyMissionReward: s.claimDailyMissionReward,
+      unlockedAvatars: s.unlockedAvatars,
+      selectAvatar: s.selectAvatar,
+      streakData: s.streakData,
+      getEffectiveStreak: s.getEffectiveStreak,
+      todayKey: s.todayKey,
+      reviewStats: s.reviewStats,
+      caveiraQuestions: s.caveiraQuestions,
+      xpHistory: s.xpHistory,
+      isSyncing: s.isSyncing,
+      petData: s.petData,
+      subjects: s.subjects,
+      cycle: s.cycle,
+      cycleScheduleType: s.cycleScheduleType,
+      cycleWeekStart: s.cycleWeekStart,
+      cycleCarryoverOffset: s.cycleCarryoverOffset,
+      currentDayIndex: s.currentDayIndex,
+      completedToday: s.completedToday,
+      completedTodayDate: s.completedTodayDate,
+      calendarOverrides: s.calendarOverrides,
+      futureScheduleRules: s.futureScheduleRules,
+      getPendingReviews: s.getPendingReviews,
+      getLocalDateStr: s.getLocalDateStr,
+      getCycleIndexForDate: s.getCycleIndexForDate,
+    }))
+  );
 
   useEffect(() => {
     if (!isSyncing) {

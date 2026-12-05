@@ -37,6 +37,100 @@ export function isExtensionVersionAtLeast(versionStr = '', minParts = [3, 8, 0])
   return true;
 }
 
+export function requestExtensionHealth(timeoutMs = 4500) {
+  return new Promise((resolve) => {
+    const { installed, version } = getInstalledExtensionInfo();
+    if (!installed) {
+      resolve({ ok: false, installed: false, version: '' });
+      return;
+    }
+
+    const requestId = `health_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let done = false;
+    let timerId = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      if (timerId) clearTimeout(timerId);
+    };
+
+    const onMsg = (ev) => {
+      if (!ev || ev.source !== window || ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (!data || data.source !== 'QG_CAVEIRA_EXTENSION' || data.type !== 'EXTENSION_HEALTH_RESULT') return;
+      if (data.payload?.requestId !== requestId) return;
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ installed: true, version, ...(data.payload || { ok: false }) });
+    };
+
+    window.addEventListener('message', onMsg);
+    timerId = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ ok: false, installed: true, version, code: 'TIMEOUT' });
+    }, timeoutMs);
+
+    window.postMessage(
+      {
+        source: 'QG_WEB_APP',
+        type: 'GET_EXTENSION_HEALTH',
+        payload: { requestId },
+      },
+      window.location.origin
+    );
+  });
+}
+
+export function requestExtensionForceSync(timeoutMs = 15000) {
+  return new Promise((resolve) => {
+    const { installed, version } = getInstalledExtensionInfo();
+    if (!installed) {
+      resolve({ ok: false, code: 'EXTENSION_NOT_INSTALLED' });
+      return;
+    }
+
+    const requestId = `sync_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let done = false;
+    let timerId = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      if (timerId) clearTimeout(timerId);
+    };
+
+    const onMsg = (ev) => {
+      if (!ev || ev.source !== window || ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (!data || data.source !== 'QG_CAVEIRA_EXTENSION' || data.type !== 'EXTENSION_FORCE_SYNC_RESULT') return;
+      if (data.payload?.requestId !== requestId) return;
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ version, ...(data.payload || { ok: false }) });
+    };
+
+    window.addEventListener('message', onMsg);
+    timerId = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ ok: false, code: 'TIMEOUT' });
+    }, timeoutMs);
+
+    window.postMessage(
+      {
+        source: 'QG_WEB_APP',
+        type: 'REQUEST_EXTENSION_FORCE_SYNC',
+        payload: { requestId },
+      },
+      window.location.origin
+    );
+  });
+}
+
 export function requestCuratedFixationBatch(payload = {}, timeoutMs = 35000) {
   return new Promise((resolve) => {
     const { installed, version } = getInstalledExtensionInfo();

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useConfetti } from '../hooks/useConfetti';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { assetUrl } from '../lib/assets';
 import {
   Coins,
@@ -68,7 +69,14 @@ export default function Loja() {
     setGlobalModal,
     unlockedAvatars = [],
     buyReward,
-  } = useStore();
+  } = useStore(
+    useShallow((s) => ({
+      coins: s.coins,
+      setGlobalModal: s.setGlobalModal,
+      unlockedAvatars: s.unlockedAvatars,
+      buyReward: s.buyReward,
+    }))
+  );
   const [activeCategory, setActiveCategory] = useState('all');
   const { setTriggerConfetti, ConfettiCanvas } = useConfetti();
 

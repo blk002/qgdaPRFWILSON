@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getSafeExternalUrl } from '../lib/safeUrl';
 import {
   EIXOS_PRF,
@@ -412,7 +413,13 @@ function RepertorioFormModal({ isOpen, initialItem, mode, isSaving, onClose, onS
 }
 
 export default function AbaDiscursiva() {
-  const { discursivaData, setDiscursivaData, user } = useStore();
+  const { discursivaData, setDiscursivaData, user } = useStore(
+    useShallow((s) => ({
+      discursivaData: s.discursivaData,
+      setDiscursivaData: s.setDiscursivaData,
+      user: s.user,
+    }))
+  );
 
   const { favorites, mastered, customRepertorios } = useMemo(
     () => ({

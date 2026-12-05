@@ -1,5 +1,6 @@
-import React from 'react';
-import { BrainCircuit, Play, Pause, Square, Clock } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { BrainCircuit, Play, Pause, Square, Clock, Maximize2, Minimize2, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { formatStopwatchHMS } from '../lib/reviewSessionTimer';
 
 export function ReviewSessionStartGate({
@@ -74,6 +75,8 @@ export function ReviewSessionTimerBar({
   sessionElapsedSec = 0,
   todayTotalSec = 0,
   completedInSession = 0,
+  isFullscreen = false,
+  onToggleFullscreen = null,
   onPause,
   onResume,
   onStop,
@@ -140,6 +143,28 @@ export function ReviewSessionTimerBar({
           </button>
         )}
 
+        {typeof onToggleFullscreen === 'function' && (
+          <button
+            type="button"
+            data-testid="btn-toggle-review-fullscreen"
+            onClick={onToggleFullscreen}
+            className="h-8 px-2.5 rounded-lg border border-sky-500/30 bg-sky-500/[0.08] hover:bg-sky-500/15 text-xs font-semibold text-sky-700 dark:text-sky-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            title={isFullscreen ? 'Sair do Modo Prova (Esc)' : 'Expandir para Modo Prova (tela cheia)'}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Sair tela cheia</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Modo Prova</span>
+              </>
+            )}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => onStop?.()}
@@ -151,6 +176,100 @@ export function ReviewSessionTimerBar({
         </button>
       </div>
     </div>
+  );
+}
+
+export function ReviewExamFullscreenModal({
+  isOpen,
+  onCloseFullscreen,
+  currentIndex = 0,
+  totalCount = 0,
+  onPrev = null,
+  onNext = null,
+  timerBarProps = {},
+  children,
+}) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        // Se houver lightbox de imagem aberta, deixa ela tratar o Escape primeiro
+        if (document.querySelector('[aria-label="Fechar imagem ampliada"]')) return;
+        e.preventDefault();
+        onCloseFullscreen?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onCloseFullscreen]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      data-testid="review-exam-fullscreen"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Modo Prova — Revisão FSRS"
+      className="fixed inset-0 z-[135] bg-slate-50 dark:bg-slate-950 flex flex-col overflow-hidden font-sans"
+    >
+      <header className="px-4 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm shrink-0">
+        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+              <BrainCircuit className="w-4 h-4 shrink-0" />
+              <span>Modo Prova · Revisão FSRS</span>
+            </span>
+            {totalCount > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={currentIndex <= 0}
+                  onClick={onPrev}
+                  aria-label="Questão anterior"
+                  className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-xs font-mono font-semibold tabular-nums px-1.5 text-slate-700 dark:text-slate-200">
+                  {currentIndex + 1}/{totalCount}
+                </span>
+                <button
+                  type="button"
+                  disabled={currentIndex >= totalCount - 1}
+                  onClick={onNext}
+                  aria-label="Próxima questão"
+                  className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onCloseFullscreen}
+            className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Sair (Esc)</span>
+          </button>
+        </div>
+      </header>
+
+      <div className="flex-1 overflow-y-auto custom-scrollbar">
+        <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 py-5 sm:py-6 space-y-4">
+          <ReviewSessionTimerBar
+            {...timerBarProps}
+            isFullscreen={true}
+            onToggleFullscreen={onCloseFullscreen}
+          />
+          {children}
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 

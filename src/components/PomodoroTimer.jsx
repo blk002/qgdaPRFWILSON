@@ -1,10 +1,17 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Pause, Square, Clock } from 'lucide-react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { toast } from 'sonner';
 
 export default function PomodoroTimer() {
-  const { addStudyMinutes, playSound, getLocalDateStr } = useStore();
+  const { addStudyMinutes, playSound, getLocalDateStr } = useStore(
+    useShallow((s) => ({
+      addStudyMinutes: s.addStudyMinutes,
+      playSound: s.playSound,
+      getLocalDateStr: s.getLocalDateStr,
+    }))
+  );
   const [mode, setMode] = useState(25); // minutes
   const [timeLeft, setTimeLeft] = useState(25 * 60);
   const [isRunning, setIsRunning] = useState(false);

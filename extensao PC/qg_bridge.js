@@ -1273,6 +1273,64 @@
           } catch (_) {
           }
         }
+        if (event.data.type === "GET_EXTENSION_HEALTH") {
+          const requestId = event.data.payload?.requestId || null;
+          try {
+            if (chrome.runtime?.sendMessage) {
+              chrome.runtime.sendMessage({ type: "GET_EXTENSION_HEALTH" }, (resp) => {
+                if (chrome.runtime?.lastError || isBridgeDestroyed) {
+                  window.postMessage(
+                    {
+                      source: "QG_CAVEIRA_EXTENSION",
+                      type: "EXTENSION_HEALTH_RESULT",
+                      payload: { requestId, ok: false }
+                    },
+                    getTargetOrigin()
+                  );
+                  return;
+                }
+                window.postMessage(
+                  {
+                    source: "QG_CAVEIRA_EXTENSION",
+                    type: "EXTENSION_HEALTH_RESULT",
+                    payload: { requestId, ...resp || { ok: false } }
+                  },
+                  getTargetOrigin()
+                );
+              });
+            }
+          } catch (_) {
+          }
+        }
+        if (event.data.type === "REQUEST_EXTENSION_FORCE_SYNC") {
+          const requestId = event.data.payload?.requestId || null;
+          try {
+            if (chrome.runtime?.sendMessage) {
+              chrome.runtime.sendMessage({ type: "FORCE_DIRECT_SYNC_NOW" }, (resp) => {
+                if (chrome.runtime?.lastError || isBridgeDestroyed) {
+                  window.postMessage(
+                    {
+                      source: "QG_CAVEIRA_EXTENSION",
+                      type: "EXTENSION_FORCE_SYNC_RESULT",
+                      payload: { requestId, ok: false }
+                    },
+                    getTargetOrigin()
+                  );
+                  return;
+                }
+                window.postMessage(
+                  {
+                    source: "QG_CAVEIRA_EXTENSION",
+                    type: "EXTENSION_FORCE_SYNC_RESULT",
+                    payload: { requestId, ...resp || { ok: false } }
+                  },
+                  getTargetOrigin()
+                );
+              });
+            }
+          } catch (_) {
+          }
+        }
         if (event.data.type === "UPDATE_CAVEIRA_QUESTION" && event.data.payload?.id && event.data.payload?.updates) {
           const { id, updates } = event.data.payload;
           try {
