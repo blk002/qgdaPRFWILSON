@@ -1,1 +1,0 @@
-import{a as e}from"./useExtensionBridge-D_X2Kj6e.js";export{e as requestCuratedFixationBatch};
