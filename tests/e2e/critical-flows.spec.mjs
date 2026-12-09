@@ -138,11 +138,12 @@ async function run() {
     await page.keyboard.press('Escape');
     await page.waitForSelector('[data-testid="review-exam-fullscreen"]', { state: 'detached', timeout: 5000 });
 
-    // Responder questão e concluir revisão
+    // Responder questão e concluir revisão (modo automático Opção A)
     await page.keyboard.press('e');
     await page.click('button:has-text("Confirmar resposta")');
-    await page.waitForSelector('button:has-text("Bom")', { timeout: 5000 });
-    await page.click('button:has-text("Bom")');
+    await page.waitForSelector('[data-testid="btn-fsrs-next-hit"]', { timeout: 5000 });
+    assert.equal(await page.locator('button:has-text("Difícil")').count(), 0, 'Botão manual Difícil não deve aparecer no modo automático');
+    await page.click('[data-testid="btn-fsrs-next-hit"]');
     await page.waitForSelector('text=Fila de revisão zerada', { timeout: 10000 });
     await page.waitForSelector('[data-testid="lesson-completion-locked-banner"]', { state: 'detached', timeout: 5000 });
     console.log('✔ Fluxo 2: Gate, cronômetro, anti-spoiler, Modo Prova e conclusão da revisão OK');

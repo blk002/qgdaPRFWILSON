@@ -377,7 +377,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     if (onClose) onClose();
   };
 
-  // Atalhos de teclado (A-E / C-E para selecionar, Enter para confirmar, 1/2/3/Enter para graduar FSRS)
+  // Atalhos de teclado (A-E / C-E para selecionar, Enter para confirmar e avançar automaticamente)
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (zoomedImageUrl) {
@@ -415,22 +415,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
           return;
         }
         const baseMeta = submitMeta || {};
-        if (isHit && !isLuckyHitFlagged && key === '1') {
-          e.preventDefault();
-          handleReviewSubmit(review.id, 0.65, baseMeta);
-          if (onCompleted) onCompleted();
-          if (onClose) onClose();
-        } else if (isHit && !isLuckyHitFlagged && key === '2') {
-          e.preventDefault();
-          handleReviewSubmit(review.id, 0.85, baseMeta);
-          if (onCompleted) onCompleted();
-          if (onClose) onClose();
-        } else if (isHit && !isLuckyHitFlagged && key === '3') {
-          e.preventDefault();
-          handleReviewSubmit(review.id, 1.0, baseMeta);
-          if (onCompleted) onCompleted();
-          if (onClose) onClose();
-        } else if (e.key === 'Enter') {
+        if (e.key === 'Enter') {
           e.preventDefault();
           if (isLuckyHitFlagged) {
             handleReviewSubmit(review.id, 0.0, { ...baseMeta, luckyHit: true });
@@ -1441,73 +1426,32 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
             <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
         ) : isHit && fsrsOptions ? (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">
-                Agendar próxima revisão
-              </span>
-              <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
-                Teclas 1, 2 ou 3
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => handleFinishReview(0.65)}
-                className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.08] hover:bg-amber-500/[0.15] text-amber-800 dark:text-amber-200 transition-colors cursor-pointer text-left space-y-1"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold">Difícil</span>
-                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                    1
-                  </kbd>
-                </div>
-                <div className="font-mono text-[11px] font-semibold tabular-nums text-amber-700 dark:text-amber-300">
-                  +{fsrsOptions[2].nextInterval}d <span className="opacity-70">· {fsrsOptions[2].shortDate}</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleFinishReview(0.85)}
-                className="p-2.5 rounded-xl border border-emerald-600 dark:border-emerald-500 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 transition-colors cursor-pointer text-left space-y-1"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold">Bom</span>
-                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-black/15">
-                    2 · ↵
-                  </kbd>
-                </div>
-                <div className="font-mono text-[11px] font-semibold tabular-nums opacity-95">
-                  +{fsrsOptions[3].nextInterval}d <span className="opacity-80">· {fsrsOptions[3].shortDate}</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleFinishReview(1.0)}
-                className="p-2.5 rounded-xl border border-sky-500/30 bg-sky-500/[0.08] hover:bg-sky-500/[0.15] text-sky-800 dark:text-sky-200 transition-colors cursor-pointer text-left space-y-1"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold">Fácil</span>
-                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                    3
-                  </kbd>
-                </div>
-                <div className="font-mono text-[11px] font-semibold tabular-nums text-sky-700 dark:text-sky-300">
-                  +{fsrsOptions[4].nextInterval}d <span className="opacity-70">· {fsrsOptions[4].shortDate}</span>
-                </div>
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            data-testid="btn-fsrs-next-hit"
+            onClick={() => handleFinishReview(0.85)}
+            className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm transition-colors cursor-pointer flex items-center justify-between"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span className="tabular-nums">
+              Próxima questão (+{fsrsOptions?.[3]?.nextInterval || 3}d
+              {fsrsOptions?.[3]?.shortDate ? ` · ${fsrsOptions[3].shortDate}` : ''})
+            </span>
+            <kbd className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-black/15">
+              Enter
+            </kbd>
+          </button>
         ) : (
           <button
             type="button"
+            data-testid="btn-fsrs-next-miss"
             onClick={() => handleFinishReview(0.0)}
             className="w-full h-11 px-4 rounded-xl bg-red-600 hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500 text-white font-semibold text-sm transition-colors cursor-pointer flex items-center justify-between"
           >
             <RotateCcw className="w-4 h-4 shrink-0" />
-            <span>Reagendar (+{fsrsOptions?.[1]?.nextInterval || 1}d) e próxima</span>
+            <span className="tabular-nums">
+              Próxima questão (+{fsrsOptions?.[1]?.nextInterval || 1}d)
+            </span>
             <kbd className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-black/20">
               Enter
             </kbd>
