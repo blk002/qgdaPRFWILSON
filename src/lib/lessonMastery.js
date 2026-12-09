@@ -7,7 +7,8 @@ import { sanitizeDifficultyIds } from './caveiraDifficulty.js';
 
 export const INITIAL_FIXATION_TARGET = 10;
 export const INITIAL_FIXATION_DIFFICULTY_ID = 2; // Muito fácil
-export const PROGRESSIVE_REVIEW_TARGET = 5;
+export const PROGRESSIVE_REVIEW_TARGET = 3;
+export const MAX_PROGRESSIVE_REVIEW_TARGET = 5;
 export const FIRST_REVIEW_DIFFICULTY_ID = 3; // Fácil
 export const MAX_DIFFICULTY_ID = 6; // Muito difícil
 export const LEVEL_UP_MIN_INTERVALS = {
@@ -332,13 +333,20 @@ export function addDaysToLocalDateStr(baseDateStr = '', days = 1) {
   return `${yy}-${mm}-${dd}`;
 }
 
+export function didPassProgressiveReview(hits = 0, total = 0) {
+  const safeTotal = Math.max(0, Number(total) || 0);
+  const safeHits = Math.max(0, Math.min(safeTotal, Number(hits) || 0));
+  if (safeTotal <= 0) return false;
+  return safeHits >= Math.ceil(safeTotal * 0.8);
+}
+
 export function computeNextProgressiveReviewState(
   review,
   { hits = 0, total = 0, todayDateStr = '', updateFsrsCardFn = null } = {}
 ) {
   const safeHits = Math.max(0, Number(hits) || 0);
   const safeTotal = Math.max(0, Number(total) || 0);
-  const passed = safeTotal > 0 && safeHits === safeTotal;
+  const passed = didPassProgressiveReview(safeHits, safeTotal);
   const prevDiff =
     Number.isInteger(Number(review?.currentDifficultyId)) &&
     Number(review.currentDifficultyId) >= 2 &&

@@ -44,7 +44,7 @@ export default function ActiveMissionBanner() {
               </span>
               {isReview && (
                 <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                  · Meta: 100% para subir
+                  · Meta: {target <= 4 ? '100%' : '≥ 80%'} para subir
                 </span>
               )}
             </div>

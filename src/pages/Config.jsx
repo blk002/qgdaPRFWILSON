@@ -868,7 +868,7 @@ export default function Config({
                   Fixação obrigatória na 1ª conclusão da aula (10q · Muito fácil)
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Aulas divididas em Parte 1, 2, 3... cobram apenas ao concluir a última parte e agendam revisões progressivas de 5 questões (100% para subir de nível).
+                  Aulas divididas em Parte 1, 2, 3... cobram apenas ao concluir a última parte e agendam revisões progressivas de 3 a 5 questões adaptativas (3/3 em 3q ou ≥ 80% em 5q para subir de nível).
                 </p>
               </div>
               <input

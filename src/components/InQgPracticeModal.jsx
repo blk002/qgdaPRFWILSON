@@ -25,7 +25,10 @@ import {
 import { ERROR_CAUSES } from '../lib/errorAutopsy';
 import { getSafeImageUrl } from '../lib/htmlEntities';
 import { formatDifficultyIdsLabel } from '../lib/caveiraDifficulty';
-import { resolveFixationCompletionContext } from '../lib/lessonMastery';
+import {
+  didPassProgressiveReview,
+  resolveFixationCompletionContext,
+} from '../lib/lessonMastery';
 import {
   approveQuestionForScope,
   blockOffTopicQuestionForScope,
@@ -752,24 +755,24 @@ export default function InQgPracticeModal() {
                   <p>
                     {resolveFixationCompletionContext(effectiveMission, useStore.getState().getLocalDateStr?.() || '').isDelayedLesson ? (
                       <>
-                        Aula atrasada registrada na data anterior, <strong>1ª revisão progressiva (Fácil · 5q)</strong> agendada e <strong>próxima aula liberada em Teoria de hoje</strong>.
+                        Aula atrasada registrada na data anterior, <strong>1ª revisão progressiva (Fácil · 3–5q)</strong> agendada e <strong>próxima aula liberada em Teoria de hoje</strong>.
                       </>
                     ) : (
                       <>
-                        Aula registrada automaticamente no seu ciclo e <strong>1ª revisão progressiva (Fácil · 5q)</strong> agendada.
+                        Aula registrada automaticamente no seu ciclo e <strong>1ª revisão progressiva (Fácil · 3–5q)</strong> agendada.
                       </>
                     )}
                   </p>
                 )}
                 {effectiveMission.type === 'progressive_review' && (
                   <p>
-                    {sessionErrors === 0 && sessionAnsweredCount >= targetCount ? (
+                    {didPassProgressiveReview(sessionHits, sessionAnsweredCount) && sessionAnsweredCount >= targetCount ? (
                       <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                        100% de acerto — você avançou para o próximo nível de domínio nesta aula!
+                        Meta atingida ({sessionHits}/{sessionAnsweredCount}) — você avançou para o próximo nível de domínio nesta aula!
                       </span>
                     ) : (
                       <span>
-                        Meta da revisão progressiva: 100% para subir de nível. Este nível será repetido na próxima revisão.
+                        Meta da revisão progressiva: {targetCount <= 4 ? '100%' : '≥ 80% (4/5)'} para subir de nível. Este nível será repetido na próxima revisão.
                       </span>
                     )}
                   </p>

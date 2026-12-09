@@ -762,11 +762,11 @@ export default function Revisoes() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-              Trilha de Maestria das Aulas (5 níveis · 5q · 100%)
+              Trilha de Maestria das Aulas (5 níveis · 3–5q · ≥ 80%)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {(progressiveReviews || []).length > 0
-                ? `${(progressiveReviews || []).length} ${(progressiveReviews || []).length === 1 ? 'aula monitorada' : 'aulas monitoradas'} · Suba de nível ao gabaritar 5/5 questões inéditas.`
+                ? `${(progressiveReviews || []).length} ${(progressiveReviews || []).length === 1 ? 'aula monitorada' : 'aulas monitoradas'} · Suba de nível ao atingir a meta (3/3 em 3q ou ≥ 80% em 5q) nas questões inéditas.`
                 : 'Nenhuma aula monitorada ainda · Conclua a fixação inicial de 10 questões (Muito fácil) ao assistir uma aula para iniciar a trilha.'}
             </p>
           </div>

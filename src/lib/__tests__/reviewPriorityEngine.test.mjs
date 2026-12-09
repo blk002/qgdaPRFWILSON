@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  didPassProgressiveReview,
+  computeNextProgressiveReviewState,
+} from '../lessonMastery.js';
+import {
   extractWatchedTheoryIndex,
   computeSimuladoWeaknesses,
   computeAdaptiveReviewQuestionCount,
@@ -39,7 +43,7 @@ const MOCK_SUBJECTS = [
   },
 ];
 
-test('Prioridade de dificuldade: 6/10 gera 8q e prioridade maior que 9/10 (5q)', () => {
+test('Prioridade de dificuldade: 6/10 gera 5q e prioridade maior que 9/10 (3q)', () => {
   const prog60 = {
     id: 'p1',
     subjectId: 'subj-fis',
@@ -57,16 +61,17 @@ test('Prioridade de dificuldade: 6/10 gera 8q e prioridade maior que 9/10 (5q)',
     lastPerformance: 0.9,
   };
 
-  assert.equal(computeAdaptiveReviewQuestionCount(0.6), 8);
-  assert.equal(computeAdaptiveReviewQuestionCount(0.75), 6);
-  assert.equal(computeAdaptiveReviewQuestionCount(0.9), 5);
-  assert.equal(computeAdaptiveReviewQuestionCount(0.6, { hasSimuladoWeakness: true }), 10);
+  assert.equal(computeAdaptiveReviewQuestionCount(0.6), 5);
+  assert.equal(computeAdaptiveReviewQuestionCount(0.75), 4);
+  assert.equal(computeAdaptiveReviewQuestionCount(0.9), 3);
+  assert.equal(computeAdaptiveReviewQuestionCount(0.6, { hasSimuladoWeakness: true }), 5);
+  assert.equal(computeAdaptiveReviewQuestionCount(0.9, { hasSimuladoWeakness: true }), 4);
 
   const prio60 = computeProgressiveReviewPriority(prog60, { todayStr: '2026-12-09' });
   const prio90 = computeProgressiveReviewPriority(prog90, { todayStr: '2026-12-09' });
   assert.ok(prio60.score > prio90.score, `Expected 6/10 score (${prio60.score}) > 9/10 score (${prio90.score})`);
-  assert.equal(prio60.adaptiveQuestions, 8);
-  assert.equal(prio90.adaptiveQuestions, 5);
+  assert.equal(prio60.adaptiveQuestions, 5);
+  assert.equal(prio90.adaptiveQuestions, 3);
 });
 
 test('Fraqueza em Simulado: considera apenas assuntos/matérias com teoria assistida (completed > 0)', () => {
@@ -183,7 +188,7 @@ test('sortUnifiedDueQueue combina revisões progressivas e FSRS ordenando pela m
 
   assert.equal(queue.length, 3);
   assert.equal(queue[0].queueId, 'prog:p-hard');
-  assert.equal(queue[0].adaptiveQuestions, 8);
+  assert.equal(queue[0].adaptiveQuestions, 5);
 });
 
 test('Limite diário de revisões progressivas (3/dia): distribui excedente e libera trava ao concluir as 3 do dia', () => {
@@ -221,8 +226,8 @@ test('Limite diário de revisões progressivas (3/dia): distribui excedente e li
   assert.equal(plan0.dueProgressiveCount, 3);
   assert.equal(plan0.deferredProgressiveCount, 9);
   assert.equal(plan0.dueFsrsCount, 1);
-  // prog_6 (0.4 -> 8q) + 2 outros (0.9 -> 5q cada) + 1 FSRS (1q) = 19q
-  assert.equal(plan0.totalQuestionsEstimate, 19);
+  // prog_6 (0.4 -> 5q) + 2 outros (0.9 -> 3q cada) + 1 FSRS (1q) = 12q
+  assert.equal(plan0.totalQuestionsEstimate, 12);
 
   // 2. Após concluir 3 revisões progressivas hoje (history com date === todayStr), a trava libera mesmo restando 9 em backlog
   const after3Done = twelveDue.map((item, idx) =>
@@ -244,4 +249,21 @@ test('Limite diário de revisões progressivas (3/dia): distribui excedente e li
   assert.equal(lockAfter3.isLessonCompletionLocked, false);
   assert.equal(lockAfter3.dueProgressiveCount, 0);
   assert.equal(lockAfter3.deferredProgressiveCount, 9);
+});
+
+test('Regra ≥ 80% para subir de nível: 3/3 (3q), 4/4 (4q) e 4/5 (5q) sobem de nível', () => {
+  assert.equal(didPassProgressiveReview(3, 3), true);
+  assert.equal(didPassProgressiveReview(2, 3), false);
+  assert.equal(didPassProgressiveReview(4, 4), true);
+  assert.equal(didPassProgressiveReview(3, 4), false);
+  assert.equal(didPassProgressiveReview(4, 5), true);
+  assert.equal(didPassProgressiveReview(3, 5), false);
+
+  const outcome = computeNextProgressiveReviewState(
+    { id: 'p_lvl', currentDifficultyId: 3, history: [] },
+    { hits: 4, total: 5, todayDateStr: '2026-12-09' }
+  );
+  assert.equal(outcome.passed, true);
+  assert.equal(outcome.leveledUp, true);
+  assert.equal(outcome.nextDifficultyId, 4);
 });

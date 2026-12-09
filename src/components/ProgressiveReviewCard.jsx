@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Crosshair, CalendarClock, Trash2, Trophy, Clock, Zap } from 'lucide-react';
 import { CAVEIRA_DIFFICULTY_LEVELS } from '../lib/caveiraDifficulty';
 import { usePrefetchBatchStatus } from '../lib/curatedBatchPrefetch';
+import { computeAdaptiveReviewQuestionCount } from '../lib/reviewPriorityEngine';
 
 const STEP_BAR_COLORS = {
   emerald: 'bg-emerald-500',
@@ -31,7 +32,10 @@ export default function ProgressiveReviewCard({
   const currentId = Number(review?.currentDifficultyId) || 3;
   const currentLevel =
     CAVEIRA_DIFFICULTY_LEVELS.find((l) => l.id === currentId) || CAVEIRA_DIFFICULTY_LEVELS[1];
-  const targetQuestions = Number(review?.targetQuestions) || 5;
+  const targetQuestions = computeAdaptiveReviewQuestionCount(
+    review?.lastPerformance ?? review?.fixationAccuracy ?? 1,
+    { hasSimuladoWeakness: review?.source === 'simulado_weakness' }
+  );
   const reviewMissionConfig = useMemo(() => {
     if (!review) return null;
     return {
@@ -158,7 +162,7 @@ export default function ProgressiveReviewCard({
             {targetQuestions} questões inéditas
           </span>
           <span aria-hidden="true">·</span>
-          <span>100% para subir</span>
+          <span>{targetQuestions <= 4 ? '100% para subir' : '≥ 80% para subir (4/5)'}</span>
           {lastAttempt && (
             <>
               <span aria-hidden="true">·</span>

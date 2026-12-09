@@ -564,7 +564,7 @@ export const createPracticeMissionsSlice = (set, get) => ({
           toast.success(
             fixationCtx.isDelayedLesson
               ? `🎯 Fixação da aula atrasada concluída (${hits}/${total})! Aula registrada e a próxima aula já foi liberada em Teoria de hoje.`
-              : `🎯 Fixação concluída (${hits}/${total})! Aula registrada e 1ª revisão (Fácil · 5q) agendada para ${initialInterval === 3 ? 'daqui a 3 dias' : 'amanhã'}.`
+              : `🎯 Fixação concluída (${hits}/${total})! Aula registrada e 1ª revisão (Fácil · ${adaptiveTarget}q) agendada para ${initialInterval === 3 ? 'daqui a 3 dias' : initialInterval === 2 ? 'daqui a 2 dias' : 'amanhã'}.`
           );
         } else if (mission.type === 'free_practice') {
           get().addXP?.(30, `Prática concluída: ${mission.title}`);
@@ -580,7 +580,16 @@ export const createPracticeMissionsSlice = (set, get) => ({
               todayDateStr: todayStr,
               updateFsrsCardFn: get().updateFsrsCard,
             });
-            curProg[rIdx] = outcome.updatedReview;
+            const perf = total > 0 ? hits / total : 0;
+            const nextAdaptiveTarget = computeAdaptiveReviewQuestionCount(perf, {
+              hasSimuladoWeakness: curProg[rIdx]?.source === 'simulado_weakness',
+            });
+            curProg[rIdx] = {
+              ...outcome.updatedReview,
+              targetQuestions: outcome.updatedReview.mastered
+                ? outcome.updatedReview.targetQuestions
+                : nextAdaptiveTarget,
+            };
             set({ progressiveReviews: curProg });
 
             get().setReviewStats?.((prev) => ({
@@ -609,22 +618,22 @@ export const createPracticeMissionsSlice = (set, get) => ({
               get().addXP?.(100, `Conteúdo blindado: ${mission.title}`);
               get().setCoins?.((c) => c + 25);
               get().playSound?.('levelUp');
-              toast.success(`🏆 100% no nível Muito difícil! "${mission.title}" foi BLINDADO (${hits}/${total}).`);
+              toast.success(`🏆 Meta atingida no nível Muito difícil! "${mission.title}" foi BLINDADO (${hits}/${total}).`);
             } else if (outcome.leveledUp) {
-              get().addXP?.(60, `Revisão 100%: ${mission.title}`);
+              get().addXP?.(60, `Revisão aprovada: ${mission.title}`);
               get().setCoins?.((c) => c + 15);
               get().playSound?.('levelUp');
-              toast.success(`🔥 100% (${hits}/${total})! Próxima revisão sobe para ${nextDiffLabel} em ${outcome.nextInterval}d.`);
+              toast.success(`🔥 Aprovado (${hits}/${total})! Próxima revisão sobe para ${nextDiffLabel} (${nextAdaptiveTarget}q) em ${outcome.nextInterval}d.`);
             } else if (outcome.passed) {
-              get().addXP?.(50, `Revisão 100%: ${mission.title}`);
+              get().addXP?.(50, `Revisão aprovada: ${mission.title}`);
               get().setCoins?.((c) => c + 12);
               get().playSound?.('coin');
-              toast.success(`✅ 100% (${hits}/${total}) no nível máximo! Próxima manutenção em ${outcome.nextInterval}d.`);
+              toast.success(`✅ Aprovado (${hits}/${total}) no nível máximo! Próxima manutenção em ${outcome.nextInterval}d.`);
             } else {
               get().addXP?.(20, `Revisão concluída: ${mission.title}`);
               get().setCoins?.((c) => c + 5);
               get().playSound?.('coin');
-              toast.info(`🔁 ${hits}/${total} acertos — faltou 100%. Mantido em ${nextDiffLabel} com 5 questões novas amanhã.`);
+              toast.info(`🔁 ${hits}/${total} acertos — meta não atingida. Mantido em ${nextDiffLabel} (${nextAdaptiveTarget}q) amanhã.`);
             }
           }
         }
@@ -653,7 +662,7 @@ export const createPracticeMissionsSlice = (set, get) => ({
         const review = curProg[idx];
         const safeTotal = Math.max(0, Number(total) || 0);
         const safeHits = Math.max(0, Math.min(safeTotal, Number(hits) || 0));
-        const nextReview = computeNextProgressiveReviewState(review, {
+        const outcome = computeNextProgressiveReviewState(review, {
           hits: safeHits,
           total: safeTotal,
           todayDateStr: todayStr,
@@ -661,20 +670,66 @@ export const createPracticeMissionsSlice = (set, get) => ({
         });
 
         const perf = safeTotal > 0 ? safeHits / safeTotal : 0;
-        if (!nextReview.mastered) {
-          nextReview.targetQuestions = computeAdaptiveReviewQuestionCount(perf);
-        }
-        if (durationSeconds > 0) {
-          nextReview.lastDurationSeconds = Math.round(durationSeconds);
-        }
+        const nextAdaptiveTarget = computeAdaptiveReviewQuestionCount(perf, {
+          hasSimuladoWeakness: review?.source === 'simulado_weakness',
+        });
+        const nextReview = {
+          ...outcome.updatedReview,
+          targetQuestions: outcome.updatedReview.mastered
+            ? outcome.updatedReview.targetQuestions
+            : nextAdaptiveTarget,
+          ...(durationSeconds > 0 ? { lastDurationSeconds: Math.round(durationSeconds) } : {}),
+        };
 
         curProg[idx] = nextReview;
         set({ progressiveReviews: curProg });
 
-        if (safeHits > 0) {
-          get().addXP?.(safeHits * 15, `Revisão Progressiva (${safeHits}/${safeTotal})`, todayStr);
-        }
+        get().setReviewStats?.((prev) => ({
+          totalDone: prev.totalDone + 1,
+          correct: outcome.passed ? prev.correct + 1 : prev.correct,
+          streak: outcome.passed ? prev.streak + 1 : 0,
+        }));
+        set((state) => {
+          const dailyReviewStats = state.dailyReviewStats || {};
+          const todayStats = dailyReviewStats[todayStr] || { total: 0, correct: 0 };
+          return {
+            dailyReviewStats: {
+              ...dailyReviewStats,
+              [todayStr]: {
+                total: todayStats.total + 1,
+                correct: outcome.passed ? todayStats.correct + 1 : todayStats.correct,
+              },
+            },
+          };
+        });
         get().registerStudyActivity?.(todayStr);
+        get().updateMissionProgress?.('review', 1);
+
+        const nextDiffLabel = formatDifficultyIdsLabel([outcome.nextDifficultyId]) || 'Fácil';
+        const titleLabel = review.title || review.topicName || review.subjectName || 'Revisão';
+        if (outcome.newlyMastered) {
+          get().addXP?.(100, `Conteúdo blindado: ${titleLabel}`, todayStr);
+          get().setCoins?.((c) => c + 25);
+          get().playSound?.('levelUp');
+          toast.success(`🏆 Meta atingida no nível Muito difícil! "${titleLabel}" foi BLINDADO (${safeHits}/${safeTotal}).`);
+        } else if (outcome.leveledUp) {
+          get().addXP?.(60, `Revisão aprovada: ${titleLabel}`, todayStr);
+          get().setCoins?.((c) => c + 15);
+          get().playSound?.('levelUp');
+          toast.success(`🔥 Aprovado (${safeHits}/${safeTotal})! Próxima revisão sobe para ${nextDiffLabel} (${nextAdaptiveTarget}q) em ${outcome.nextInterval}d.`);
+        } else if (outcome.passed) {
+          get().addXP?.(50, `Revisão aprovada: ${titleLabel}`, todayStr);
+          get().setCoins?.((c) => c + 12);
+          get().playSound?.('coin');
+          toast.success(`✅ Aprovado (${safeHits}/${safeTotal}) no nível máximo! Próxima manutenção em ${outcome.nextInterval}d.`);
+        } else {
+          if (safeHits > 0) {
+            get().addXP?.(safeHits * 10, `Revisão Progressiva (${safeHits}/${safeTotal})`, todayStr);
+          }
+          get().setCoins?.((c) => c + 5);
+          get().playSound?.('coin');
+          toast.info(`🔁 ${safeHits}/${safeTotal} acertos — meta não atingida. Mantido em ${nextDiffLabel} (${nextAdaptiveTarget}q) amanhã.`);
+        }
 
         return nextReview;
       },

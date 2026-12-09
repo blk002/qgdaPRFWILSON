@@ -1,6 +1,7 @@
 import { normalizeCourseLookupKey } from './courseIndexParser.js';
 import {
   PROGRESSIVE_REVIEW_TARGET,
+  MAX_PROGRESSIVE_REVIEW_TARGET,
   FIRST_REVIEW_DIFFICULTY_ID,
   addDaysToLocalDateStr,
 } from './lessonMastery.js';
@@ -379,21 +380,21 @@ export function computeSimuladoWeaknesses({
 /**
  * Calcula a quantidade adaptativa de questões para a próxima revisão progressiva
  * com base na precisão (última ou histórica) e fraqueza em simulados:
- * - >= 85%: 5 questões (padrão)
- * - 70% .. 84%: 6 questões
- * - < 70%: 8 questões
- * - Bônus de +1 ou +2 (teto 10) se o tópico/matéria estiver fraco em simulado (com teoria assistida).
+ * - >= 85%: 3 questões (padrão, 3/3 para subir)
+ * - 70% .. 84%: 4 questões (4/4 para subir)
+ * - < 70%: 5 questões (teto máximo, >= 80% = 4/5 para subir)
+ * - Bônus de +1 (respeitando teto de 5) se o tópico/matéria estiver fraco em simulado (com teoria assistida).
  */
 export function computeAdaptiveReviewQuestionCount(accuracy, { hasSimuladoWeakness = false } = {}) {
   const acc = Number.isFinite(Number(accuracy)) ? Number(accuracy) : 1;
-  let baseCount = PROGRESSIVE_REVIEW_TARGET; // 5
+  let baseCount = PROGRESSIVE_REVIEW_TARGET; // 3
   if (acc < 0.7) {
-    baseCount = 8;
+    baseCount = MAX_PROGRESSIVE_REVIEW_TARGET; // 5
   } else if (acc < 0.85) {
-    baseCount = 6;
+    baseCount = 4;
   }
   if (hasSimuladoWeakness) {
-    baseCount = Math.min(10, baseCount + 2);
+    baseCount = Math.min(MAX_PROGRESSIVE_REVIEW_TARGET, baseCount + 1);
   }
   return baseCount;
 }
@@ -479,12 +480,11 @@ export function computeProgressiveReviewPriority(
     score += Math.min(30, failCount * 10);
   }
 
-  const baseTarget = toFiniteNumber(progRev.targetQuestions, 0);
   const adaptiveFromPerf = computeAdaptiveReviewQuestionCount(
     lastPerf ?? 1,
     { hasSimuladoWeakness }
   );
-  const adaptiveQuestions = Math.max(baseTarget || PROGRESSIVE_REVIEW_TARGET, adaptiveFromPerf);
+  const adaptiveQuestions = adaptiveFromPerf;
 
   return {
     score,
