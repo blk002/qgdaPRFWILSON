@@ -8,6 +8,9 @@ import {
   buildSimuladoReinforcementReviews,
   getPendingReviewsLockStatus,
   sortUnifiedDueQueue,
+  selectDailyCappedProgressiveReviews,
+  buildDailyUnifiedReviewPlan,
+  countProgressiveReviewsCompletedToday,
 } from '../reviewPriorityEngine.js';
 
 const MOCK_SUBJECTS = [
@@ -181,4 +184,64 @@ test('sortUnifiedDueQueue combina revisões progressivas e FSRS ordenando pela m
   assert.equal(queue.length, 3);
   assert.equal(queue[0].queueId, 'prog:p-hard');
   assert.equal(queue[0].adaptiveQuestions, 8);
+});
+
+test('Limite diário de revisões progressivas (3/dia): distribui excedente e libera trava ao concluir as 3 do dia', () => {
+  const todayStr = '2026-12-09';
+  const twelveDue = Array.from({ length: 12 }, (_, idx) => ({
+    id: `prog_${idx + 1}`,
+    subjectId: 'subj-fis',
+    subjectName: 'Física',
+    topicName: `Tópico ${idx + 1}`,
+    nextDateStr: todayStr,
+    lastReviewDate: todayStr, // fixação recém-criada hoje ainda tem history: []
+    lastPerformance: idx === 5 ? 0.4 : 0.9,
+    history: [],
+  }));
+
+  // 1. Fixações recém-criadas com history: [] NÃO contam como revisão concluída hoje
+  assert.equal(countProgressiveReviewsCompletedToday(twelveDue, todayStr), 0);
+
+  const capped0 = selectDailyCappedProgressiveReviews({
+    progressiveReviews: twelveDue,
+    todayStr,
+    subjects: MOCK_SUBJECTS,
+  });
+  assert.equal(capped0.activeDue.length, 3);
+  assert.equal(capped0.deferredDue.length, 9);
+  // O item com menor desempenho (0.4 -> idx 5) deve estar no topo dos 3 selecionados
+  assert.equal(capped0.activeDue[0].id, 'prog_6');
+
+  const plan0 = buildDailyUnifiedReviewPlan({
+    reviews: [{ id: 'fsrs_1', subjectId: 'subj-fis', subjectName: 'Física', nextDateStr: todayStr }],
+    progressiveReviews: twelveDue,
+    todayStr,
+    subjects: MOCK_SUBJECTS,
+  });
+  assert.equal(plan0.dueProgressiveCount, 3);
+  assert.equal(plan0.deferredProgressiveCount, 9);
+  assert.equal(plan0.dueFsrsCount, 1);
+  // prog_6 (0.4 -> 8q) + 2 outros (0.9 -> 5q cada) + 1 FSRS (1q) = 19q
+  assert.equal(plan0.totalQuestionsEstimate, 19);
+
+  // 2. Após concluir 3 revisões progressivas hoje (history com date === todayStr), a trava libera mesmo restando 9 em backlog
+  const after3Done = twelveDue.map((item, idx) =>
+    idx < 3
+      ? {
+          ...item,
+          nextDateStr: '2026-12-16',
+          history: [{ date: todayStr, hits: 5, total: 5, passed: true }],
+        }
+      : item
+  );
+  assert.equal(countProgressiveReviewsCompletedToday(after3Done, todayStr), 3);
+
+  const lockAfter3 = getPendingReviewsLockStatus({
+    reviews: [],
+    progressiveReviews: after3Done,
+    todayStr,
+  });
+  assert.equal(lockAfter3.isLessonCompletionLocked, false);
+  assert.equal(lockAfter3.dueProgressiveCount, 0);
+  assert.equal(lockAfter3.deferredProgressiveCount, 9);
 });

@@ -567,6 +567,7 @@ export default function AbaHoje({ onGoToTab }) {
     todayStr: todayDateStr,
     dueFsrsReviews: dueReviews,
     dueProgressiveReviews,
+    allProgressiveReviews: progressiveReviews,
     isGateStarted: reviewTimer.isActive,
   });
   const reviewLock = useMemo(
@@ -578,16 +579,21 @@ export default function AbaHoje({ onGoToTab }) {
   const reviewSubjectSummary = useMemo(
     () =>
       summarizeDueReviewsBySubject(
-        [
-          ...dueProgressiveReviews.map((p) => ({
-            subjectId: p.subjectId,
-            customSubjectName: p.subjectName,
-          })),
-          ...dueReviews,
-        ],
+        unifiedQueue.sortedQueue.map((entry) =>
+          entry.queueKind === 'progressive'
+            ? {
+                subjectId: entry.item?.subjectId,
+                customSubjectName: entry.item?.subjectName,
+                questionCount: entry.adaptiveQuestions,
+              }
+            : {
+                ...entry.item,
+                questionCount: 1,
+              }
+        ),
         subjects
       ),
-    [dueProgressiveReviews, dueReviews, subjects]
+    [unifiedQueue.sortedQueue, subjects]
   );
   const timedSubmitMeta = useMemo(() => ({ skipDefaultMinutes: true }), []);
   const completedSlotsCount = theoryBlocks.filter((b) => b.isSlotCompleted).length;
@@ -1169,8 +1175,23 @@ export default function AbaHoje({ onGoToTab }) {
                 <div className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400 min-w-0">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   <span className="leading-snug">
-                    Você tem <strong className="font-mono font-bold tabular-nums">{totalDueCount}</strong>{' '}
-                    {totalDueCount === 1 ? 'item agendado' : 'itens agendados'} para revisar hoje.
+                    {unifiedQueue.dueProgressiveCount > 0 ? (
+                      <>
+                        Você tem{' '}
+                        <strong className="font-mono font-bold tabular-nums">
+                          {unifiedQueue.totalQuestionsEstimate}
+                        </strong>{' '}
+                        questões ({totalDueCount} itens) para revisar hoje.
+                      </>
+                    ) : (
+                      <>
+                        Você tem{' '}
+                        <strong className="font-mono font-bold tabular-nums">
+                          {unifiedQueue.totalQuestionsEstimate}
+                        </strong>{' '}
+                        {unifiedQueue.totalQuestionsEstimate === 1 ? 'questão agendada' : 'questões agendadas'} para revisar hoje.
+                      </>
+                    )}
                   </span>
                 </div>
               ) : (
@@ -1219,6 +1240,7 @@ export default function AbaHoje({ onGoToTab }) {
                 dueCount={unifiedQueue.totalQuestionsEstimate}
                 progressiveCount={unifiedQueue.dueProgressiveCount}
                 fsrsCount={unifiedQueue.dueFsrsCount}
+                deferredProgressiveCount={unifiedQueue.deferredProgressiveCount}
                 subjectSummary={reviewSubjectSummary}
                 todayTotalSec={reviewTimer.todayTotalSec}
                 onStart={reviewTimer.startSession}

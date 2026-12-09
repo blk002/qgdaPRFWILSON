@@ -11,7 +11,8 @@ import {
 } from './simuladoTopicsAnalytics.js';
 
 const DEFAULT_WEAK_SIMULADO_THRESHOLD = 0.65;
-const MAX_SIMULADO_REINFORCEMENT_PER_SYNC = 3;
+const MAX_SIMULADO_REINFORCEMENT_PER_SYNC = 2;
+export const MAX_DAILY_PROGRESSIVE_REVIEWS = 3;
 
 function toFiniteNumber(val, fallback = 0) {
   const n = Number(val);
@@ -570,6 +571,12 @@ export function buildSimuladoReinforcementReviews({
   });
 
   const existingList = Array.isArray(existingProgressiveReviews) ? existingProgressiveReviews : [];
+  const activeSimuladoCount = existingList.filter(
+    (r) => r && !r.mastered && r.source === 'simulado_weakness'
+  ).length;
+  const remainingSimuladoBudget = Math.max(0, maxNewPerSync - activeSimuladoCount);
+  if (remainingSimuladoBudget === 0) return [];
+
   const activeKeySet = new Set(
     existingList
       .filter((r) => r && !r.mastered)
@@ -580,7 +587,7 @@ export function buildSimuladoReinforcementReviews({
 
   // Prioridade 1: tópicos fracos específicos (com teoria assistida)
   for (const wt of weaknesses.weakTopics) {
-    if (created.length >= maxNewPerSync) break;
+    if (created.length >= remainingSimuladoBudget) break;
     const dedupKey = `${wt.subjectId || ''}::${wt.topicKey}`;
     if (activeKeySet.has(dedupKey)) continue;
 
@@ -615,7 +622,7 @@ export function buildSimuladoReinforcementReviews({
 
   // Prioridade 2: matérias fracas em simulados -> pega 1º tópico já assistido da matéria
   for (const ws of weaknesses.weakSubjects) {
-    if (created.length >= maxNewPerSync) break;
+    if (created.length >= remainingSimuladoBudget) break;
     const watchedSubj = weaknesses.watchedIndex.findWatchedSubject(ws.subjectId || ws.subjectName);
     if (!watchedSubj || !Array.isArray(watchedSubj.watchedTopics) || watchedSubj.watchedTopics.length === 0) {
       continue;
@@ -658,13 +665,80 @@ export function buildSimuladoReinforcementReviews({
 }
 
 /**
+ * Conta quantas revisões progressivas tiveram pelo menos uma conclusão registrada hoje em `history`.
+ * Não usa `lastReviewDate` sozinho porque fixações recém-criadas iniciam com `history: []`.
+ */
+export function countProgressiveReviewsCompletedToday(progressiveReviews = [], todayStr = '') {
+  if (!todayStr || !Array.isArray(progressiveReviews)) return 0;
+  return progressiveReviews.filter(
+    (r) => r && Array.isArray(r.history) && r.history.some((h) => h && h.date === todayStr)
+  ).length;
+}
+
+/**
+ * Seleciona até `maxDaily` revisões progressivas vencidas para hoje (priorizadas por dificuldade + simulados),
+ * distribuindo o excedente para os próximos dias sem sobrecarregar a fila do dia.
+ */
+export function selectDailyCappedProgressiveReviews({
+  progressiveReviews = [],
+  todayStr = '',
+  simulados = [],
+  simuladoTopicsIntel = null,
+  subjects = [],
+  maxDaily = MAX_DAILY_PROGRESSIVE_REVIEWS,
+} = {}) {
+  const effectiveToday = todayStr || addDaysToLocalDateStr(new Date().toISOString().slice(0, 10), 0);
+  const completedToday = countProgressiveReviewsCompletedToday(progressiveReviews, effectiveToday);
+  const safeMax = Math.max(0, Number(maxDaily) || 0);
+  const remainingSlots = Math.max(0, safeMax - completedToday);
+
+  const allDue = (Array.isArray(progressiveReviews) ? progressiveReviews : []).filter(
+    (p) => p && !p.mastered && p.nextDateStr && p.nextDateStr <= effectiveToday
+  );
+
+  const simuladoWeaknesses = computeSimuladoWeaknesses({
+    simulados,
+    simuladoTopicsIntel,
+    subjects,
+  });
+
+  const sortedDue = allDue
+    .map((p) => ({
+      item: p,
+      prio: computeProgressiveReviewPriority(p, {
+        todayStr: effectiveToday,
+        simuladoWeaknesses,
+      }),
+    }))
+    .sort((a, b) => b.prio.score - a.prio.score)
+    .map((entry) => entry.item);
+
+  const activeDue = sortedDue.slice(0, remainingSlots);
+  const deferredDue = sortedDue.slice(remainingSlots);
+
+  return {
+    activeDue,
+    deferredDue,
+    allDueCount: sortedDue.length,
+    completedToday,
+    remainingSlots,
+    maxDaily: safeMax,
+  };
+}
+
+/**
  * Retorna o status da trava de conclusão de aulas:
- * Enquanto houver revisões pendentes para hoje (FSRS ou Progressivas), concluir nova aula é bloqueado.
+ * Enquanto houver revisões pendentes para hoje (FSRS ou Progressivas dentro da cota diária),
+ * concluir nova aula é bloqueado.
  */
 export function getPendingReviewsLockStatus({
   reviews = [],
   progressiveReviews = [],
   todayStr = '',
+  simulados = [],
+  simuladoTopicsIntel = null,
+  subjects = [],
+  maxDailyProgressive = MAX_DAILY_PROGRESSIVE_REVIEWS,
 } = {}) {
   const effectiveToday = todayStr || addDaysToLocalDateStr(new Date().toISOString().slice(0, 10), 0);
   const dueFsrs = (Array.isArray(reviews) ? reviews : []).filter((r) => {
@@ -672,12 +746,18 @@ export function getPendingReviewsLockStatus({
     const due = r.nextDateStr || r.nextReviewDate || r.dueDateStr;
     return due && due <= effectiveToday;
   });
-  const dueProgressive = (Array.isArray(progressiveReviews) ? progressiveReviews : []).filter(
-    (p) => p && !p.mastered && p.nextDateStr && p.nextDateStr <= effectiveToday
-  );
+  const capped = selectDailyCappedProgressiveReviews({
+    progressiveReviews,
+    todayStr: effectiveToday,
+    simulados,
+    simuladoTopicsIntel,
+    subjects,
+    maxDaily: maxDailyProgressive,
+  });
 
   const dueFsrsCount = dueFsrs.length;
-  const dueProgressiveCount = dueProgressive.length;
+  const dueProgressiveCount = capped.activeDue.length;
+  const deferredProgressiveCount = capped.deferredDue.length;
   const totalPendingCount = dueFsrsCount + dueProgressiveCount;
   const isLessonCompletionLocked = totalPendingCount > 0;
 
@@ -685,10 +765,65 @@ export function getPendingReviewsLockStatus({
     isLessonCompletionLocked,
     dueFsrsCount,
     dueProgressiveCount,
+    deferredProgressiveCount,
     totalPendingCount,
     reason: isLessonCompletionLocked
       ? `Conclua ${totalPendingCount} revisão(ões) pendente(s) antes de finalizar novas aulas.`
       : '',
+  };
+}
+
+/**
+ * Constrói o plano diário unificado (com limite de blocos progressivos/dia + todas FSRS vencidas)
+ * retornando fila ordenada e contagens exatas de itens e questões.
+ */
+export function buildDailyUnifiedReviewPlan({
+  reviews = [],
+  progressiveReviews = [],
+  todayStr = '',
+  simulados = [],
+  simuladoTopicsIntel = null,
+  subjects = [],
+  maxDailyProgressive = MAX_DAILY_PROGRESSIVE_REVIEWS,
+} = {}) {
+  const effectiveToday = todayStr || addDaysToLocalDateStr(new Date().toISOString().slice(0, 10), 0);
+  const capped = selectDailyCappedProgressiveReviews({
+    progressiveReviews,
+    todayStr: effectiveToday,
+    simulados,
+    simuladoTopicsIntel,
+    subjects,
+    maxDaily: maxDailyProgressive,
+  });
+
+  const dueFsrs = (Array.isArray(reviews) ? reviews : []).filter((r) => {
+    if (!r) return false;
+    const due = r.nextDateStr || r.nextReviewDate || r.dueDateStr;
+    return due && due <= effectiveToday;
+  });
+
+  const sortedQueue = sortUnifiedDueQueue({
+    dueProgressiveReviews: capped.activeDue,
+    dueFsrsReviews: dueFsrs,
+    todayStr: effectiveToday,
+    simulados,
+    simuladoTopicsIntel,
+    subjects,
+  });
+
+  const totalQuestionsEstimate = sortedQueue.reduce(
+    (sum, e) => sum + (e.queueKind === 'progressive' ? (e.adaptiveQuestions || PROGRESSIVE_REVIEW_TARGET) : 1),
+    0
+  );
+
+  return {
+    sortedQueue,
+    totalItemsCount: sortedQueue.length,
+    dueProgressiveCount: capped.activeDue.length,
+    deferredProgressiveCount: capped.deferredDue.length,
+    completedProgressiveToday: capped.completedToday,
+    dueFsrsCount: dueFsrs.length,
+    totalQuestionsEstimate,
   };
 }
 

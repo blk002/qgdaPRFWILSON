@@ -7,6 +7,8 @@ export function ReviewSessionStartGate({
   dueCount = 0,
   progressiveCount = 0,
   fsrsCount = 0,
+  deferredProgressiveCount = 0,
+  maxDailyProgressive = 3,
   subjectSummary = [],
   todayTotalSec = 0,
   onStart,
@@ -26,9 +28,9 @@ export function ReviewSessionStartGate({
         </h3>
         <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
           {progressiveCount > 0 && fsrsCount > 0
-            ? `${dueCount} questões na fila (${progressiveCount} revisão(ões) de aula + ${fsrsCount} FSRS). As questões ficam ocultas até você iniciar o cronômetro.`
+            ? `${dueCount} questões na fila (${progressiveCount} ${progressiveCount === 1 ? 'revisão' : 'revisões'} de aula + ${fsrsCount} FSRS). As questões ficam ocultas até você iniciar o cronômetro.`
             : progressiveCount > 0
-              ? `${dueCount} questões de ${progressiveCount} revisão(ões) de aula agendada(s). As questões ficam ocultas até você iniciar o cronômetro.`
+              ? `${dueCount} questões de ${progressiveCount} ${progressiveCount === 1 ? 'revisão' : 'revisões'} de aula agendada(s). As questões ficam ocultas até você iniciar o cronômetro.`
               : dueCount === 1
                 ? '1 questão agendada para revisar hoje. As questões ficam ocultas até você iniciar o cronômetro.'
                 : `${dueCount} questões agendadas para revisar hoje. As questões ficam ocultas até você iniciar o cronômetro.`}
@@ -49,6 +51,16 @@ export function ReviewSessionStartGate({
             </span>
           ))}
         </div>
+      )}
+
+      {deferredProgressiveCount > 0 && (
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+          +{deferredProgressiveCount}{' '}
+          {deferredProgressiveCount === 1
+            ? 'revisão de aula distribuída para os próximos dias'
+            : 'revisões de aula distribuídas para os próximos dias'}{' '}
+          (limite diário de {maxDailyProgressive} blocos).
+        </p>
       )}
 
       {todayTotalSec > 0 && (

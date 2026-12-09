@@ -69,7 +69,8 @@ export function summarizeDueReviewsBySubject(dueReviews, subjects = {}) {
       (rev.subjectName ? '' : rev.topicName) ||
       'PRF';
     const label = sanitizeSubjectOnlyLabel(rawName, 'PRF');
-    counts.set(label, (counts.get(label) || 0) + 1);
+    const weight = Math.max(1, Math.round(Number(rev.questionCount ?? rev.adaptiveQuestions) || 1));
+    counts.set(label, (counts.get(label) || 0) + weight);
   }
 
   return Array.from(counts.entries())

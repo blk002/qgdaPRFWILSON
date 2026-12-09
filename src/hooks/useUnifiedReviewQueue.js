@@ -9,7 +9,10 @@ import {
 } from '../lib/curatedBatchPrefetch';
 import { CAVEIRA_DIFFICULTY_LEVELS } from '../lib/caveiraDifficulty';
 import { PROGRESSIVE_REVIEW_TARGET, FIRST_REVIEW_DIFFICULTY_ID } from '../lib/lessonMastery';
-import { sortUnifiedDueQueue } from '../lib/reviewPriorityEngine';
+import {
+  MAX_DAILY_PROGRESSIVE_REVIEWS,
+  buildDailyUnifiedReviewPlan,
+} from '../lib/reviewPriorityEngine';
 
 const PROGRESSIVE_PROGRESS_STORAGE_PREFIX = 'qg_prf_prog_queue_progress_v1_';
 
@@ -76,7 +79,14 @@ function mapRawQuestionToReviewShape(rawQ, progRev, idx) {
   };
 }
 
-export function useUnifiedReviewQueue({ todayStr, dueFsrsReviews = [], dueProgressiveReviews = [], isGateStarted = false }) {
+export function useUnifiedReviewQueue({
+  todayStr,
+  dueFsrsReviews = [],
+  dueProgressiveReviews = [],
+  allProgressiveReviews = null,
+  maxDailyProgressive = MAX_DAILY_PROGRESSIVE_REVIEWS,
+  isGateStarted = false,
+}) {
   const {
     subjects,
     simulados,
@@ -95,16 +105,20 @@ export function useUnifiedReviewQueue({ todayStr, dueFsrsReviews = [], dueProgre
     }))
   );
 
-  const sortedQueue = useMemo(() => {
-    return sortUnifiedDueQueue({
-      dueProgressiveReviews,
-      dueFsrsReviews,
+  const dailyPlan = useMemo(() => {
+    const progSource = Array.isArray(allProgressiveReviews) ? allProgressiveReviews : dueProgressiveReviews;
+    return buildDailyUnifiedReviewPlan({
+      reviews: dueFsrsReviews,
+      progressiveReviews: progSource,
       todayStr,
       simulados,
       simuladoTopicsIntel,
       subjects,
+      maxDailyProgressive,
     });
-  }, [dueProgressiveReviews, dueFsrsReviews, todayStr, simulados, simuladoTopicsIntel, subjects]);
+  }, [allProgressiveReviews, dueProgressiveReviews, dueFsrsReviews, todayStr, simulados, simuladoTopicsIntel, subjects, maxDailyProgressive]);
+
+  const sortedQueue = dailyPlan.sortedQueue;
 
   const [selectedQueueIndex, setSelectedQueueIndex] = useState(0);
   const [batchByProgId, setBatchByProgId] = useState({});
@@ -303,17 +317,14 @@ export function useUnifiedReviewQueue({ todayStr, dueFsrsReviews = [], dueProgre
     };
   }, [currentProgEntry, currentProgId, currentBatch.length, currentProgState, handleAdvanceProgressive]);
 
-  const activeTotalUnits = sortedQueue.reduce(
-    (sum, e) => sum + (e.queueKind === 'progressive' ? (e.adaptiveQuestions || PROGRESSIVE_REVIEW_TARGET) : 1),
-    0
-  );
-
   return {
     sortedQueue,
-    totalItemsCount: sortedQueue.length,
-    totalQuestionsEstimate: activeTotalUnits,
-    dueProgressiveCount: sortedQueue.filter((e) => e.queueKind === 'progressive').length,
-    dueFsrsCount: sortedQueue.filter((e) => e.queueKind === 'fsrs').length,
+    totalItemsCount: dailyPlan.totalItemsCount,
+    totalQuestionsEstimate: dailyPlan.totalQuestionsEstimate,
+    dueProgressiveCount: dailyPlan.dueProgressiveCount,
+    deferredProgressiveCount: dailyPlan.deferredProgressiveCount,
+    completedProgressiveToday: dailyPlan.completedProgressiveToday,
+    dueFsrsCount: dailyPlan.dueFsrsCount,
     safeQueueIndex,
     setSelectedQueueIndex,
     currentQueueEntry,

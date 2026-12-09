@@ -13,7 +13,7 @@ import {
 import { useReviewSessionTimer } from '../hooks/useReviewSessionTimer';
 import { useUnifiedReviewQueue } from '../hooks/useUnifiedReviewQueue';
 import { summarizeDueReviewsBySubject } from '../lib/reviewSessionTimer';
-import { sortUnifiedDueQueue } from '../lib/reviewPriorityEngine';
+import { buildDailyUnifiedReviewPlan } from '../lib/reviewPriorityEngine';
 import ActiveMissionBanner from '../components/ActiveMissionBanner';
 import ProgressiveReviewCard from '../components/ProgressiveReviewCard';
 import {
@@ -176,25 +176,22 @@ export default function Revisoes() {
     };
   };
 
-  const dueProgressive = (progressiveReviews || [])
-    .filter((r) => r && !r.mastered && r.nextDateStr <= todayStr)
-    .map((r) => ({ ...r, isProgressiveReview: true }));
-
   const fsrsDueRaw = getPendingReviews().slice();
-  const allDueToday = sortUnifiedDueQueue({
-    dueProgressiveReviews: dueProgressive,
-    dueFsrsReviews: fsrsDueRaw,
+  const dailyPlan = buildDailyUnifiedReviewPlan({
+    reviews: fsrsDueRaw,
+    progressiveReviews,
     todayStr,
     simulados,
     simuladoTopicsIntel,
     subjects,
-  }).map((entry) =>
+  });
+  const allDueToday = dailyPlan.sortedQueue.map((entry) =>
     entry.queueKind === 'progressive'
-      ? { ...entry.item, isProgressiveReview: true }
-      : entry.item
+      ? { ...entry.item, isProgressiveReview: true, adaptiveQuestions: entry.adaptiveQuestions }
+      : { ...entry.item, adaptiveQuestions: 1 }
   );
 
-  const progressiveDueCount = dueProgressive.length;
+  const progressiveDueCount = dailyPlan.dueProgressiveCount;
   const caveiraDueCount = fsrsDueRaw.filter((rev) => isCaveiraCard(rev)).length;
 
   const typeFilteredDueToday = allDueToday.filter((rev) => {
@@ -208,6 +205,11 @@ export default function Revisoes() {
       ? typeFilteredDueToday
       : typeFilteredDueToday.filter((rev) => getReviewSubjectMeta(rev).id === selectedSubjectFilter);
 
+  const filteredTotalQuestions = filteredDueToday.reduce(
+    (sum, r) => sum + (r.isProgressiveReview ? (Number(r.adaptiveQuestions) || 5) : 1),
+    0
+  );
+
   const safeCardIdx =
     filteredDueToday.length > 0 ? Math.min(currentCardIdx, filteredDueToday.length - 1) : 0;
   const activeRev = filteredDueToday[safeCardIdx] || null;
@@ -216,6 +218,7 @@ export default function Revisoes() {
     todayStr,
     dueFsrsReviews: [],
     dueProgressiveReviews: activeRev?.isProgressiveReview ? [activeRev] : [],
+    maxDailyProgressive: 99,
     isGateStarted: reviewTimer.isActive,
   });
 
@@ -376,7 +379,7 @@ export default function Revisoes() {
             <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
               {[
                 { id: 'ALL', label: 'Todas', count: allDueToday.length },
-                { id: 'PROGRESSIVE', label: 'Revisões de Aula (5q)', count: progressiveDueCount },
+                { id: 'PROGRESSIVE', label: 'Revisões de Aula', count: progressiveDueCount },
                 { id: 'CAVEIRA', label: 'Questões Caveira', count: caveiraDueCount }
               ].map((tab) => {
                 const isSelected = reviewTypeFilter === tab.id;
@@ -513,14 +516,23 @@ export default function Revisoes() {
                 if (reviewTimer.status === 'idle') {
                   return (
                     <ReviewSessionStartGate
-                      dueCount={filteredDueToday.length}
+                      dueCount={filteredTotalQuestions}
                       progressiveCount={progressiveCountInFilter}
                       fsrsCount={fsrsCountInFilter}
+                      deferredProgressiveCount={
+                        selectedSubjectFilter === 'ALL' && reviewTypeFilter !== 'CAVEIRA'
+                          ? dailyPlan.deferredProgressiveCount
+                          : 0
+                      }
                       subjectSummary={summarizeDueReviewsBySubject(
                         filteredDueToday.map((r) =>
                           r.isProgressiveReview
-                            ? { subjectId: r.subjectId, customSubjectName: r.subjectName }
-                            : r
+                            ? {
+                                subjectId: r.subjectId,
+                                customSubjectName: r.subjectName,
+                                questionCount: r.adaptiveQuestions,
+                              }
+                            : { ...r, questionCount: 1 }
                         ),
                         subjects
                       )}
