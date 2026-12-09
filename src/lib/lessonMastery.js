@@ -364,15 +364,16 @@ export function computeNextProgressiveReviewState(
     leveledUp = prevDiff < MAX_DIFFICULTY_ID;
     nextDifficultyId = leveledUp ? prevDiff + 1 : MAX_DIFFICULTY_ID;
     mastered = Boolean(review?.mastered || (!leveledUp && prevDiff >= MAX_DIFFICULTY_ID));
-    fsrs = typeof updateFsrsCardFn === 'function' ? updateFsrsCardFn(review, 4) : null;
-    const minInterval = LEVEL_UP_MIN_INTERVALS[nextDifficultyId] || 7;
-    nextInterval = Math.max(minInterval, Number(fsrs?.nextInterval) || minInterval);
+    const isPerfect = safeHits === safeTotal;
+    const fsrsRating = isPerfect ? 3 : 2;
+    fsrs = typeof updateFsrsCardFn === 'function' ? updateFsrsCardFn(review, fsrsRating) : null;
+    nextInterval = Math.max(1, Number(fsrs?.nextInterval) || (isPerfect ? 3 : 2));
   } else {
     leveledUp = false;
     nextDifficultyId = prevDiff;
     mastered = false;
     fsrs = typeof updateFsrsCardFn === 'function' ? updateFsrsCardFn(review, 1) : null;
-    nextInterval = 1;
+    nextInterval = Math.max(1, Number(fsrs?.nextInterval) || 1);
   }
 
   const nextDateStr = addDaysToLocalDateStr(todayDateStr, nextInterval);

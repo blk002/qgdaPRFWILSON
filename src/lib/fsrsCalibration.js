@@ -2,7 +2,7 @@
 
 export const DEFAULT_FSRS_CALIBRATION = {
   enabled: true,
-  targetRetention: 0.88,
+  targetRetention: 0.90,
   minReviewsPerSubject: 3,
   subjectStats: {},
 };
@@ -59,7 +59,7 @@ export function computeMultiplierFromRetention({
   }
 
   const ret = Math.min(1, Math.max(0, Number(observedRetention)));
-  const target = Math.min(0.97, Math.max(0.7, Number(targetRetention) || 0.88));
+  const target = Math.min(0.97, Math.max(0.7, Number(targetRetention) || 0.90));
   const confidence = Math.min(1, count / 10);
   const delta = ret - target;
 
@@ -96,7 +96,7 @@ export function recordSubjectReviewOutcome(prevCalibration, subjectLabel, { pass
 
   const observedRetention = recentOutcomes.length > 0
     ? Math.round((recentOutcomes.reduce((a, b) => a + Number(b || 0), 0) / recentOutcomes.length) * 1000) / 1000
-    : (total > 0 ? hits / total : 0.88);
+    : (total > 0 ? hits / total : 0.90);
 
   base.subjectStats[key] = {
     ...prevEntry,
@@ -119,7 +119,7 @@ export function buildSubjectCalibrationSummary(fsrsCalibration, reviews = [], su
     ...(fsrsCalibration && typeof fsrsCalibration === 'object' ? fsrsCalibration : {}),
   };
   const enabled = cfg.enabled !== false;
-  const targetRetention = Number(cfg.targetRetention) || 0.88;
+  const targetRetention = Number(cfg.targetRetention) || 0.90;
   const minReviews = Number(cfg.minReviewsPerSubject) || 3;
   const explicitStats = cfg.subjectStats && typeof cfg.subjectStats === 'object' ? cfg.subjectStats : {};
 

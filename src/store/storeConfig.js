@@ -129,7 +129,7 @@ export const getCleanInitialState = () => ({
   simuladoTopicsIntel: null,
   fsrsCalibration: {
     enabled: true,
-    targetRetention: 0.88,
+    targetRetention: 0.90,
     minReviewsPerSubject: 3,
     subjectStats: {},
   },

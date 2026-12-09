@@ -11,6 +11,13 @@ import {
   recordSubjectReviewOutcome,
 } from '../../lib/fsrsCalibration';
 import {
+  FSRS5_DEFAULT_WEIGHTS,
+  DEFAULT_FSRS_RETENTION,
+  clampFsrsRetention,
+  calculateFsrsInterval,
+  stepFsrs5Card,
+} from '../../lib/fsrsEngine';
+import {
   clearPastCheckedLessonsInStorage,
   PROGRESSIVE_REVIEW_TARGET,
 } from '../../lib/lessonMastery';
@@ -228,88 +235,59 @@ export const createFsrsAndStudySlice = (set, get) => ({
         return new Date(`${today}T12:00:00`);
       },
 
-      // --- MOTOR FSRS v6 (21 PARÂMETROS) ---
-      // Pesos padrão otimizados para v6
-      fsrs_w: [
-        0.4025, 1.4612, 3.3458, 15.6965, // S0
-        5.8659, 1.3411, 1.0142,          // D0, D_change
-        0.2233, 2.3081, 0.1332, 1.0772,  // Success Stability terms
-        2.2131, 0.1174, 0.3134, 1.5852,  // Failure Stability terms
-        0.2272, 2.8804,                  // Unused/Metadata
-        0.449, 1.66,                     // Curve Shape
-        0.44, 0.98, 0.58                 // Extra/Revised weights for v6 (21 total)
-      ],
-      retention_target: 0.88,
+      // --- MOTOR FSRS-5 OFICIAL (19 PARÂMETROS) ---
+      fsrs_w: FSRS5_DEFAULT_WEIGHTS,
+      retention_target: DEFAULT_FSRS_RETENTION,
 
       calculateNextInterval: (stability) => {
-        const { retention_target } = get();
-        // Fórmula de intervalo FSRS: S * ( (R^-1/w18 - 1) / (0.9^-1/w18 - 1) )
-        // Simplificada para w18 = -0.5 (padrão): S * (R - 1) / (0.9 - 1)
-        // Aqui usamos a fórmula direta de v6
-        const interval = stability * (Math.pow(retention_target, 1 / -0.5) - 1) / (Math.pow(0.9, 1 / -0.5) - 1);
-        return Math.max(1, Math.round(interval));
+        const state = get();
+        const target = clampFsrsRetention(
+          state.fsrsCalibration?.targetRetention ?? state.retention_target ?? DEFAULT_FSRS_RETENTION
+        );
+        return calculateFsrsInterval(stability, target);
       },
 
       updateFsrsCard: (card, rating) => {
-        const { fsrs_w, getTodayDate } = get();
-        const w = fsrs_w;
-        const g = rating; // 1: Again, 2: Hard, 3: Good, 4: Easy
-        
-        let s = card.stability || 0;
-        let d = card.difficulty || 0;
+        const { fsrs_w, fsrsCalibration, reviews, subjects, getTodayDate, retention_target } = get();
         const today = getTodayDate();
         const lastDateObj = card.lastReviewDate ? new Date(card.lastReviewDate) : today;
         const lastLocalNoon = isNaN(lastDateObj.getTime())
           ? today
           : new Date(lastDateObj.getFullYear(), lastDateObj.getMonth(), lastDateObj.getDate(), 12, 0, 0);
-        const t = Math.max(0, Math.round((today - lastLocalNoon) / (1000 * 60 * 60 * 24)));
+        const elapsedDays = Math.max(0, Math.round((today - lastLocalNoon) / (1000 * 60 * 60 * 24)));
 
-        // Probabilidade de Retenção Atual (R) baseado no Fator Exato para 90% em t=S
-        const factor = Math.pow(0.9, 1 / -0.5) - 1; 
-        const retrievability = s === 0 ? 1 : Math.pow(1 + factor * t / s, -0.5);
-
-        if (s === 0) {
-          // Inicialização (Primeira Vez)
-          s = w[g - 1];
-          d = Math.min(10, Math.max(1, w[4] - w[5] * (g - 3)));
-        } else {
-          // Atualização de Dificuldade
-          d = d - w[6] * (g - 3);
-          d = Math.min(10, Math.max(1, d + w[6] * (w[4] - d) / 10)); // Mean reversion
-
-          if (g > 1) {
-            // Sucesso (com penalidade Hard w[15] e bônus Easy w[16])
-            // Se t === 0 (revisão adiantada ou no mesmo dia), garante ganho mínimo discreto em vez de 0
-            const effectiveR = t === 0 ? Math.min(retrievability, 0.92) : retrievability;
-            const hardPenalty = g === 2 ? w[15] : 1;
-            const easyBonus = g === 4 ? w[16] : 1;
-            const s_growth = 1 + Math.exp(w[8]) * (11 - d) * Math.pow(s, -w[9]) * (Math.exp(w[10] * (1 - effectiveR)) - 1) * hardPenalty * easyBonus;
-            s = s * s_growth;
-          } else {
-            // Falha (Again)
-            const s_forget = w[11] * Math.pow(d, -w[12]) * (Math.pow(s + 1, w[13]) - 1) * Math.exp(w[14] * (1 - retrievability));
-            s = Math.min(s, s_forget);
-          }
-        }
-
-        const baseInterval = get().calculateNextInterval(s);
-        const { fsrsCalibration, reviews, subjects } = get();
+        const desiredRetention = clampFsrsRetention(
+          fsrsCalibration?.targetRetention ?? retention_target ?? DEFAULT_FSRS_RETENTION
+        );
         const subjectLabel = resolveReviewSubjectLabel(card, subjects);
         const subjectKey = normalizeSubjectCalibrationKey(subjectLabel);
         const summary = buildSubjectCalibrationSummary(fsrsCalibration, reviews, subjects);
         const profile = summary.byKey?.[subjectKey] || { multiplier: 1.0, status: summary.enabled ? 'collecting' : 'paused' };
         const multiplier = summary.enabled ? (Number(profile.multiplier) || 1.0) : 1.0;
-        const nextInterval = g > 1 ? Math.max(1, Math.round(baseInterval * multiplier)) : 1;
+
+        const stepped = stepFsrs5Card(
+          {
+            stability: card.stability || 0,
+            difficulty: card.difficulty || 0,
+            elapsedDays,
+          },
+          rating,
+          {
+            desiredRetention,
+            multiplier,
+            weights: Array.isArray(fsrs_w) && fsrs_w.length >= 17 ? fsrs_w : FSRS5_DEFAULT_WEIGHTS,
+          }
+        );
 
         return {
-          stability: s,
-          difficulty: d,
-          nextInterval,
-          baseInterval,
+          stability: stepped.stability,
+          difficulty: stepped.difficulty,
+          nextInterval: stepped.nextInterval,
+          baseInterval: stepped.baseInterval,
           calibrationMultiplier: multiplier,
           calibrationStatus: profile.status || 'collecting',
           subjectLabel,
-          lastReviewDate: today.toISOString()
+          lastReviewDate: today.toISOString(),
         };
       },
       setWeeklySprint: (weeklySprint) => set((state) => ({ weeklySprint: typeof weeklySprint === 'function' ? weeklySprint(state.weeklySprint) : weeklySprint })),
@@ -536,6 +514,18 @@ export const createFsrsAndStudySlice = (set, get) => ({
         return true; 
       },
 
+      setFsrsTargetRetention: (targetRetention) => {
+        const clamped = clampFsrsRetention(targetRetention);
+        set((state) => ({
+          retention_target: clamped,
+          fsrsCalibration: {
+            ...DEFAULT_FSRS_CALIBRATION,
+            ...(state.fsrsCalibration || {}),
+            targetRetention: clamped,
+          },
+        }));
+      },
+
       toggleFsrsAutoCalibration: (enabled) => set((state) => ({
         fsrsCalibration: {
           ...DEFAULT_FSRS_CALIBRATION,
@@ -575,6 +565,7 @@ export const createFsrsAndStudySlice = (set, get) => ({
       }),
 
       resetFsrsCalibration: () => set(() => ({
+        retention_target: DEFAULT_FSRS_RETENTION,
         fsrsCalibration: { ...DEFAULT_FSRS_CALIBRATION, subjectStats: {} },
       })),
 

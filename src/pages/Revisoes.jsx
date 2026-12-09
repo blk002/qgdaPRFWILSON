@@ -16,6 +16,7 @@ import { summarizeDueReviewsBySubject } from '../lib/reviewSessionTimer';
 import { buildDailyUnifiedReviewPlan } from '../lib/reviewPriorityEngine';
 import ActiveMissionBanner from '../components/ActiveMissionBanner';
 import ProgressiveReviewCard from '../components/ProgressiveReviewCard';
+import FsrsRetentionDashboard from '../components/FsrsRetentionDashboard';
 import {
   AlertTriangle, Clock, ChevronLeft, ChevronRight, CalendarDays,
   CheckCircle, TrendingUp, TrendingDown, Zap, Activity, Flame, SlidersHorizontal, RotateCcw, RefreshCw
@@ -47,6 +48,7 @@ export default function Revisoes() {
     advanceProgressiveReviewToToday,
     deleteProgressiveReview,
     fsrsCalibration,
+    setFsrsTargetRetention,
     toggleFsrsAutoCalibration,
     setFsrsSubjectManualMultiplier,
     resetFsrsCalibration,
@@ -74,6 +76,7 @@ export default function Revisoes() {
       advanceProgressiveReviewToToday: s.advanceProgressiveReviewToToday,
       deleteProgressiveReview: s.deleteProgressiveReview,
       fsrsCalibration: s.fsrsCalibration,
+      setFsrsTargetRetention: s.setFsrsTargetRetention,
       toggleFsrsAutoCalibration: s.toggleFsrsAutoCalibration,
       setFsrsSubjectManualMultiplier: s.setFsrsSubjectManualMultiplier,
       resetFsrsCalibration: s.resetFsrsCalibration,
@@ -909,6 +912,13 @@ export default function Revisoes() {
           </div>
         </section>
       </div>
+
+      <FsrsRetentionDashboard
+        targetRetention={calibrationSummary.targetRetention}
+        onChangeRetention={setFsrsTargetRetention}
+        reviews={reviews}
+        todayStr={todayStr}
+      />
 
       {/* #28 Auto-Calibração FSRS por Disciplina */}
       <section
