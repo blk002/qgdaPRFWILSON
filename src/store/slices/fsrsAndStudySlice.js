@@ -15,6 +15,7 @@ import {
   PROGRESSIVE_REVIEW_TARGET,
 } from '../../lib/lessonMastery';
 import { reorderTopicsWithPriority } from '../../lib/topicPriority';
+import { getPendingReviewsLockStatus } from '../../lib/reviewPriorityEngine';
 import { isLocalTestUser } from '../../lib/localTestAuth';
 import { upsertFsrsReviewRow, upsertStudyActivityDay } from '../../lib/normalizedCloudSync';
 import { DEFAULT_THEME_ID } from '../../lib/themes';
@@ -314,7 +315,12 @@ export const createFsrsAndStudySlice = (set, get) => ({
       setWeeklySprint: (weeklySprint) => set((state) => ({ weeklySprint: typeof weeklySprint === 'function' ? weeklySprint(state.weeklySprint) : weeklySprint })),
       setReviews: (reviews) => set((state) => ({ reviews: typeof reviews === 'function' ? reviews(state.reviews) : reviews })),
       setReviewStats: (reviewStats) => set((state) => ({ reviewStats: typeof reviewStats === 'function' ? reviewStats(state.reviewStats) : reviewStats })),
-      setSimulados: (simulados) => set((state) => ({ simulados: typeof simulados === 'function' ? simulados(state.simulados) : simulados })),
+      setSimulados: (simulados) => {
+        set((state) => ({
+          simulados: typeof simulados === 'function' ? simulados(state.simulados) : simulados,
+        }));
+        get().syncSimuladoWeaknessReviews?.();
+      },
       setLifeRoutine: (lifeRoutine) => set((state) => ({ lifeRoutine: typeof lifeRoutine === 'function' ? lifeRoutine(state.lifeRoutine) : lifeRoutine })),
       setDiscursivaData: (discursivaData) => set((state) => ({ discursivaData: typeof discursivaData === 'function' ? discursivaData(state.discursivaData) : discursivaData })),
       setTafHistory: (tafHistory) => set((state) => ({ tafHistory: typeof tafHistory === 'function' ? tafHistory(state.tafHistory) : tafHistory })),
@@ -903,6 +909,17 @@ export const createFsrsAndStudySlice = (set, get) => ({
 
       watchClass: (subjectId, slotIndex, amountWatched = 1, speed = null, studyDateStr = null, plannedBlockCount = null, options = null) => {
         const { subjects, getActiveTopic, addXP, setUserStats, setWeeklySprint, setCoins, setCompletedToday, getLocalDateStr, getStartOfWeek, getTodayDate } = get();
+        if (!options?.bypassReviewLock) {
+          const lockStatus = getPendingReviewsLockStatus({
+            reviews: get().reviews,
+            progressiveReviews: get().progressiveReviews,
+            todayStr: getLocalDateStr(),
+          });
+          if (lockStatus.isLessonCompletionLocked) {
+            toast.error(lockStatus.reason);
+            return false;
+          }
+        }
         const activeTopic = getActiveTopic(subjectId);
         if (!activeTopic) return;
         const skipSlotCompletion = Boolean(options && options.skipSlotCompletion);

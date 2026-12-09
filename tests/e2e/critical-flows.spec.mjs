@@ -118,6 +118,7 @@ async function run() {
 
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('[data-testid="review-start-gate"]', { timeout: 15000 });
+    await page.waitForSelector('[data-testid="lesson-completion-locked-banner"]', { timeout: 5000 });
 
     const bodyBeforeStart = await page.locator('body').innerText();
     assert.equal(bodyBeforeStart.includes('Ninguém ignora'), false, 'Enunciado não deve aparecer antes de clicar em Começar revisão');
@@ -143,6 +144,7 @@ async function run() {
     await page.waitForSelector('button:has-text("Bom")', { timeout: 5000 });
     await page.click('button:has-text("Bom")');
     await page.waitForSelector('text=Fila de revisão zerada', { timeout: 10000 });
+    await page.waitForSelector('[data-testid="lesson-completion-locked-banner"]', { state: 'detached', timeout: 5000 });
     console.log('✔ Fluxo 2: Gate, cronômetro, anti-spoiler, Modo Prova e conclusão da revisão OK');
 
     // Fluxo 3: Persistência pós-F5 + IndexedDB qg_prf_web_db criado

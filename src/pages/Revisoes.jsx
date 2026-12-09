@@ -11,12 +11,14 @@ import {
   ReviewExamFullscreenModal,
 } from '../components/ReviewSessionControls';
 import { useReviewSessionTimer } from '../hooks/useReviewSessionTimer';
+import { useUnifiedReviewQueue } from '../hooks/useUnifiedReviewQueue';
 import { summarizeDueReviewsBySubject } from '../lib/reviewSessionTimer';
+import { sortUnifiedDueQueue } from '../lib/reviewPriorityEngine';
 import ActiveMissionBanner from '../components/ActiveMissionBanner';
 import ProgressiveReviewCard from '../components/ProgressiveReviewCard';
 import {
   AlertTriangle, Clock, ChevronLeft, ChevronRight, CalendarDays,
-  CheckCircle, TrendingUp, TrendingDown, Zap, Activity, Flame, SlidersHorizontal, RotateCcw
+  CheckCircle, TrendingUp, TrendingDown, Zap, Activity, Flame, SlidersHorizontal, RotateCcw, RefreshCw
 } from 'lucide-react';
 
 export default function Revisoes() {
@@ -28,6 +30,8 @@ export default function Revisoes() {
     reviews,
     progressiveReviews = [],
     caveiraQuestions = [],
+    simulados = [],
+    simuladoTopicsIntel = null,
     reviewStats,
     subjects,
     getThermometer,
@@ -53,6 +57,8 @@ export default function Revisoes() {
       reviews: s.reviews,
       progressiveReviews: s.progressiveReviews,
       caveiraQuestions: s.caveiraQuestions,
+      simulados: s.simulados,
+      simuladoTopicsIntel: s.simuladoTopicsIntel,
       reviewStats: s.reviewStats,
       subjects: s.subjects,
       getThermometer: s.getThermometer,
@@ -132,9 +138,6 @@ export default function Revisoes() {
   const reviewTimer = useReviewSessionTimer({ todayDateStr: todayStr, addStudyMinutes });
   const timedSubmitMeta = useMemo(() => ({ skipDefaultMinutes: true }), []);
 
-  if (!reviewCalendarDate) return null;
-  void todayKey;
-
   const isCaveiraCard = (rev) =>
     Boolean(
       rev.isCaveiraQuestion ||
@@ -174,48 +177,25 @@ export default function Revisoes() {
   };
 
   const dueProgressive = (progressiveReviews || [])
-    .filter((r) => r && r.nextDateStr <= todayStr)
-    .map((r) => ({ ...r, isProgressiveReview: true }))
-    .sort((a, b) => String(a.nextDateStr || '').localeCompare(String(b.nextDateStr || '')));
+    .filter((r) => r && !r.mastered && r.nextDateStr <= todayStr)
+    .map((r) => ({ ...r, isProgressiveReview: true }));
 
-  const fsrsDueSorted = getPendingReviews()
-    .slice()
-    .sort((a, b) => {
-      const dateA = String(a.nextDateStr || '');
-      const dateB = String(b.nextDateStr || '');
-      if (dateA !== dateB) return dateA.localeCompare(dateB);
+  const fsrsDueRaw = getPendingReviews().slice();
+  const allDueToday = sortUnifiedDueQueue({
+    dueProgressiveReviews: dueProgressive,
+    dueFsrsReviews: fsrsDueRaw,
+    todayStr,
+    simulados,
+    simuladoTopicsIntel,
+    subjects,
+  }).map((entry) =>
+    entry.queueKind === 'progressive'
+      ? { ...entry.item, isProgressiveReview: true }
+      : entry.item
+  );
 
-      const getSortMeta = (rev) => {
-        const idMatch =
-          String(rev.caveiraQuestionId || '').match(/Q(\d+)/i) ||
-          String(rev.questionData?.id || '').match(/Q(\d+)/i) ||
-          String(rev.id || '').match(/Q(\d+)/i) ||
-          String(rev.topicName || '').match(/Q(\d+)/i);
-        const qId = idMatch ? `Q${idMatch[1]}`.toUpperCase() : null;
-        const qNum = idMatch ? parseInt(idMatch[1], 10) : Number.MAX_SAFE_INTEGER;
-        const mapEntry = qId ? caveiraTimeMap.get(qId) : null;
-        const rawTs = rev.createdAt || rev.questionData?.timestamp || rev.lastReviewDate || null;
-        const parsedTs = rawTs ? new Date(rawTs).getTime() : NaN;
-        const ts = Number.isFinite(parsedTs) ? parsedTs : (mapEntry?.ts ?? null);
-        return {
-          ts,
-          reverseOrder: mapEntry?.reverseOrder ?? Number.MAX_SAFE_INTEGER,
-          qNum
-        };
-      };
-
-      const metaA = getSortMeta(a);
-      const metaB = getSortMeta(b);
-
-      if (metaA.ts !== null && metaB.ts !== null && metaA.ts !== metaB.ts) return metaA.ts - metaB.ts;
-      if (metaA.reverseOrder !== metaB.reverseOrder) return metaA.reverseOrder - metaB.reverseOrder;
-      if (metaA.qNum !== metaB.qNum) return metaA.qNum - metaB.qNum;
-      return String(a.id || '').localeCompare(String(b.id || ''));
-    });
-
-  const allDueToday = [...dueProgressive, ...fsrsDueSorted];
   const progressiveDueCount = dueProgressive.length;
-  const caveiraDueCount = fsrsDueSorted.filter((rev) => isCaveiraCard(rev)).length;
+  const caveiraDueCount = fsrsDueRaw.filter((rev) => isCaveiraCard(rev)).length;
 
   const typeFilteredDueToday = allDueToday.filter((rev) => {
     if (reviewTypeFilter === 'PROGRESSIVE') return Boolean(rev.isProgressiveReview);
@@ -231,6 +211,17 @@ export default function Revisoes() {
   const safeCardIdx =
     filteredDueToday.length > 0 ? Math.min(currentCardIdx, filteredDueToday.length - 1) : 0;
   const activeRev = filteredDueToday[safeCardIdx] || null;
+
+  const progQueue = useUnifiedReviewQueue({
+    todayStr,
+    dueFsrsReviews: [],
+    dueProgressiveReviews: activeRev?.isProgressiveReview ? [activeRev] : [],
+    isGateStarted: reviewTimer.isActive,
+  });
+
+  if (!reviewCalendarDate) return null;
+  void todayKey;
+  void caveiraTimeMap;
   const backlogCount = Math.max(0, allDueToday.length - 12);
   const isProcrastinating = backlogCount > 5;
 
@@ -481,7 +472,7 @@ export default function Revisoes() {
                       Cartão {safeCardIdx + 1} de {filteredDueToday.length}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>Ordem cronológica (mais antigo primeiro)</span>
+                    <span>Ordem inteligente (dificuldade e simulados primeiro)</span>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -516,26 +507,23 @@ export default function Revisoes() {
 
               {/* Cartão Ativo */}
               {(() => {
-                if (activeRev.isProgressiveReview) {
-                  return (
-                    <ProgressiveReviewCard
-                      key={activeRev.id}
-                      review={activeRev}
-                      subjectColor={subjects?.[activeRev.subjectId]?.color}
-                      todayStr={todayStr}
-                      onStartMission={startPracticeMission}
-                      onAdvanceToToday={advanceProgressiveReviewToToday}
-                      onDelete={deleteProgressiveReview}
-                    />
-                  );
-                }
                 const meta = getReviewSubjectMeta(activeRev);
-                const nonProgressiveDue = filteredDueToday.filter((r) => !r.isProgressiveReview);
+                const progressiveCountInFilter = filteredDueToday.filter((r) => r.isProgressiveReview).length;
+                const fsrsCountInFilter = filteredDueToday.length - progressiveCountInFilter;
                 if (reviewTimer.status === 'idle') {
                   return (
                     <ReviewSessionStartGate
-                      dueCount={nonProgressiveDue.length}
-                      subjectSummary={summarizeDueReviewsBySubject(nonProgressiveDue, subjects)}
+                      dueCount={filteredDueToday.length}
+                      progressiveCount={progressiveCountInFilter}
+                      fsrsCount={fsrsCountInFilter}
+                      subjectSummary={summarizeDueReviewsBySubject(
+                        filteredDueToday.map((r) =>
+                          r.isProgressiveReview
+                            ? { subjectId: r.subjectId, customSubjectName: r.subjectName }
+                            : r
+                        ),
+                        subjects
+                      )}
                       todayTotalSec={reviewTimer.todayTotalSec}
                       onStart={reviewTimer.startSession}
                     />
@@ -563,13 +551,66 @@ export default function Revisoes() {
                       reviewTimer.stopSession();
                     }}
                   />
+                ) : activeRev.isProgressiveReview ? (
+                  progQueue.isProgressiveLoading ? (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/60 p-6 text-center space-y-2">
+                      <RefreshCw className="w-5 h-5 text-sky-500 animate-spin mx-auto" />
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                        Preparando questões inéditas da revisão...
+                      </p>
+                    </div>
+                  ) : progQueue.progressiveError ? (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-5 space-y-3 text-center">
+                      <AlertTriangle className="w-5 h-5 text-amber-500 mx-auto" />
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {progQueue.progressiveError}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={progQueue.retryProgressiveFetch}
+                          className="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white cursor-pointer"
+                        >
+                          Tentar novamente
+                        </button>
+                        <button
+                          type="button"
+                          onClick={progQueue.postponeCurrentProgressive}
+                          className="h-9 px-4 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          Adiar para amanhã
+                        </button>
+                      </div>
+                    </div>
+                  ) : progQueue.activeReview ? (
+                    <CaveiraReviewQuestionModal
+                      key={progQueue.activeReview.id}
+                      review={progQueue.activeReview}
+                      progressiveMeta={progQueue.progressiveMeta}
+                      inline={true}
+                      embedded={!effectiveFullscreen}
+                      submitMeta={timedSubmitMeta}
+                      onClose={() => {}}
+                      onCompleted={() => {
+                        const isLastInBatch =
+                          (progQueue.progressiveMeta?.currentIndex || 1) >=
+                          (progQueue.progressiveMeta?.totalQuestions || 1);
+                        reviewTimer.recordCompletedItem(
+                          isLastInBatch
+                            ? Math.max(0, filteredDueToday.length - 1)
+                            : filteredDueToday.length
+                        );
+                      }}
+                    />
+                  ) : null
                 ) : meta.isCaveira ? (
                   <CaveiraReviewQuestionModal
                     key={activeRev.id}
                     review={activeRev}
                     inline={true}
+                    embedded={!effectiveFullscreen}
                     submitMeta={timedSubmitMeta}
-                    onCompleted={() => reviewTimer.recordCompletedItem(nonProgressiveDue.length - 1)}
+                    onCompleted={() => reviewTimer.recordCompletedItem(Math.max(0, filteredDueToday.length - 1))}
                   />
                 ) : (
                   (() => {

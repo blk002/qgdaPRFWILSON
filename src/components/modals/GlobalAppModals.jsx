@@ -28,6 +28,7 @@ import {
   INITIAL_FIXATION_DIFFICULTY_ID,
   INITIAL_FIXATION_TARGET,
 } from '../../lib/lessonMastery';
+import { getPendingReviewsLockStatus } from '../../lib/reviewPriorityEngine';
 import { toast } from 'sonner';
 
 const DIFF_TONE_ACTIVE = {
@@ -72,6 +73,7 @@ export default function GlobalAppModals({
   const setReviewModal = useStore((s) => s.setReviewModal);
   const classConfirmModal = useStore((s) => s.classConfirmModal);
   const setClassConfirmModal = useStore((s) => s.setClassConfirmModal);
+  const reviews = useStore((s) => s.reviews);
   const replaceSubjectModal = useStore((s) => s.replaceSubjectModal);
   const setReplaceSubjectModal = useStore((s) => s.setReplaceSubjectModal);
   const handleReviewSubmit = useStore((s) => s.handleReviewSubmit);
@@ -94,6 +96,16 @@ export default function GlobalAppModals({
   const [prePromptDifficultyIds, setPrePromptDifficultyIds] = useState([]);
   const [showPrePromptIndexBox, setShowPrePromptIndexBox] = useState(false);
   const [prevPrePromptModalRef, setPrevPrePromptModalRef] = useState(null);
+
+  const reviewLockStatus = useMemo(
+    () =>
+      getPendingReviewsLockStatus({
+        reviews,
+        progressiveReviews,
+        todayStr: getLocalDateStr ? getLocalDateStr() : '',
+      }),
+    [reviews, progressiveReviews, getLocalDateStr]
+  );
 
   const matchedModalIndexEntry = useMemo(() => {
     if (!classConfirmModal) return null;
@@ -885,6 +897,10 @@ export default function GlobalAppModals({
           ) {
             setClassConfirmModal(null);
             setInQgPracticeModalOpen?.(true);
+            return;
+          }
+          if (reviewLockStatus.isLessonCompletionLocked) {
+            setClassConfirmModal(null);
             return;
           }
           const resolvedDateStr = studyDate || classConfirmModal?.initialStudyDate || todayStrForModal;

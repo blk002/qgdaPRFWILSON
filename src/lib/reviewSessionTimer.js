@@ -63,9 +63,10 @@ export function summarizeDueReviewsBySubject(dueReviews, subjects = {}) {
     const rawName =
       subjects?.[rev.subjectId]?.name ||
       rev.customSubjectName ||
+      rev.subjectName ||
       rev.questionData?.canonicalSubject ||
       rev.questionData?.subject ||
-      rev.topicName ||
+      (rev.subjectName ? '' : rev.topicName) ||
       'PRF';
     const label = sanitizeSubjectOnlyLabel(rawName, 'PRF');
     counts.set(label, (counts.get(label) || 0) + 1);

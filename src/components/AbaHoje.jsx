@@ -9,10 +9,12 @@ import {
   ReviewExamFullscreenModal,
 } from './ReviewSessionControls';
 import { useReviewSessionTimer } from '../hooks/useReviewSessionTimer';
+import { useUnifiedReviewQueue } from '../hooks/useUnifiedReviewQueue';
 import { summarizeDueReviewsBySubject } from '../lib/reviewSessionTimer';
+import { getPendingReviewsLockStatus } from '../lib/reviewPriorityEngine';
 import StudyConsistencyHeatmap from './StudyConsistencyHeatmap';
 import ActiveMissionBanner from './ActiveMissionBanner';
-import ProgressiveReviewCard from './ProgressiveReviewCard';
+import { toast } from 'sonner';
 import {
   parseDurationToSeconds,
   formatSecondsToClock,
@@ -43,6 +45,8 @@ import {
   Target,
   Calendar,
   ChevronLeft,
+  Lock,
+  RefreshCw,
   ChevronRight,
   BrainCircuit,
   Zap,
@@ -114,9 +118,6 @@ export default function AbaHoje({ onGoToTab }) {
     caveiraSessionStats = null,
     caveiraCourseIndexMap = {},
     setCaveiraDailyGoal,
-    startPracticeMission,
-    advanceProgressiveReviewToToday,
-    deleteProgressiveReview,
     getLocalDateStr,
     getCycleIndexForDate,
     setClassConfirmModal,
@@ -148,9 +149,6 @@ export default function AbaHoje({ onGoToTab }) {
       caveiraSessionStats: s.caveiraSessionStats,
       caveiraCourseIndexMap: s.caveiraCourseIndexMap,
       setCaveiraDailyGoal: s.setCaveiraDailyGoal,
-      startPracticeMission: s.startPracticeMission,
-      advanceProgressiveReviewToToday: s.advanceProgressiveReviewToToday,
-      deleteProgressiveReview: s.deleteProgressiveReview,
       getLocalDateStr: s.getLocalDateStr,
       getCycleIndexForDate: s.getCycleIndexForDate,
       setClassConfirmModal: s.setClassConfirmModal,
@@ -160,7 +158,6 @@ export default function AbaHoje({ onGoToTab }) {
     }))
   );
 
-  const [reviewIdx, setReviewIdx] = useState(0);
   const [isReviewFullscreen, setIsReviewFullscreen] = useState(false);
   const [isEditingQGoal, setIsEditingQGoal] = useState(false);
   const [qGoalDraft, setQGoalDraft] = useState(caveiraDailyGoal || 50);
@@ -561,17 +558,36 @@ export default function AbaHoje({ onGoToTab }) {
     });
   }, [reviews, todayDateStr]);
 
-  const safeReviewIdx = dueReviews.length > 0 ? Math.min(reviewIdx, dueReviews.length - 1) : 0;
-  const activeReview = dueReviews[safeReviewIdx] || null;
   const dueProgressiveReviews = useMemo(
-    () => (progressiveReviews || []).filter((r) => r && (!todayDateStr || r.nextDateStr <= todayDateStr)),
+    () => (progressiveReviews || []).filter((r) => r && !r.mastered && (!todayDateStr || r.nextDateStr <= todayDateStr)),
     [progressiveReviews, todayDateStr]
   );
-  const totalDueCount = dueProgressiveReviews.length + dueReviews.length;
   const reviewTimer = useReviewSessionTimer({ todayDateStr, addStudyMinutes });
+  const unifiedQueue = useUnifiedReviewQueue({
+    todayStr: todayDateStr,
+    dueFsrsReviews: dueReviews,
+    dueProgressiveReviews,
+    isGateStarted: reviewTimer.isActive,
+  });
+  const reviewLock = useMemo(
+    () => getPendingReviewsLockStatus({ reviews, progressiveReviews, todayStr: todayDateStr }),
+    [reviews, progressiveReviews, todayDateStr]
+  );
+  const totalDueCount = unifiedQueue.totalItemsCount;
+  const activeReview = unifiedQueue.activeReview;
   const reviewSubjectSummary = useMemo(
-    () => summarizeDueReviewsBySubject(dueReviews, subjects),
-    [dueReviews, subjects]
+    () =>
+      summarizeDueReviewsBySubject(
+        [
+          ...dueProgressiveReviews.map((p) => ({
+            subjectId: p.subjectId,
+            customSubjectName: p.subjectName,
+          })),
+          ...dueReviews,
+        ],
+        subjects
+      ),
+    [dueProgressiveReviews, dueReviews, subjects]
   );
   const timedSubmitMeta = useMemo(() => ({ skipDefaultMinutes: true }), []);
   const completedSlotsCount = theoryBlocks.filter((b) => b.isSlotCompleted).length;
@@ -665,6 +681,10 @@ export default function AbaHoje({ onGoToTab }) {
   }, [theoryBlocks, dueProgressiveReviews, checkedLessonsMap, delayedInfoBySlot]);
 
   const openLessonModal = (block, skipPrePrompt) => {
+    if (reviewLock.isLessonCompletionLocked) {
+      toast.error(reviewLock.reason);
+      return;
+    }
     if (!block?.activeTopic || !setClassConfirmModal) return;
     const {
       activeTopic,
@@ -759,6 +779,21 @@ export default function AbaHoje({ onGoToTab }) {
               </span>
             </div>
           </div>
+
+          {reviewLock.isLessonCompletionLocked && (
+            <div
+              data-testid="lesson-completion-locked-banner"
+              className="mt-3 rounded-xl border border-amber-500/35 bg-amber-500/[0.08] px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-200"
+            >
+              <Lock className="w-4 h-4 text-amber-500 shrink-0" />
+              <div className="min-w-0">
+                <span className="font-semibold">Conclusão de novas aulas bloqueada: </span>
+                <span className="text-amber-700/90 dark:text-amber-200/85">
+                  conclua {reviewLock.totalPendingCount} {reviewLock.totalPendingCount === 1 ? 'revisão pendente' : 'revisões pendentes'} na fila ao lado antes de finalizar a aula de hoje.
+                </span>
+              </div>
+            </div>
+          )}
 
           {theoryBlocks.length === 0 ? (
             <div className="my-auto py-8 px-4 text-center space-y-3">
@@ -1050,21 +1085,34 @@ export default function AbaHoje({ onGoToTab }) {
                           <div className="pt-1">
                             <button
                               type="button"
+                              disabled={reviewLock.isLessonCompletionLocked}
                               onClick={() => openLessonModal(block, true)}
                               title={
-                                activeDiffSummary
-                                  ? `Fazer exercícios de fixação para concluir a aula (${activeDiffSummary})`
-                                  : 'Fazer exercícios de fixação para concluir a aula'
+                                reviewLock.isLessonCompletionLocked
+                                  ? reviewLock.reason
+                                  : activeDiffSummary
+                                    ? `Fazer exercícios de fixação para concluir a aula (${activeDiffSummary})`
+                                    : 'Fazer exercícios de fixação para concluir a aula'
                               }
-                              className="w-full h-10 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 flex items-center justify-center gap-2 transition-colors cursor-pointer min-w-0"
+                              className={`w-full h-10 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors min-w-0 ${
+                                reviewLock.isLessonCompletionLocked
+                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 cursor-not-allowed'
+                                  : 'bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 cursor-pointer'
+                              }`}
                             >
-                              <Target className="w-4 h-4 shrink-0" />
+                              {reviewLock.isLessonCompletionLocked ? (
+                                <Lock className="w-4 h-4 shrink-0" />
+                              ) : (
+                                <Target className="w-4 h-4 shrink-0" />
+                              )}
                               <span className="truncate">
-                                {checkedCountInBlock > 0 && checkedCountInBlock < block.plannedLessons.length
-                                  ? `Fazer exercícios de fixação para concluir (${checkedCountInBlock} ${checkedCountInBlock === 1 ? 'selecionada' : 'selecionadas'})`
-                                  : delayedBrDate
-                                    ? `Finalizar fixação atrasada (${delayedBrDate}) e liberar próxima`
-                                    : 'Fazer exercícios de fixação para concluir a aula'}
+                                {reviewLock.isLessonCompletionLocked
+                                  ? `Conclua ${reviewLock.totalPendingCount} revisão(ões) pendente(s) para liberar`
+                                  : checkedCountInBlock > 0 && checkedCountInBlock < block.plannedLessons.length
+                                    ? `Fazer exercícios de fixação para concluir (${checkedCountInBlock} ${checkedCountInBlock === 1 ? 'selecionada' : 'selecionadas'})`
+                                    : delayedBrDate
+                                      ? `Finalizar fixação atrasada (${delayedBrDate}) e liberar próxima`
+                                      : 'Fazer exercícios de fixação para concluir a aula'}
                               </span>
                               <FixationPrefetchPill
                                 missionConfig={{
@@ -1133,24 +1181,24 @@ export default function AbaHoje({ onGoToTab }) {
               )}
             </div>
 
-            {dueReviews.length > 1 && reviewTimer.isActive ? (
+            {unifiedQueue.totalItemsCount > 1 && reviewTimer.isActive ? (
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  disabled={safeReviewIdx <= 0}
-                  onClick={() => setReviewIdx((i) => Math.max(0, i - 1))}
+                  disabled={unifiedQueue.safeQueueIndex <= 0}
+                  onClick={() => unifiedQueue.setSelectedQueueIndex((i) => Math.max(0, i - 1))}
                   className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 flex items-center justify-center cursor-pointer"
                   aria-label="Questão anterior"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="text-xs font-mono font-semibold tabular-nums px-2 text-slate-600 dark:text-slate-300">
-                  {safeReviewIdx + 1}/{dueReviews.length}
+                  {unifiedQueue.safeQueueIndex + 1}/{unifiedQueue.totalItemsCount}
                 </span>
                 <button
                   type="button"
-                  disabled={safeReviewIdx >= dueReviews.length - 1}
-                  onClick={() => setReviewIdx((i) => Math.min(dueReviews.length - 1, i + 1))}
+                  disabled={unifiedQueue.safeQueueIndex >= unifiedQueue.totalItemsCount - 1}
+                  onClick={() => unifiedQueue.setSelectedQueueIndex((i) => Math.min(unifiedQueue.totalItemsCount - 1, i + 1))}
                   className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 flex items-center justify-center cursor-pointer"
                   aria-label="Próxima questão"
                 >
@@ -1164,43 +1212,20 @@ export default function AbaHoje({ onGoToTab }) {
             )}
           </div>
 
-          {dueProgressiveReviews.length > 0 && (
-            <div className="space-y-2.5">
-              {dueProgressiveReviews.slice(0, 3).map((progRev) => (
-                <ProgressiveReviewCard
-                  key={progRev.id}
-                  review={progRev}
-                  subjectColor={subjects?.[progRev.subjectId]?.color}
-                  todayStr={todayDateStr}
-                  compact
-                  onStartMission={startPracticeMission}
-                  onAdvanceToToday={advanceProgressiveReviewToToday}
-                  onDelete={deleteProgressiveReview}
-                />
-              ))}
-              {dueProgressiveReviews.length > 3 && (
-                <button
-                  type="button"
-                  onClick={() => onGoToTab?.('revisoes')}
-                  className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
-                >
-                  +{dueProgressiveReviews.length - 3} revisões de aula pendentes →
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Questão de Revisão Inline ou em Modo Prova */}
-          {activeReview ? (
+          {/* Fila Unificada: Revisões de Aula + FSRS diretamente no fluxo */}
+          {unifiedQueue.totalItemsCount > 0 ? (
             reviewTimer.status === 'idle' ? (
               <ReviewSessionStartGate
-                dueCount={dueReviews.length}
+                dueCount={unifiedQueue.totalQuestionsEstimate}
+                progressiveCount={unifiedQueue.dueProgressiveCount}
+                fsrsCount={unifiedQueue.dueFsrsCount}
                 subjectSummary={reviewSubjectSummary}
                 todayTotalSec={reviewTimer.todayTotalSec}
                 onStart={reviewTimer.startSession}
               />
             ) : (() => {
               const effectiveFullscreen = isReviewFullscreen && reviewTimer.isActive;
+              const isProgEntry = unifiedQueue.currentQueueEntry?.queueKind === 'progressive';
               const timerBarProps = {
                 status: reviewTimer.status,
                 sessionElapsedSec: reviewTimer.sessionElapsedSec,
@@ -1222,7 +1247,65 @@ export default function AbaHoje({ onGoToTab }) {
                     reviewTimer.stopSession();
                   }}
                 />
-              ) : isCaveiraCard(activeReview) ? (
+              ) : isProgEntry && unifiedQueue.isProgressiveLoading ? (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/60 p-6 text-center space-y-2">
+                  <RefreshCw className="w-5 h-5 text-sky-500 animate-spin mx-auto" />
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    Preparando questões inéditas da revisão...
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Curadoria automática filtrando apenas o assunto estudado.
+                  </p>
+                </div>
+              ) : isProgEntry && unifiedQueue.progressiveError ? (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-5 space-y-3 text-center">
+                  <AlertTriangle className="w-5 h-5 text-amber-500 mx-auto" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Não foi possível carregar as questões agora
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      {unifiedQueue.progressiveError}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={unifiedQueue.retryProgressiveFetch}
+                      className="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white cursor-pointer"
+                    >
+                      Tentar novamente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={unifiedQueue.postponeCurrentProgressive}
+                      className="h-9 px-4 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Adiar esta revisão para amanhã
+                    </button>
+                  </div>
+                </div>
+              ) : isProgEntry && activeReview ? (
+                <CaveiraReviewQuestionModal
+                  key={activeReview.id}
+                  review={activeReview}
+                  progressiveMeta={unifiedQueue.progressiveMeta}
+                  inline={true}
+                  embedded={!effectiveFullscreen}
+                  submitMeta={timedSubmitMeta}
+                  onClose={() => {}}
+                  onCompleted={() => {
+                    const isLastInBatch =
+                      (unifiedQueue.progressiveMeta?.currentIndex || 1) >=
+                      (unifiedQueue.progressiveMeta?.totalQuestions || 1);
+                    reviewTimer.recordCompletedItem(
+                      isLastInBatch
+                        ? Math.max(0, unifiedQueue.totalItemsCount - 1)
+                        : unifiedQueue.totalItemsCount
+                    );
+                  }}
+                />
+              ) : activeReview && isCaveiraCard(activeReview) ? (
                 <CaveiraReviewQuestionModal
                   key={activeReview.id}
                   review={activeReview}
@@ -1231,11 +1314,11 @@ export default function AbaHoje({ onGoToTab }) {
                   submitMeta={timedSubmitMeta}
                   onClose={() => {}}
                   onCompleted={() => {
-                    setReviewIdx(0);
-                    reviewTimer.recordCompletedItem(dueReviews.length - 1);
+                    unifiedQueue.setSelectedQueueIndex(0);
+                    reviewTimer.recordCompletedItem(Math.max(0, unifiedQueue.totalItemsCount - 1));
                   }}
                 />
-              ) : (
+              ) : activeReview ? (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/60 p-4 space-y-3">
                   <div>
                     <span className="text-xs font-medium text-sky-600 dark:text-sky-400 block">
@@ -1253,17 +1336,17 @@ export default function AbaHoje({ onGoToTab }) {
                     Avaliar retenção agora
                   </button>
                 </div>
-              );
+              ) : null;
 
               if (effectiveFullscreen) {
                 return (
                   <ReviewExamFullscreenModal
                     isOpen={true}
                     onCloseFullscreen={() => setIsReviewFullscreen(false)}
-                    currentIndex={safeReviewIdx}
-                    totalCount={dueReviews.length}
-                    onPrev={() => setReviewIdx((i) => Math.max(0, i - 1))}
-                    onNext={() => setReviewIdx((i) => Math.min(dueReviews.length - 1, i + 1))}
+                    currentIndex={unifiedQueue.safeQueueIndex}
+                    totalCount={unifiedQueue.totalItemsCount}
+                    onPrev={() => unifiedQueue.setSelectedQueueIndex((i) => Math.max(0, i - 1))}
+                    onNext={() => unifiedQueue.setSelectedQueueIndex((i) => Math.min(unifiedQueue.totalItemsCount - 1, i + 1))}
                     timerBarProps={timerBarProps}
                   >
                     {activeCardNode}
@@ -1282,7 +1365,7 @@ export default function AbaHoje({ onGoToTab }) {
                 </div>
               );
             })()
-          ) : dueProgressiveReviews.length === 0 ? (
+          ) : (
             <div className="my-auto py-8 px-4 text-center space-y-2">
               <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto">
                 <CheckCircle className="w-5 h-5 text-emerald-500" />
@@ -1294,7 +1377,7 @@ export default function AbaHoje({ onGoToTab }) {
                 Novas questões do Raio-X Caveira e revisões de aulas concluídas aparecerão aqui automaticamente.
               </p>
             </div>
-          ) : null}
+          )}
         </section>
       </div>
 

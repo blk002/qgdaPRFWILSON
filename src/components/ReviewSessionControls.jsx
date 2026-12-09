@@ -5,6 +5,8 @@ import { formatStopwatchHMS } from '../lib/reviewSessionTimer';
 
 export function ReviewSessionStartGate({
   dueCount = 0,
+  progressiveCount = 0,
+  fsrsCount = 0,
   subjectSummary = [],
   todayTotalSec = 0,
   onStart,
@@ -23,9 +25,13 @@ export function ReviewSessionStartGate({
           Revisão pronta para começar
         </h3>
         <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-          {dueCount === 1
-            ? '1 questão agendada para revisar hoje. As questões ficam ocultas até você iniciar o cronômetro.'
-            : `${dueCount} questões agendadas para revisar hoje. As questões ficam ocultas até você iniciar o cronômetro.`}
+          {progressiveCount > 0 && fsrsCount > 0
+            ? `${dueCount} questões na fila (${progressiveCount} revisão(ões) de aula + ${fsrsCount} FSRS). As questões ficam ocultas até você iniciar o cronômetro.`
+            : progressiveCount > 0
+              ? `${dueCount} questões de ${progressiveCount} revisão(ões) de aula agendada(s). As questões ficam ocultas até você iniciar o cronômetro.`
+              : dueCount === 1
+                ? '1 questão agendada para revisar hoje. As questões ficam ocultas até você iniciar o cronômetro.'
+                : `${dueCount} questões agendadas para revisar hoje. As questões ficam ocultas até você iniciar o cronômetro.`}
         </p>
       </div>
 

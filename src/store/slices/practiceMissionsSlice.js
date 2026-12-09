@@ -27,6 +27,11 @@ import {
   doesQuestionMatchMissionSubject,
   resolveFixationCompletionContext,
 } from '../../lib/lessonMastery';
+import {
+  buildSimuladoReinforcementReviews,
+  computeAdaptiveReviewQuestionCount,
+  getPendingReviewsLockStatus,
+} from '../../lib/reviewPriorityEngine';
 import { storeRuntime, toSortableIsoDate } from '../helpers/storeHydration';
 
 export const createPracticeMissionsSlice = (set, get) => ({
@@ -100,6 +105,17 @@ export const createPracticeMissionsSlice = (set, get) => ({
             : config.type === 'free_practice'
               ? 'free_practice'
               : 'lesson_fixation';
+        if (type === 'lesson_fixation' && !config.bypassReviewLock) {
+          const lockStatus = getPendingReviewsLockStatus({
+            reviews: get().reviews,
+            progressiveReviews: get().progressiveReviews,
+            todayStr: get().getLocalDateStr(),
+          });
+          if (lockStatus.isLessonCompletionLocked) {
+            toast.error(lockStatus.reason);
+            return null;
+          }
+        }
         const baseDiffId = Number(config.baseDifficultyId) || (type === 'lesson_fixation' ? INITIAL_FIXATION_DIFFICULTY_ID : FIRST_REVIEW_DIFFICULTY_ID);
         const initialDiffIds = sanitizeDifficultyIds(
           Array.isArray(config.difficultyIds) && config.difficultyIds.length > 0
@@ -454,7 +470,7 @@ export const createPracticeMissionsSlice = (set, get) => ({
               ctx.speed ?? null,
               fixationCtx.effectiveStudyDateStr,
               ctx.plannedBlockCount ?? null,
-              { skipSlotCompletion: fixationCtx.shouldKeepTodaySlotOpen }
+              { skipSlotCompletion: fixationCtx.shouldKeepTodaySlotOpen, bypassReviewLock: true }
             );
             if (ctx.slotIndex !== undefined && ctx.slotIndex !== null) {
               try {
@@ -496,7 +512,9 @@ export const createPracticeMissionsSlice = (set, get) => ({
                 lessonNames: mission.lessonNames || [],
               }];
 
-          const initialInterval = total > 0 && hits === total && total >= targetCount ? 3 : 1;
+          const perf = total > 0 ? hits / total : 0;
+          const initialInterval = total > 0 && perf >= 0.85 && total >= targetCount ? 3 : perf < 0.7 ? 1 : 2;
+          const adaptiveTarget = computeAdaptiveReviewQuestionCount(perf);
           const nextDateStr = addDaysToLocalDateStr(todayStr, initialInterval);
           const curProg = Array.isArray(get().progressiveReviews) ? [...get().progressiveReviews] : [];
 
@@ -514,14 +532,15 @@ export const createPracticeMissionsSlice = (set, get) => ({
               subtopics: mission.subtopics || [],
               rawIndexText: mission.rawIndexText || '',
               currentDifficultyId: FIRST_REVIEW_DIFFICULTY_ID,
-              targetQuestions: PROGRESSIVE_REVIEW_TARGET,
+              targetQuestions: adaptiveTarget,
               mastered: false,
               stability: initialInterval,
               difficulty: 5,
               interval: initialInterval,
               nextDateStr,
               lastReviewDate: todayStr,
-              lastPerformance: total > 0 ? hits / total : 0,
+              lastPerformance: perf,
+              fixationAccuracy: perf,
               history: [
                 {
                   date: todayStr,
@@ -624,6 +643,77 @@ export const createPracticeMissionsSlice = (set, get) => ({
         return true;
       },
 
+      completeProgressiveReviewDirect: (reviewId, { hits = 0, total = 0, durationSeconds = 0 } = {}) => {
+        if (!reviewId) return null;
+        const todayStr = get().getLocalDateStr();
+        const curProg = Array.isArray(get().progressiveReviews) ? [...get().progressiveReviews] : [];
+        const idx = curProg.findIndex((r) => r?.id === reviewId);
+        if (idx === -1) return null;
+
+        const review = curProg[idx];
+        const safeTotal = Math.max(0, Number(total) || 0);
+        const safeHits = Math.max(0, Math.min(safeTotal, Number(hits) || 0));
+        const nextReview = computeNextProgressiveReviewState(review, {
+          hits: safeHits,
+          total: safeTotal,
+          todayDateStr: todayStr,
+          updateFsrsCardFn: get().updateFsrsCard,
+        });
+
+        const perf = safeTotal > 0 ? safeHits / safeTotal : 0;
+        if (!nextReview.mastered) {
+          nextReview.targetQuestions = computeAdaptiveReviewQuestionCount(perf);
+        }
+        if (durationSeconds > 0) {
+          nextReview.lastDurationSeconds = Math.round(durationSeconds);
+        }
+
+        curProg[idx] = nextReview;
+        set({ progressiveReviews: curProg });
+
+        if (safeHits > 0) {
+          get().addXP?.(safeHits * 15, `Revisão Progressiva (${safeHits}/${safeTotal})`, todayStr);
+        }
+        get().registerStudyActivity?.(todayStr);
+
+        return nextReview;
+      },
+
+      postponeProgressiveReviewOneDay: (reviewId) => {
+        if (!reviewId) return false;
+        const todayStr = get().getLocalDateStr();
+        const nextDateStr = addDaysToLocalDateStr(todayStr, 1);
+        const cur = Array.isArray(get().progressiveReviews) ? get().progressiveReviews : [];
+        let changed = false;
+        const updated = cur.map((r) => {
+          if (r && r.id === reviewId) {
+            changed = true;
+            return { ...r, nextDateStr, updatedAt: Date.now() };
+          }
+          return r;
+        });
+        if (changed) {
+          set({ progressiveReviews: updated });
+          toast.info('Revisão adiada para amanhã.');
+        }
+        return changed;
+      },
+
+      syncSimuladoWeaknessReviews: () => {
+        const todayStr = get().getLocalDateStr();
+        const created = buildSimuladoReinforcementReviews({
+          simulados: get().simulados,
+          simuladoTopicsIntel: get().simuladoTopicsIntel,
+          subjects: get().subjects,
+          existingProgressiveReviews: get().progressiveReviews,
+          todayStr,
+        });
+        if (!Array.isArray(created) || created.length === 0) return 0;
+        const curProg = Array.isArray(get().progressiveReviews) ? get().progressiveReviews : [];
+        set({ progressiveReviews: [...created, ...curProg] });
+        return created.length;
+      },
+
       completeLessonBypassFixation: ({
         subjectId,
         slotIndex = null,
@@ -637,10 +727,24 @@ export const createPracticeMissionsSlice = (set, get) => ({
         subtopics = [],
         rawIndexText = '',
         scheduleReview = true,
+        bypassReviewLock = false,
       } = {}) => {
         if (!subjectId) return false;
         const todayStr = get().getLocalDateStr();
-        get().watchClass(subjectId, slotIndex, amountWatched, speed, studyDateStr || todayStr, plannedBlockCount);
+        if (!bypassReviewLock) {
+          const lockStatus = getPendingReviewsLockStatus({
+            reviews: get().reviews,
+            progressiveReviews: get().progressiveReviews,
+            todayStr,
+          });
+          if (lockStatus.isLessonCompletionLocked) {
+            toast.error(lockStatus.reason);
+            return false;
+          }
+        }
+        get().watchClass(subjectId, slotIndex, amountWatched, speed, studyDateStr || todayStr, plannedBlockCount, {
+          bypassReviewLock: true,
+        });
 
         if (scheduleReview && Array.isArray(finishedSeries) && finishedSeries.length > 0) {
           const nextDateStr = addDaysToLocalDateStr(todayStr, 1);
@@ -1067,6 +1171,7 @@ export const createPracticeMissionsSlice = (set, get) => ({
           addXP(150 * addedCount, `${addedCount} Simulado(s) do Caveira importado(s)`);
           updateMissionProgress?.('simulado', addedCount);
         }
+        get().syncSimuladoWeaknessReviews?.();
         return addedCount + updatedCount;
       },
 
@@ -1189,6 +1294,7 @@ export const createPracticeMissionsSlice = (set, get) => ({
             exams: nextExams,
           },
         });
+        get().syncSimuladoWeaknessReviews?.();
       },
 
       clearSimuladoTopicsIntel: () => {

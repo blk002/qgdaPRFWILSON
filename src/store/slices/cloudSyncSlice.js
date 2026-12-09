@@ -171,6 +171,7 @@ export const createCloudSyncSlice = (set, get) => ({
           get().checkAndAdvanceSeason();
           get().checkAndResetDailyMissions();
           get().syncAndRepairCaveiraReviews?.();
+          get().syncSimuladoWeaknessReviews?.();
           writeLocalSnapshot(get(), { dirty: false, savedAt: new Date().toISOString() });
           try {
             window.postMessage(
@@ -292,6 +293,7 @@ export const createCloudSyncSlice = (set, get) => ({
           get().checkAndAdvanceSeason();
           get().checkAndResetDailyMissions();
           get().syncAndRepairCaveiraReviews?.();
+          get().syncSimuladoWeaknessReviews?.();
 
           if (localIsNewerAndDirty) {
             writeLocalSnapshot(get(), {

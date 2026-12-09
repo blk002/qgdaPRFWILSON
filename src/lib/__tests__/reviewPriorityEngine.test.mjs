@@ -1,0 +1,184 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  extractWatchedTheoryIndex,
+  computeSimuladoWeaknesses,
+  computeAdaptiveReviewQuestionCount,
+  computeProgressiveReviewPriority,
+  buildSimuladoReinforcementReviews,
+  getPendingReviewsLockStatus,
+  sortUnifiedDueQueue,
+} from '../reviewPriorityEngine.js';
+
+const MOCK_SUBJECTS = [
+  {
+    id: 'subj-dpp',
+    name: 'Direito Processual Penal',
+    topics: [
+      { id: 't1', name: 'Inquérito Policial', completed: 2, total: 2 },
+      { id: 't2', name: 'Provas no Processo Penal', completed: 0, total: 3 },
+    ],
+  },
+  {
+    id: 'subj-fis',
+    name: 'Física',
+    topics: [
+      { id: 't3', name: 'Lançamento Oblíquo', completed: 1, total: 1 },
+      { id: 't4', name: 'Termodinâmica', completed: 0, total: 2 },
+    ],
+  },
+  {
+    id: 'subj-adm',
+    name: 'Direito Administrativo',
+    topics: [
+      { id: 't5', name: 'Atos Administrativos', completed: 0, total: 2 },
+    ],
+  },
+];
+
+test('Prioridade de dificuldade: 6/10 gera 8q e prioridade maior que 9/10 (5q)', () => {
+  const prog60 = {
+    id: 'p1',
+    subjectId: 'subj-fis',
+    subjectName: 'Física',
+    topicName: 'Lançamento Oblíquo',
+    nextDateStr: '2026-12-09',
+    lastPerformance: 0.6,
+  };
+  const prog90 = {
+    id: 'p2',
+    subjectId: 'subj-dpp',
+    subjectName: 'Direito Processual Penal',
+    topicName: 'Inquérito Policial',
+    nextDateStr: '2026-12-09',
+    lastPerformance: 0.9,
+  };
+
+  assert.equal(computeAdaptiveReviewQuestionCount(0.6), 8);
+  assert.equal(computeAdaptiveReviewQuestionCount(0.75), 6);
+  assert.equal(computeAdaptiveReviewQuestionCount(0.9), 5);
+  assert.equal(computeAdaptiveReviewQuestionCount(0.6, { hasSimuladoWeakness: true }), 10);
+
+  const prio60 = computeProgressiveReviewPriority(prog60, { todayStr: '2026-12-09' });
+  const prio90 = computeProgressiveReviewPriority(prog90, { todayStr: '2026-12-09' });
+  assert.ok(prio60.score > prio90.score, `Expected 6/10 score (${prio60.score}) > 9/10 score (${prio90.score})`);
+  assert.equal(prio60.adaptiveQuestions, 8);
+  assert.equal(prio90.adaptiveQuestions, 5);
+});
+
+test('Fraqueza em Simulado: considera apenas assuntos/matérias com teoria assistida (completed > 0)', () => {
+  const simulados = [
+    {
+      id: 'sim-1',
+      name: 'Simulado Nacional 01',
+      totalQuestions: 120,
+      subjectScores: {
+        'Direito Processual Penal': 40, // tem t1 (completed=2) e t2 (completed=0)
+        'Direito Administrativo': 30, // só tem t5 (completed=0) -> DEVE SER IGNORADA
+      },
+    },
+  ];
+  const simuladoTopicsIntel = {
+    exams: [
+      {
+        topics: [
+          { subject: 'Direito Processual Penal', topic: 'Inquérito Policial', hits: 1, total: 5 }, // assistido -> ENTRA
+          { subject: 'Direito Processual Penal', topic: 'Provas no Processo Penal', hits: 0, total: 5 }, // NÃO assistido -> IGNORADO
+        ],
+      },
+    ],
+  };
+
+  const watched = extractWatchedTheoryIndex(MOCK_SUBJECTS);
+  assert.equal(watched.isTopicWatched('subj-dpp', 'Inquérito Policial'), true);
+  assert.equal(watched.isTopicWatched('subj-dpp', 'Provas no Processo Penal'), false);
+
+  const weaknesses = computeSimuladoWeaknesses({
+    simulados,
+    simuladoTopicsIntel,
+    subjects: MOCK_SUBJECTS,
+  });
+
+  // Direito Administrativo não tem nenhum tópico assistido, logo NÃO pode aparecer
+  assert.equal(
+    weaknesses.weakSubjects.some((s) => s.subjectId === 'subj-adm'),
+    false
+  );
+  assert.equal(
+    weaknesses.weakSubjects.some((s) => s.subjectId === 'subj-dpp'),
+    true
+  );
+
+  // Tópico "Provas no Processo Penal" tem completed === 0, logo NÃO pode aparecer
+  assert.equal(
+    weaknesses.weakTopics.some((t) => t.topicName === 'Provas no Processo Penal'),
+    false
+  );
+  assert.equal(
+    weaknesses.weakTopics.some((t) => t.topicName === 'Inquérito Policial'),
+    true
+  );
+
+  const reinforcement = buildSimuladoReinforcementReviews({
+    simulados,
+    simuladoTopicsIntel,
+    subjects: MOCK_SUBJECTS,
+    existingProgressiveReviews: [],
+    todayStr: '2026-12-09',
+  });
+  assert.equal(reinforcement.length, 1);
+  assert.equal(reinforcement[0].topicName, 'Inquérito Policial');
+  assert.equal(reinforcement[0].source, 'simulado_weakness');
+});
+
+test('Trava de conclusão de aula: bloqueia enquanto houver revisões pendentes e libera ao zerar', () => {
+  const lockedByProg = getPendingReviewsLockStatus({
+    reviews: [],
+    progressiveReviews: [{ id: 'p1', mastered: false, nextDateStr: '2026-12-09' }],
+    todayStr: '2026-12-09',
+  });
+  assert.equal(lockedByProg.isLessonCompletionLocked, true);
+  assert.equal(lockedByProg.totalPendingCount, 1);
+
+  const lockedByFsrs = getPendingReviewsLockStatus({
+    reviews: [{ id: 'r1', nextReviewDate: '2026-12-08' }],
+    progressiveReviews: [],
+    todayStr: '2026-12-09',
+  });
+  assert.equal(lockedByFsrs.isLessonCompletionLocked, true);
+  assert.equal(lockedByFsrs.dueFsrsCount, 1);
+
+  const lockedByFsrsNextDateStr = getPendingReviewsLockStatus({
+    reviews: [{ id: 'r2', nextDateStr: '2026-12-09' }],
+    progressiveReviews: [],
+    todayStr: '2026-12-09',
+  });
+  assert.equal(lockedByFsrsNextDateStr.isLessonCompletionLocked, true);
+  assert.equal(lockedByFsrsNextDateStr.dueFsrsCount, 1);
+
+  const unlockedFutureOnly = getPendingReviewsLockStatus({
+    reviews: [{ id: 'r1', nextReviewDate: '2026-12-10' }],
+    progressiveReviews: [{ id: 'p1', mastered: false, nextDateStr: '2026-12-10' }],
+    todayStr: '2026-12-09',
+  });
+  assert.equal(unlockedFutureOnly.isLessonCompletionLocked, false);
+  assert.equal(unlockedFutureOnly.totalPendingCount, 0);
+});
+
+test('sortUnifiedDueQueue combina revisões progressivas e FSRS ordenando pela maior prioridade', () => {
+  const queue = sortUnifiedDueQueue({
+    dueProgressiveReviews: [
+      { id: 'p-easy', subjectId: 'subj-fis', subjectName: 'Física', topicName: 'Lançamento Oblíquo', nextDateStr: '2026-12-09', lastPerformance: 0.9 },
+      { id: 'p-hard', subjectId: 'subj-fis', subjectName: 'Física', topicName: 'Lançamento Oblíquo', nextDateStr: '2026-12-09', lastPerformance: 0.5 },
+    ],
+    dueFsrsReviews: [
+      { id: 'r-1', subjectId: 'subj-fis', subjectName: 'Física', nextReviewDate: '2026-12-09', difficulty: 4, lapses: 0 },
+    ],
+    todayStr: '2026-12-09',
+    subjects: MOCK_SUBJECTS,
+  });
+
+  assert.equal(queue.length, 3);
+  assert.equal(queue[0].queueId, 'prog:p-hard');
+  assert.equal(queue[0].adaptiveQuestions, 8);
+});

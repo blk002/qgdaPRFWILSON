@@ -61,7 +61,7 @@ const KNOWN_CAVEIRA_ALTERNATIVES = {
   ]
 };
 
-export default function CaveiraReviewQuestionModal({ review, onClose, inline = false, embedded = false, onCompleted, submitMeta = null }) {
+export default function CaveiraReviewQuestionModal({ review, onClose, inline = false, embedded = false, onCompleted, submitMeta = null, progressiveMeta = null }) {
   const { handleReviewSubmit, caveiraQuestions = [], caveiraCourseIndexMap = {}, subjects = {}, updateCaveiraQuestion, updateFsrsCard, getLocalDateStr, getTodayDate } = useStore(
     useShallow((s) => ({
       handleReviewSubmit: s.handleReviewSubmit,
@@ -356,6 +356,13 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
   };
 
   const handleFinishReview = (customPerformance, meta = {}) => {
+    if (progressiveMeta?.onAdvanceProgressive) {
+      progressiveMeta.onAdvanceProgressive({ selectedChoice, isHit });
+      if (onCompleted) onCompleted();
+      setSelectedChoice(null);
+      setHasSubmitted(false);
+      return;
+    }
     // 1.0 = Fácil (rating 4), 0.85 = Bom (rating 3), 0.65 = Difícil (rating 2), 0.0 = Repetir (rating 1)
     const performance = typeof customPerformance === 'number'
       ? customPerformance
@@ -397,6 +404,16 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
         }
       } else {
         if (activeAiTool !== null) return;
+        if (progressiveMeta?.onAdvanceProgressive) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            progressiveMeta.onAdvanceProgressive({ selectedChoice, isHit });
+            if (onCompleted) onCompleted();
+            setSelectedChoice(null);
+            setHasSubmitted(false);
+          }
+          return;
+        }
         const baseMeta = submitMeta || {};
         if (isHit && !isLuckyHitFlagged && key === '1') {
           e.preventDefault();
@@ -428,7 +445,7 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasSubmitted, isCebraspeStyle, selectedChoice, isHit, isLuckyHitFlagged, activeAiTool, review.id, handleReviewSubmit, onCompleted, onClose, inline, zoomedImageUrl, submitMeta]);
+  }, [hasSubmitted, isCebraspeStyle, selectedChoice, isHit, isLuckyHitFlagged, activeAiTool, review.id, handleReviewSubmit, onCompleted, onClose, inline, zoomedImageUrl, submitMeta, progressiveMeta]);
 
   const handleSaveSupport = () => {
     if (qData.id) {
@@ -505,7 +522,11 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
               <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">/</span>
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 <BrainCircuit className="w-3 h-3 text-sky-500 dark:text-sky-400 shrink-0" />
-                <span>Revisão FSRS</span>
+                <span>
+                  {progressiveMeta
+                    ? `Revisão de Aula · ${progressiveMeta.levelLabel} (${progressiveMeta.currentIndex}/${progressiveMeta.totalQuestions})`
+                    : 'Revisão FSRS'}
+                </span>
               </span>
               {originBadge && (
                 <span
@@ -1386,6 +1407,25 @@ export default function CaveiraReviewQuestionModal({ review, onClose, inline = f
           >
             <span>Confirmar resposta</span>
             <kbd className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-black/10 dark:bg-black/20">
+              Enter
+            </kbd>
+          </button>
+        ) : progressiveMeta?.onAdvanceProgressive ? (
+          <button
+            type="button"
+            data-testid="btn-progressive-next"
+            onClick={() => handleFinishReview()}
+            className="w-full h-11 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold text-sm transition-colors cursor-pointer flex items-center justify-between"
+          >
+            <span className="font-mono text-xs px-2 py-0.5 rounded bg-black/15">
+              {progressiveMeta.currentIndex}/{progressiveMeta.totalQuestions}
+            </span>
+            <span>
+              {progressiveMeta.currentIndex >= progressiveMeta.totalQuestions
+                ? 'Concluir revisão da aula'
+                : 'Próxima questão da revisão'}
+            </span>
+            <kbd className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-black/15">
               Enter
             </kbd>
           </button>

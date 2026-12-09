@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useConfetti } from '../hooks/useConfetti';
+import { toast } from 'sonner';
+import { getPendingReviewsLockStatus } from '../lib/reviewPriorityEngine';
 import NotesDrawer from '../components/NotesDrawer';
 import CronogramaDayWorkbench from '../components/ciclo/CronogramaDayWorkbench';
 import CronogramaWeekGrid from '../components/ciclo/CronogramaWeekGrid';
@@ -642,6 +644,15 @@ export default function Ciclo() {
 
   const handleOpenSlotModal = (slot, skipPrePrompt) => {
     if (!slot?.activeTopic || !setClassConfirmModal) return;
+    const lock = getPendingReviewsLockStatus({
+      reviews: useStore.getState().reviews,
+      progressiveReviews: useStore.getState().progressiveReviews,
+      todayStr: getLocalDateStr(),
+    });
+    if (lock.isLessonCompletionLocked) {
+      toast.error(lock.reason);
+      return;
+    }
     const {
       activeTopic,
       currentCompleted,
@@ -676,6 +687,15 @@ export default function Ciclo() {
 
   const handleOpenPastSlotModal = (slot, dateInfo) => {
     if (!slot?.pastActiveTopic || !setClassConfirmModal) return;
+    const lock = getPendingReviewsLockStatus({
+      reviews: useStore.getState().reviews,
+      progressiveReviews: useStore.getState().progressiveReviews,
+      todayStr: getLocalDateStr(),
+    });
+    if (lock.isLessonCompletionLocked) {
+      toast.error(lock.reason);
+      return;
+    }
     const { pastActiveTopic, subject, subjectId, slotIndex, isDoubled, isReplaced, daySlotCount } = slot;
     const remLessons = (pastActiveTopic.lessons || []).slice(pastActiveTopic.completed, pastActiveTopic.total);
     const spdPast = Number(subject.speed) || 1;
