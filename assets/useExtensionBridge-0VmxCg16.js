@@ -1,0 +1,1 @@
+import{a as e}from"./useExtensionBridge-Bsr_gfLJ.js";export{e as requestCuratedFixationBatch};
