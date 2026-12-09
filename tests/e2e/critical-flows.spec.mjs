@@ -161,9 +161,14 @@ async function run() {
     assert.equal(hasIdb, true, 'Banco IndexedDB qg_prf_web_db deve existir');
     console.log('✔ Fluxo 3: Persistência pós-F5 e IndexedDB (qg_prf_web_db) verificados');
 
-    // Fluxo 4: Navegação crítica + Mini-Dashboard FSRS-5 + Painel de Saúde da Extensão em Config -> Sistema
+    // Fluxo 4: Navegação crítica + Cockpit Revisões (3 sub-abas) + Mini-Dashboard FSRS-5 + Painel de Saúde da Extensão em Config -> Sistema
     await page.goto(`${BASE_URL}#/revisoes`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-testid="revisoes-tab-fila"]', { timeout: 10000 });
+    await page.click('[data-testid="revisoes-tab-agenda"]');
+    await page.waitForSelector('[data-testid="revisoes-agenda-view"]', { timeout: 10000 });
+    await page.click('[data-testid="revisoes-tab-fsrs"]');
     await page.waitForSelector('[data-testid="fsrs-retention-dashboard"]', { timeout: 10000 });
+    await page.waitForSelector('[data-testid="fsrs-calibration-panel"]', { timeout: 10000 });
     await page.goto(`${BASE_URL}#/config`, { waitUntil: 'networkidle' });
     await page.click('button:has-text("Sistema")');
     await page.waitForSelector('[data-testid="extension-health-panel"]', { timeout: 10000 });
