@@ -1,0 +1,1 @@
+import{a as e}from"./useExtensionBridge-C-eFXtyk.js";export{e as requestCuratedFixationBatch};
