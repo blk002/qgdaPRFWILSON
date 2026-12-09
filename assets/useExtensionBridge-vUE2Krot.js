@@ -1,1 +1,0 @@
-import{a as e}from"./useExtensionBridge-Bsa-t_Ly.js";export{e as requestCuratedFixationBatch};
